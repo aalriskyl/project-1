@@ -85,7 +85,16 @@ const getRedirectRoute = createRoute({
 export function createSeoRoutes(catalogService: CatalogService, seoService: SeoService) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
-  router.use('*', publicCache({ maxAgeSec: 300, sMaxAgeSec: 3600, staleWhileRevalidateSec: 3600 }));
+  // Keep the CDN/stale window aligned with the sitemap's 600s Redis TTL. Redirects
+  // have no tag invalidation, so their shared cache window must stay short.
+  const indexableCache = {
+    maxAgeSec: 300,
+    sMaxAgeSec: 600,
+    staleWhileRevalidateSec: 600,
+  } as const;
+  router.use('/sitemap', publicCache(indexableCache));
+  router.use('/structured-data', publicCache(indexableCache));
+  router.use('/redirect', publicCache({ maxAgeSec: 60, sMaxAgeSec: 60 }));
 
   return router
     .openapi(getSitemapRoute, async (c) => {

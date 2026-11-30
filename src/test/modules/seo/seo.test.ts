@@ -210,6 +210,7 @@ describe('SEO structured-data HTTP route', () => {
     const res = await testApp.request(`/v1/seo/structured-data?type=product&slug=${product.slug}`);
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toContain('public');
+    expect(res.headers.get('Cache-Control')).toContain('s-maxage=600');
     const body = StructuredDataEnvelopeSchema.parse(await res.json());
     expect(graphNode(body.data['@graph'], 0)['@type']).toBe('Product');
 
@@ -220,6 +221,35 @@ describe('SEO structured-data HTTP route', () => {
       '/v1/seo/structured-data?type=article&slug=does-not-exist',
     );
     expect(missingRes.status).toBe(404);
+  });
+
+  test('returns 404 for entities marked noIndex', async () => {
+    const { testApp, catalogService } = await setup();
+    const hidden = await catalogService.createCategory(
+      adminActor,
+      CreateCategoryBodySchema.parse({ name: 'Hidden SEO Category', noIndex: true }),
+    );
+
+    expect(
+      (await testApp.request(`/v1/seo/structured-data?type=category&slug=${hidden.slug}`)).status,
+    ).toBe(404);
+  });
+});
+
+describe('SEO HTTP cache headers', () => {
+  test('aligns sitemap and structured-data with the 600s Redis TTL', async () => {
+    const { testApp, product } = await setup();
+
+    const sitemap = await testApp.request('/v1/seo/sitemap');
+    expect(sitemap.status).toBe(200);
+    expect(sitemap.headers.get('Cache-Control')).toContain('s-maxage=600');
+    expect(sitemap.headers.get('Cache-Control')).toContain('stale-while-revalidate=600');
+
+    const structured = await testApp.request(
+      `/v1/seo/structured-data?type=product&slug=${product.slug}`,
+    );
+    expect(structured.status).toBe(200);
+    expect(structured.headers.get('Cache-Control')).toContain('s-maxage=600');
   });
 });
 
@@ -244,6 +274,8 @@ describe('Permanent slug redirects', () => {
 
     const res = await testApp.request(`/v1/seo/redirect?type=category&slug=${originalSlug}`);
     expect(res.status).toBe(200);
+    // No tag invalidation for redirects, so the shared cache window stays short.
+    expect(res.headers.get('Cache-Control')).toContain('s-maxage=60');
     const body = RedirectEnvelopeSchema.parse(await res.json());
     expect(body.data).toEqual({
       entityType: 'category',

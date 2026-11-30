@@ -69,6 +69,15 @@ function truncate(raw: string, maxLength: number): string {
   return raw.length <= maxLength ? raw : `${raw.slice(0, maxLength - 1).trimEnd()}…`;
 }
 
+function assertIndexable(entity: { readonly noIndex: boolean }): void {
+  if (entity.noIndex) {
+    throw new NotFoundError(
+      'No indexable entity exists for the given type and slug',
+      'RESOURCE_NOT_FOUND',
+    );
+  }
+}
+
 function brandName(slug: string): string {
   return slug
     .split('-')
@@ -236,14 +245,17 @@ export function createSeoService(deps: SeoServiceDependencies): SeoService {
       switch (query.type) {
         case 'product': {
           const product = await deps.productsService.getPublicProductBySlug(query.slug, {});
+          assertIndexable(product);
           return buildProductGraph(product, deps);
         }
         case 'category': {
           const category = await deps.catalogService.getPublicCategoryBySlug(query.slug);
+          assertIndexable(category);
           return buildCategoryGraph(category, deps);
         }
         case 'article': {
           const article = await deps.articlesService.getPublishedArticleBySlug(query.slug, {});
+          assertIndexable(article);
           return buildArticleGraph(article, deps);
         }
         default: {
