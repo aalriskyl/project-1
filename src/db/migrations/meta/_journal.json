@@ -120,6 +120,55 @@
       "when": 1795766386224,
       "tag": "0016_moaning_shinobi_shaw",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795835965650,
+      "tag": "0017_premium_reaper",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795851609532,
+      "tag": "0018_lucky_wolfsbane",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796006373034,
+      "tag": "0019_brown_punisher",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796007171067,
+      "tag": "0020_living_gamma_corps",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796013708392,
+      "tag": "0021_dry_shiva",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796020599175,
+      "tag": "0022_left_agent_zero",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796021915943,
+      "tag": "0023_strange_bucky",
+      "breakpoints": true
     }
   ]
 }

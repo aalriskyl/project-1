@@ -187,7 +187,7 @@ const updateUserStatusRoute = createRoute({
   tags: ['Users'],
   summary: 'Admin: Update User',
   description:
-    'Update user profile (`name`, `email`, `phone`, `address`), role (`customer` | `admin`), or activate/deactivate status (`status: "active" | "inactive"`). Deactivating or changing role revokes all active refresh tokens.',
+    'Update user profile (`name`, `email`, `phone`, `address`), role (`user` | `admin`), or activate/deactivate status (`status: "active" | "inactive"`). Deactivating or changing role/email revokes all active refresh tokens.',
   security: [{ BearerAuth: [] }],
   request: {
     params: UserIdParamSchema,

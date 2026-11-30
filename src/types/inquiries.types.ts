@@ -1,0 +1,38 @@
+import type { InquiryRow } from '@/db/schema/inquiries.ts';
+import type { NewMailDelivery } from '@/db/schema/mail-outbox.ts';
+import type { DecodedCursor } from '@/lib/api/pagination.ts';
+import type { InquiryStatus } from '@/modules/inquiries/inquiries.schema.ts';
+
+export interface CreateInquiryRecord {
+  readonly id: string;
+  readonly productId: string | null;
+  readonly name: string;
+  readonly email: string;
+  readonly phone: string | null;
+  readonly message: string;
+  readonly status: InquiryStatus;
+  readonly idempotencyKey: string;
+  readonly requestFingerprint: string;
+}
+
+export interface InquiryListFilter {
+  readonly status?: InquiryStatus | undefined;
+  readonly productId?: string | undefined;
+}
+
+export interface InquiriesRepository {
+  findByIdempotencyKey(key: string): Promise<InquiryRow | null>;
+  findById(id: string): Promise<InquiryRow | null>;
+  createWithDelivery(input: CreateInquiryRecord, delivery?: NewMailDelivery): Promise<InquiryRow>;
+  listCursor(params: {
+    readonly limit: number;
+    readonly cursor?: DecodedCursor | undefined;
+    readonly filter?: InquiryListFilter | undefined;
+  }): Promise<readonly InquiryRow[]>;
+  listOffset(params: {
+    readonly limit: number;
+    readonly offset: number;
+    readonly filter?: InquiryListFilter | undefined;
+  }): Promise<{ readonly items: readonly InquiryRow[]; readonly total: number }>;
+  updateStatus(id: string, status: InquiryStatus, now: Date): Promise<InquiryRow | null>;
+}

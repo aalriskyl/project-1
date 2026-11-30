@@ -23,6 +23,5 @@ try {
     console.log(`Updated ${path}`);
   }
 } finally {
-  await closeRedis();
-  await closeDb();
+  await Promise.allSettled([closeRedis(), closeDb()]);
 }

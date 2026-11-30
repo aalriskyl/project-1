@@ -25,7 +25,7 @@
       "get": {
         "responses": {
           "200": {
-            "description": "Service and database are ready",
+            "description": "Service, database and cache are ready",
             "content": {
               "application/json": {
                 "schema": {
@@ -35,7 +35,7 @@
             }
           },
           "503": {
-            "description": "Database is unreachable",
+            "description": "Database or cache is unreachable",
             "content": {
               "application/json": {
                 "schema": {
@@ -48,7 +48,7 @@
         "tags": [
           "System"
         ],
-        "summary": "Readiness probe (verifies database connectivity)",
+        "summary": "Readiness probe (verifies database and cache connectivity)",
         "operationId": "systemGetReady"
       }
     },
@@ -75,6 +75,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -87,6 +97,16 @@
           },
           "429": {
             "description": "Auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -146,6 +166,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -158,6 +188,16 @@
           },
           "429": {
             "description": "Auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -219,6 +259,16 @@
           },
           "409": {
             "description": "Existing account requires explicit authenticated linking, or identity conflicts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -318,6 +368,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -380,6 +440,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ForgotPasswordEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -448,6 +518,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -460,6 +540,16 @@
           },
           "429": {
             "description": "Auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -532,6 +622,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -544,6 +644,16 @@
           },
           "429": {
             "description": "Auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -599,6 +709,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -611,6 +731,16 @@
           },
           "429": {
             "description": "Auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -643,6 +773,16 @@
           "204": {
             "description": "Refresh token revoked"
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -655,6 +795,16 @@
           },
           "429": {
             "description": "Auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -724,8 +874,28 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -779,6 +949,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -791,6 +971,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -856,6 +1046,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid query parameters or cursor",
             "content": {
@@ -868,6 +1068,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1035,6 +1245,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -1047,6 +1267,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1122,6 +1352,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -1134,6 +1374,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1219,6 +1469,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -1238,6 +1498,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1249,7 +1519,7 @@
           "Users"
         ],
         "summary": "Admin: Update User",
-        "description": "Update user profile (`name`, `email`, `phone`, `address`), role (`customer` | `admin`), or activate/deactivate status (`status: \"active\" | \"inactive\"`). Deactivating or changing role revokes all active refresh tokens.",
+        "description": "Update user profile (`name`, `email`, `phone`, `address`), role (`user` | `admin`), or activate/deactivate status (`status: \"active\" | \"inactive\"`). Deactivating or changing role/email revokes all active refresh tokens.",
         "operationId": "usersPatchId",
         "parameters": [
           {
@@ -1319,6 +1589,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -1331,6 +1611,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1378,6 +1668,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid query parameter",
             "content": {
@@ -1390,6 +1690,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1487,6 +1797,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid slug format",
             "content": {
@@ -1499,6 +1819,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1553,6 +1883,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -1565,6 +1905,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1681,6 +2031,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -1693,6 +2053,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1779,6 +2149,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -1791,6 +2171,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1868,6 +2258,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid product ID",
             "content": {
@@ -1880,6 +2280,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1917,11 +2327,21 @@
       "get": {
         "responses": {
           "200": {
-            "description": "Cursor-paginated product cards",
+            "description": "Paginated product cards (cursor or offset mode)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProductCursorPage"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1945,13 +2365,23 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
           "Products"
         ],
         "summary": "List Products",
-        "description": "List and search active products with cursor pagination, sorting (`?sort=newest|price_asc|price_desc|rating_desc`), category (`categorySlug` or `categoryId`), multi-brand (`brandSlug=perkins,cummins`), price/stock/rating filters, dynamic JSONB `specs` filters (`?specs=rated_power_kva:gte:30,silent_canopy:eq:true`), and `?q=` fuzzy search.",
+        "description": "List and search active products with cursor or optional numbered `page` (1..200) pagination, sorting (`?sort=newest|price_asc|price_desc|rating_desc|relevance`), category (`categorySlug` or `categoryId`), multi-brand (`brandSlug=perkins,cummins`), price/stock/rating filters, dynamic JSONB `specs` filters (`?specs=rated_power_kva:gte:30,silent_canopy:eq:true`), and `?q=` fuzzy search. `relevance` requires `?q=` and is the default when `?q=` is present.",
         "operationId": "productsGet",
         "parameters": [
           {
@@ -1980,19 +2410,32 @@
           },
           {
             "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "string",
               "enum": [
                 "newest",
                 "price_asc",
                 "price_desc",
-                "rating_desc"
+                "rating_desc",
+                "relevance"
               ],
-              "default": "newest",
-              "description": "Sort order: newest (default), price_asc, price_desc, or rating_desc",
+              "description": "Sort order: newest, price_asc, price_desc, rating_desc, or relevance (requires `q`). Defaults to relevance when `q` is present, otherwise newest",
               "example": "newest"
             },
             "required": false,
-            "description": "Sort order: newest (default), price_asc, price_desc, or rating_desc",
+            "description": "Sort order: newest, price_asc, price_desc, rating_desc, or relevance (requires `q`). Defaults to relevance when `q` is present, otherwise newest",
             "name": "sort",
             "in": "query"
           },
@@ -2162,8 +2605,18 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Invalid ids/slugs query parameter or fewer than 2 matching active products",
+            "description": "Invalid ids/slugs query parameter, or fewer than 2 matching active products (`COMPARE_PRODUCTS_NOT_FOUND`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2174,6 +2627,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2229,6 +2692,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -2241,6 +2714,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2313,6 +2796,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid product ID or cursor",
             "content": {
@@ -2325,6 +2818,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2413,8 +2916,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid product UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2466,6 +2999,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid slug or include parameter",
             "content": {
@@ -2478,6 +3021,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2522,11 +3075,21 @@
       "get": {
         "responses": {
           "200": {
-            "description": "Cursor-paginated published articles",
+            "description": "Paginated published articles (cursor or offset mode)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArticleCursorPage"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2550,13 +3113,23 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
           "Articles"
         ],
         "summary": "List Articles",
-        "description": "List published SEO articles with cursor pagination, optional `?tag=`, and `?q=` fuzzy search.",
+        "description": "List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, and `?q=` fuzzy search.",
         "operationId": "articlesGet",
         "parameters": [
           {
@@ -2581,6 +3154,19 @@
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
             "in": "query"
           },
           {
@@ -2644,6 +3230,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid slug or query",
             "content": {
@@ -2656,6 +3252,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2747,6 +3353,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -2759,6 +3375,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2813,8 +3439,28 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2855,8 +3501,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid type or slug query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2918,8 +3594,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid type or slug query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -2958,6 +3664,404 @@
         ]
       }
     },
+    "/v1/regions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Paginated provinces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionCursorPage"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "List Provinces",
+        "description": "Cursor-paginated provinces from the official Kepmendagri region codes.",
+        "operationId": "regionsGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 13,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$",
+              "description": "Region code returned as nextCursor from the previous page",
+              "example": "31"
+            },
+            "required": false,
+            "description": "Region code returned as nextCursor from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/regions/search": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Matching regions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "Search Regions",
+        "description": "Search region names across all four administrative levels.",
+        "operationId": "regionsGetSearch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Search query text",
+              "example": "jakarta"
+            },
+            "required": true,
+            "description": "Search query text",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/regions/{code}/children": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Paginated child regions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionCursorPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Region not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid region code or query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "List Region Children",
+        "description": "List the direct children of a region (e.g. regencies of a province).",
+        "operationId": "regionsGetCodeChildren",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 13,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
+            "required": true,
+            "name": "code",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 13,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$",
+              "description": "Region code returned as nextCursor from the previous page",
+              "example": "31"
+            },
+            "required": false,
+            "description": "Region code returned as nextCursor from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/regions/{code}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Region with ancestors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionDetailEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Region not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid region code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "Get Region",
+        "description": "Resolve a region code and its full ancestor chain.",
+        "operationId": "regionsGetCode",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 13,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
+            "required": true,
+            "name": "code",
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/v1/admin/categories": {
       "get": {
         "responses": {
@@ -2991,6 +4095,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid pagination or query parameters",
             "content": {
@@ -3003,6 +4117,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3171,6 +4295,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed or max depth exceeded",
             "content": {
@@ -3183,6 +4317,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3258,6 +4402,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid category UUID",
             "content": {
@@ -3270,6 +4424,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3354,6 +4518,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -3366,6 +4540,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3453,6 +4637,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -3465,6 +4659,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3531,6 +4735,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid pagination or query parameters",
             "content": {
@@ -3543,6 +4757,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3790,6 +5014,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation or category specSchema check failed",
             "content": {
@@ -3802,6 +5036,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3877,6 +5121,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -3889,6 +5143,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3973,6 +5237,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation or category specSchema check failed",
             "content": {
@@ -3985,6 +5259,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4062,6 +5346,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -4074,6 +5368,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4150,6 +5454,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Self-link or duplicate sparepartProductId",
             "content": {
@@ -4162,6 +5476,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4238,6 +5562,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid filter or pagination parameters",
             "content": {
@@ -4250,6 +5584,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4455,6 +5799,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -4467,6 +5821,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4544,6 +5908,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -4556,6 +5930,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4622,6 +6006,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid pagination or query parameters",
             "content": {
@@ -4634,6 +6028,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4838,6 +6242,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -4850,6 +6264,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -4925,6 +6349,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -4937,6 +6371,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5021,6 +6465,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -5033,6 +6487,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5110,6 +6574,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid UUID path parameter",
             "content": {
@@ -5122,6 +6596,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5188,8 +6672,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid pagination or filter parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5320,6 +6834,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -5332,6 +6856,16 @@
           },
           "429": {
             "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5427,6 +6961,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid upload ID",
             "content": {
@@ -5514,6 +7058,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unsupported MIME type or file size out of range",
             "content": {
@@ -5593,6 +7147,16 @@
           },
           "403": {
             "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -5778,6 +7342,7 @@
               "COMPARE_PRODUCTS_NOT_FOUND",
               "SPAREPART_PRODUCT_NOT_FOUND",
               "ARTICLE_NOT_FOUND",
+              "REGION_NOT_FOUND",
               "REVIEW_NOT_FOUND",
               "REVIEW_ALREADY_EXISTS",
               "MEDIA_NOT_FOUND",
@@ -6706,7 +8271,6 @@
           "sortOrder",
           "isActive",
           "status",
-          "deletedAt",
           "createdAt",
           "updatedAt"
         ]
@@ -6920,7 +8484,6 @@
           "isPublished",
           "isActive",
           "status",
-          "deletedAt",
           "createdAt",
           "updatedAt"
         ]
@@ -7225,7 +8788,6 @@
           "isFeatured",
           "isActive",
           "status",
-          "deletedAt",
           "primaryImageUrl",
           "ratingAvg",
           "reviewCount",
@@ -7867,7 +9429,6 @@
           "isPublished",
           "isActive",
           "status",
-          "deletedAt",
           "publishedAt",
           "createdAt",
           "updatedAt"
@@ -8293,6 +9854,205 @@
           "oldSlug",
           "newSlug",
           "permanent"
+        ]
+      },
+      "RegionCursorPage": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Region"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ]
+      },
+      "Region": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 13,
+            "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  2
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  3
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  4
+                ]
+              }
+            ]
+          },
+          "parentCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 2,
+            "maxLength": 13,
+            "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "level",
+          "parentCode"
+        ]
+      },
+      "RegionListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Region"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "RegionDetailEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/RegionDetail"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "RegionDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Region"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ancestors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Region"
+                }
+              }
+            },
+            "required": [
+              "ancestors"
+            ]
+          }
         ]
       },
       "CategoryCursorPage": {
@@ -9539,7 +11299,7 @@
           "contentLengthBytes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 10485760,
+            "maximum": 5242880,
             "example": 245000
           }
         },

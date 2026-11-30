@@ -1,0 +1,21 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/regions/:code'
+order: 3000
+pathVariables:
+  - key: code
+    value: 31.71.01.1001
+    description: Dotted Kepmendagri region code (e.g. 31, 31.71, 31.71.01, or 31.71.01.1001)
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns region with ancestor chain', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.code).to.be.a('string');
+        pm.expect(json.data.ancestors).to.be.an('array');
+      });

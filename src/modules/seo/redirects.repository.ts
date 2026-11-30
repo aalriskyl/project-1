@@ -1,22 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { db, type Database } from '@/db/client.ts';
 import { slugRedirects } from '@/db/schema/redirects.ts';
-import { type StructuredDataType, StructuredDataTypeSchema } from '@/modules/seo/seo.schema.ts';
-
-export interface RedirectRecord {
-  readonly entityType: StructuredDataType;
-  readonly oldSlug: string;
-  readonly newSlug: string;
-  readonly createdAt: string;
-}
-
-export interface RedirectRepository {
-  /** Removes any redirect whose old slug is being claimed by a newly created entity. */
-  claimSlug(entityType: StructuredDataType, slug: string): Promise<void>;
-  /** Records `oldSlug -> newSlug` and repoints redirects that previously targeted `oldSlug`. */
-  recordSlugChange(entityType: StructuredDataType, oldSlug: string, newSlug: string): Promise<void>;
-  findByOldSlug(entityType: StructuredDataType, oldSlug: string): Promise<RedirectRecord | null>;
-}
+import { StructuredDataTypeSchema } from '@/modules/seo/seo.schema.ts';
+import type { RedirectRecord, RedirectRepository } from '@/types/redirects.types.ts';
 
 export const noopRedirectRepository: RedirectRepository = {
   claimSlug: () => Promise.resolve(),
@@ -35,24 +21,26 @@ export function createRedirectRepository(database: Database = db): RedirectRepos
     async recordSlugChange(entityType, oldSlug, newSlug): Promise<void> {
       if (oldSlug === newSlug) return;
 
-      // Drop a mapping that would point back to a slug which is live again.
-      await database
-        .delete(slugRedirects)
-        .where(and(eq(slugRedirects.entityType, entityType), eq(slugRedirects.oldSlug, newSlug)));
+      await database.transaction(async (tx) => {
+        // Drop a mapping that would point back to a slug which is live again.
+        await tx
+          .delete(slugRedirects)
+          .where(and(eq(slugRedirects.entityType, entityType), eq(slugRedirects.oldSlug, newSlug)));
 
-      // Collapse chains: anything that used to point at oldSlug now points at newSlug.
-      await database
-        .update(slugRedirects)
-        .set({ newSlug })
-        .where(and(eq(slugRedirects.entityType, entityType), eq(slugRedirects.newSlug, oldSlug)));
+        // Collapse chains: anything that used to point at oldSlug now points at newSlug.
+        await tx
+          .update(slugRedirects)
+          .set({ newSlug })
+          .where(and(eq(slugRedirects.entityType, entityType), eq(slugRedirects.newSlug, oldSlug)));
 
-      await database
-        .insert(slugRedirects)
-        .values({ entityType, oldSlug, newSlug })
-        .onConflictDoUpdate({
-          target: [slugRedirects.entityType, slugRedirects.oldSlug],
-          set: { newSlug, createdAt: new Date() },
-        });
+        await tx
+          .insert(slugRedirects)
+          .values({ entityType, oldSlug, newSlug })
+          .onConflictDoUpdate({
+            target: [slugRedirects.entityType, slugRedirects.oldSlug],
+            set: { newSlug, createdAt: new Date() },
+          });
+      });
     },
 
     async findByOldSlug(entityType, oldSlug): Promise<RedirectRecord | null> {

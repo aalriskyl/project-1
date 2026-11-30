@@ -12,7 +12,7 @@ import {
   storageProvider,
 } from '@/lib/integrations/storage.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
-import type { MediaRepository } from '@/modules/media/media.repository.ts';
+import type { MediaRepository } from '@/types/media.types.ts';
 import type {
   CleanupOrphansBody,
   CleanupOrphansResult,
@@ -112,6 +112,7 @@ export function createMediaService(
       }
 
       const deletedPaths: string[] = [];
+      const deletedIds = new Set<string>();
 
       for (const [bucket, items] of byBucket.entries()) {
         const orphanPaths = items.map((o) => o.objectPath);
@@ -119,7 +120,7 @@ export function createMediaService(
           await provider.deleteObjects(bucket, orphanPaths);
         } catch (err) {
           const remainingClaims = candidates
-            .filter((c) => !deletedPaths.includes(c.objectPath))
+            .filter((c) => !deletedIds.has(c.id))
             .map((c) => ({ id: c.id, deletingAt: c.deletingAt }))
             .filter(
               (claim): claim is { id: string; deletingAt: Date } => claim.deletingAt !== null,
@@ -129,6 +130,7 @@ export function createMediaService(
         }
 
         for (const orphan of items) {
+          deletedIds.add(orphan.id);
           deletedPaths.push(orphan.objectPath);
         }
         await mediaRepo.markDeletedByIds(

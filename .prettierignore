@@ -2,9 +2,11 @@ node_modules/
 dist/
 coverage/
 bun.lock
+src/db/data/
 src/db/migrations/
 .postman/
 .opencode/
+.agents/
 postman/
 AGENTS.md
 

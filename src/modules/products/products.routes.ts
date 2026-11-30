@@ -38,13 +38,13 @@ const listProductsRoute = createRoute({
   tags: ['Products'],
   summary: 'List Products',
   description:
-    'List and search active products with cursor pagination, sorting (`?sort=newest|price_asc|price_desc|rating_desc`), category (`categorySlug` or `categoryId`), multi-brand (`brandSlug=perkins,cummins`), price/stock/rating filters, dynamic JSONB `specs` filters (`?specs=rated_power_kva:gte:30,silent_canopy:eq:true`), and `?q=` fuzzy search.',
+    'List and search active products with cursor or optional numbered `page` (1..200) pagination, sorting (`?sort=newest|price_asc|price_desc|rating_desc|relevance`), category (`categorySlug` or `categoryId`), multi-brand (`brandSlug=perkins,cummins`), price/stock/rating filters, dynamic JSONB `specs` filters (`?specs=rated_power_kva:gte:30,silent_canopy:eq:true`), and `?q=` fuzzy search. `relevance` requires `?q=` and is the default when `?q=` is present.',
   request: {
     query: ListProductsQuerySchema,
   },
   responses: {
     200: {
-      description: 'Cursor-paginated product cards',
+      description: 'Paginated product cards (cursor or offset mode)',
       content: { 'application/json': { schema: ProductCursorPageSchema } },
     },
     422: {
@@ -60,6 +60,13 @@ const compareProductsRoute = createRoute({
   tags: ['Products'],
   summary: 'Compare Products',
   description: `Compare 2 to 4 active products in a single batched query with aligned \`specSchema\` rows. Prefer \`?ids=\`; \`?slugs=\` is deprecated and will be removed after ${COMPARE_SLUGS_REMOVAL_DATE}.`,
+  middleware: (c, next) => {
+    if (c.req.query('slugs') !== undefined) {
+      c.header('Deprecation', 'true');
+      c.header('Sunset', COMPARE_SLUGS_SUNSET_HTTP_DATE);
+    }
+    return next();
+  },
   request: {
     query: CompareProductsQuerySchema,
   },
@@ -69,7 +76,8 @@ const compareProductsRoute = createRoute({
       content: { 'application/json': { schema: CompareProductsEnvelopeSchema } },
     },
     422: {
-      description: 'Invalid ids/slugs query parameter or fewer than 2 matching active products',
+      description:
+        'Invalid ids/slugs query parameter, or fewer than 2 matching active products (`COMPARE_PRODUCTS_NOT_FOUND`)',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -139,6 +147,10 @@ const getProductByIdRoute = createRoute({
     },
     404: {
       description: 'Product not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid product UUID',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -409,10 +421,6 @@ export function createPublicProductsRoutes(productsService: ProductsService) {
     })
     .openapi(compareProductsRoute, async (c) => {
       const query = c.req.valid('query');
-      if (query.slugs !== undefined) {
-        c.header('Deprecation', 'true');
-        c.header('Sunset', COMPARE_SLUGS_SUNSET_HTTP_DATE);
-      }
       const result = await productsService.compareProducts(query);
       return c.json(
         ok(

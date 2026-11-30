@@ -53,15 +53,15 @@ import {
 } from '@/modules/products/products.service.ts';
 import { createReviewsRepository } from '@/modules/reviews/reviews.repository.ts';
 import { createReviewsService, type ReviewsService } from '@/modules/reviews/reviews.service.ts';
-import {
-  createRedirectRepository,
-  type RedirectRepository,
-} from '@/modules/seo/redirects.repository.ts';
+import { createRegionsRepository } from '@/modules/regions/regions.repository.ts';
+import { createRegionsService, type RegionsService } from '@/modules/regions/regions.service.ts';
+import { createRedirectRepository } from '@/modules/seo/redirects.repository.ts';
 import { createSeoService, type SeoService } from '@/modules/seo/seo.service.ts';
 import { createUsersRepository } from '@/modules/users/users.repository.ts';
 import { createUsersService, type UsersService } from '@/modules/users/users.service.ts';
 import type { AppEnv } from '@/types/app.ts';
 import { createV1Routes } from '@/v1/routes.ts';
+import type { RedirectRepository } from '@/types/redirects.types.ts';
 
 const HealthResponseSchema = createSuccessEnvelopeSchema(
   z.object({
@@ -88,14 +88,14 @@ const readyRoute = createRoute({
   method: 'get',
   path: '/ready',
   tags: ['System'],
-  summary: 'Readiness probe (verifies database connectivity)',
+  summary: 'Readiness probe (verifies database and cache connectivity)',
   responses: {
     200: {
-      description: 'Service and database are ready',
+      description: 'Service, database and cache are ready',
       content: { 'application/json': { schema: HealthResponseSchema } },
     },
     503: {
-      description: 'Database is unreachable',
+      description: 'Database or cache is unreachable',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -107,6 +107,7 @@ export interface AppDependencies {
   readonly catalogService?: CatalogService;
   readonly productsService?: ProductsService;
   readonly reviewsService?: ReviewsService;
+  readonly regionsService?: RegionsService;
   readonly articlesService?: ArticlesService;
   readonly inquiryService?: InquiriesService;
   readonly seoService?: SeoService;
@@ -146,6 +147,7 @@ export function createApp(deps: AppDependencies = {}) {
   const reviewsService =
     deps.reviewsService ??
     createReviewsService(createReviewsRepository(db), productsRepo, activeRevalidator);
+  const regionsService = deps.regionsService ?? createRegionsService(createRegionsRepository(db));
   const articlesService =
     deps.articlesService ??
     createArticlesService(createArticlesRepository(db), {
@@ -277,8 +279,8 @@ export function createApp(deps: AppDependencies = {}) {
     } catch {
       return;
     }
+    c.res.headers.delete('Content-Length');
     const headers = new Headers(c.res.headers);
-    headers.delete('Content-Length');
     c.res = new Response(JSON.stringify(withMiddlewareErrorResponses(generated)), { headers });
   });
 
@@ -295,6 +297,7 @@ export function createApp(deps: AppDependencies = {}) {
     catalogService,
     productsService,
     reviewsService,
+    regionsService,
     articlesService,
     seoService,
     mediaService,

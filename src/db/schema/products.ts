@@ -85,7 +85,7 @@ export const products = pgTable(
     reviewCount: integer('review_count').notNull().default(0),
     searchVector: tsvector('search_vector').generatedAlwaysAs(
       (): SQL =>
-        sql`to_tsvector('simple', coalesce(${products.name}, '') || ' ' || coalesce(${products.sku}, '') || ' ' || coalesce(${products.brandSlug}, '') || ' ' || coalesce(${products.descriptionMd}, ''))`,
+        sql`setweight(to_tsvector('simple', coalesce(${products.name}, '')), 'A') || setweight(to_tsvector('simple', coalesce(${products.sku}, '') || ' ' || coalesce(${products.brandSlug}, '')), 'B')`,
     ),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3, mode: 'date' })
       .notNull()
@@ -96,6 +96,7 @@ export const products = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, precision: 3, mode: 'date' }),
   },
   (table) => [
+    check('products_type_chk', sql`${table.productType} in ('equipment', 'sparepart')`),
     check(
       'products_non_negative_values_chk',
       sql`${table.priceIdr} >= 0 and ${table.stock} >= 0 and ${table.reviewCount} >= 0`,

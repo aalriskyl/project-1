@@ -19,7 +19,7 @@ export function hashTokenSha256(rawToken: string): string {
 /**
  * Computes a compact weak HTTP ETag for cacheable JSON payloads.
  */
-export function computeWeakEtag(payload: string): string {
+export function computeWeakEtag(payload: string | Uint8Array): string {
   const digest = new Bun.CryptoHasher('sha256').update(payload).digest('hex').slice(0, 24);
   return `W/"${digest}"`;
 }

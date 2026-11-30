@@ -5,12 +5,12 @@ import {
   CreatedFromQuerySchema,
   CreatedToQuerySchema,
   createCursorPageSchema,
-  CursorPaginationQuerySchema,
+  PublicPaginationQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { AuthorSummaryRefSchema, CategorySummaryRefSchema } from '@/lib/shared/relations.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
-import { SearchQueryParamSchema } from '@/lib/api/search.ts';
+import { hasControlChar, SearchQueryParamSchema } from '@/lib/api/search.ts';
 import {
   SeoMetadataCreateFields,
   SeoMetadataResponseFields,
@@ -26,6 +26,7 @@ const TagStringSchema = z
   .trim()
   .min(1)
   .max(48)
+  .refine((val) => !hasControlChar(val), 'Tag contains control characters')
   .transform((val) => val.toLowerCase());
 
 export const RelatedProductCardSchema = z
@@ -62,7 +63,7 @@ export const ArticleSummarySchema = z
     isPublished: z.boolean(),
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
-    deletedAt: z.iso.datetime().nullable().openapi({ deprecated: true }),
+    deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
     publishedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -80,7 +81,7 @@ export const ArticleDetailSchema = ArticleSummarySchema.extend({
 
 export type ArticleDetail = z.infer<typeof ArticleDetailSchema>;
 
-export const ListArticlesQuerySchema = CursorPaginationQuerySchema.extend({
+export const ListArticlesQuerySchema = PublicPaginationQuerySchema.extend({
   limit: z.coerce
     .number()
     .int()
@@ -201,6 +202,9 @@ export const UpdateArticleBodySchema = z
     isPublished: z.boolean().optional(),
     isActive: z.boolean().optional(),
     status: RecordStatusSchema.optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
   })
   .openapi('UpdateArticleBody');
 

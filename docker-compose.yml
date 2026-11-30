@@ -41,6 +41,18 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+    restart: 'no'
+    environment:
+      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/project_1_dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Development-only convenience stack. Do not use as a production deployment
   # template: production must set NODE_ENV=production and satisfy env.ts checks.
   api:
@@ -53,8 +65,10 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
-      - '${PORT:-3000}:3000'
+      - '127.0.0.1:${PORT:-3000}:3000'
     environment:
       NODE_ENV: development
       HOST: 0.0.0.0

@@ -138,6 +138,7 @@ function toV2Body(
 
 function toV2Url(req: z.infer<typeof RequestYamlSchema>): Record<string, unknown> {
   const [withoutQuery = req.url] = req.url.split('?');
+  let protocol: string | undefined;
   let host: string[];
   let pathSegments: string[] = [];
 
@@ -152,12 +153,18 @@ function toV2Url(req: z.infer<typeof RequestYamlSchema>): Record<string, unknown
         .split('/')
         .filter((seg) => seg.length > 0);
     }
+  } else if (URL.canParse(withoutQuery)) {
+    const parsed = new URL(withoutQuery);
+    protocol = parsed.protocol.replace(/:$/, '');
+    host = parsed.hostname.split('.');
+    pathSegments = parsed.pathname.split('/').filter((seg) => seg.length > 0);
   } else {
     host = [withoutQuery];
   }
 
   return {
     raw: req.url,
+    ...(protocol !== undefined ? { protocol } : {}),
     host,
     ...(pathSegments.length > 0 ? { path: pathSegments } : {}),
     ...(req.queryParams !== undefined && req.queryParams.length > 0
@@ -264,7 +271,7 @@ async function buildFolderItems(dir: string): Promise<{
     }
   }
 
-  ordered.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  ordered.sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return {
     items: ordered.map((entry) => entry.item),
     requestCount,

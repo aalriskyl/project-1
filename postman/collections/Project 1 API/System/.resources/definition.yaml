@@ -1,6 +1,6 @@
 $kind: collection
 name: System
-description: Liveness, database readiness, and OpenAPI specification endpoints.
+description: Liveness, database-and-cache readiness, and OpenAPI specification endpoints.
 order: 1000
 auth:
   type: noauth

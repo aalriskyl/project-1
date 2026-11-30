@@ -8,7 +8,7 @@ queryParams:
   - key: sort
     value: price_asc
     disabled: true
-    description: Sort order (newest, price_asc, price_desc, rating_desc)
+    description: Sort order (newest, price_asc, price_desc, rating_desc, relevance). relevance requires q and ranks by full-text/trigram score; it is the default when q is present.
   - key: categorySlug
     value: genset-silent
     disabled: true

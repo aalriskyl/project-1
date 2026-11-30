@@ -21,4 +21,7 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.data).to.be.an('array');
         pm.expect(json.meta.mode).to.be.a('string');
+        if (json.data.length > 0) {
+          pm.environment.set('inquiryId', json.data[0].id);
+        }
       });

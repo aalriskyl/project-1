@@ -3,6 +3,8 @@ method: POST
 url: '{{baseUrl}}/v1/inquiries'
 order: 1000
 headers:
+  - key: Content-Type
+    value: application/json
   - key: Idempotency-Key
     value: '{{$guid}}'
     description: Unique retry key; repeat requests with the same value return the original receipt
@@ -27,4 +29,5 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.data.status).to.eql('new');
         pm.expect(json.data.id).to.be.a('string');
+        pm.environment.set('inquiryId', json.data.id);
       });

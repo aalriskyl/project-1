@@ -4,18 +4,14 @@ import { noopCache, type ResponseCache } from '@/lib/cache/cache.ts';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
+import { publicView } from '@/lib/api/response.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
 import { slugify } from '@/lib/shared/slug.ts';
-import {
-  type RedirectRepository,
-  noopRedirectRepository,
-} from '@/modules/seo/redirects.repository.ts';
+import { noopRedirectRepository } from '@/modules/seo/redirects.repository.ts';
+import type { RedirectRepository } from '@/types/redirects.types.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
-import type {
-  CatalogRepository,
-  CategoryWithParentRow,
-} from '@/modules/catalog/catalog.repository.ts';
+import type { CatalogRepository, CategoryWithParentRow } from '@/types/catalog.types.ts';
 import {
   type CategoryDetail,
   CategorySchema,
@@ -183,6 +179,8 @@ export function createCatalogService(
           return cached;
         }
       }
+      const cacheTags = ['categories'] as const;
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
 
       const hasFilter =
         query.q !== undefined || query.parentId !== undefined || query.rootOnly !== undefined;
@@ -195,11 +193,17 @@ export function createCatalogService(
             }
           : undefined,
       );
-      const serialized = rows.map(serializeCategory);
+      const serialized = rows.map((row) => publicView(serializeCategory(row)));
 
       if (query.tree !== true) {
         if (cacheKey !== null) {
-          await cache.setJson(cacheKey, serialized, CATEGORIES_CACHE_TTL_SEC, ['categories']);
+          await cache.setJson(
+            cacheKey,
+            serialized,
+            CATEGORIES_CACHE_TTL_SEC,
+            cacheTags,
+            tagSnapshot,
+          );
         }
         return serialized;
       }
@@ -220,7 +224,7 @@ export function createCatalogService(
         const fetchedParents = await catalogRepo.findByIds(missingParentIds);
         for (const parent of fetchedParents) {
           if (isRecordActive(parent)) {
-            byId.set(parent.id, serializeCategory(parent));
+            byId.set(parent.id, publicView(serializeCategory(parent)));
           }
         }
       }
@@ -243,7 +247,7 @@ export function createCatalogService(
         children: childrenByParent.get(root.id) ?? [],
       }));
       if (cacheKey !== null) {
-        await cache.setJson(cacheKey, tree, CATEGORIES_CACHE_TTL_SEC, ['categories']);
+        await cache.setJson(cacheKey, tree, CATEGORIES_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       }
       return tree;
     },
@@ -254,32 +258,28 @@ export function createCatalogService(
         throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
       }
 
-      const [parentRow, childRows] = await Promise.all([
-        category.parentId !== null
-          ? catalogRepo.findById(category.parentId)
-          : Promise.resolve(null),
-        category.parentId === null
-          ? catalogRepo.listActiveChildren(category.id)
-          : Promise.resolve([]),
-      ]);
-
-      const parentActive = parentRow !== null && isRecordActive(parentRow) ? parentRow : null;
-      if (category.parentId !== null && parentActive === null) {
+      if (
+        category.parentId !== null &&
+        (category.parentIsActive !== true || category.parentDeletedAt !== null)
+      ) {
         throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
       }
 
+      const childRows =
+        category.parentId === null ? await catalogRepo.listActiveChildren(category.id) : [];
+
       const effectiveSpecSchema = mergeEffectiveSpecSchema(
-        parentActive?.specSchema ?? [],
+        category.parentSpecSchema ?? [],
         category.specSchema,
       );
 
       return {
-        ...serializeCategory(category),
+        ...publicView(serializeCategory(category)),
         parent:
-          parentActive !== null
-            ? { id: parentActive.id, name: parentActive.name, slug: parentActive.slug }
+          category.parentId !== null && category.parentName !== null && category.parentSlug !== null
+            ? { id: category.parentId, name: category.parentName, slug: category.parentSlug }
             : null,
-        subCategories: childRows.map(serializeCategory),
+        subCategories: childRows.map((row) => publicView(serializeCategory(row))),
         effectiveSpecSchema,
       };
     },
@@ -289,6 +289,8 @@ export function createCatalogService(
       if (cached !== null) {
         return cached;
       }
+      const cacheTags = ['sitemap'] as const;
+      const tagSnapshot = await cache.snapshotTags(cacheTags);
 
       const index = await catalogRepo.listSitemapIndex();
       const data: SitemapData = {
@@ -305,7 +307,7 @@ export function createCatalogService(
           updatedAt: row.updatedAt.toISOString(),
         })),
       };
-      await cache.setJson('seo:sitemap', data, SITEMAP_CACHE_TTL_SEC, ['sitemap']);
+      await cache.setJson('seo:sitemap', data, SITEMAP_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       return data;
     },
 
@@ -401,6 +403,9 @@ export function createCatalogService(
         ...created,
         parentName: parent?.name ?? null,
         parentSlug: parent?.slug ?? null,
+        parentIsActive: parent?.isActive ?? null,
+        parentDeletedAt: parent?.deletedAt ?? null,
+        parentSpecSchema: parent?.specSchema ?? null,
       });
     },
 
@@ -492,6 +497,18 @@ export function createCatalogService(
           validatedParent !== undefined ? (validatedParent?.name ?? null) : existing.parentName,
         parentSlug:
           validatedParent !== undefined ? (validatedParent?.slug ?? null) : existing.parentSlug,
+        parentIsActive:
+          validatedParent !== undefined
+            ? (validatedParent?.isActive ?? null)
+            : existing.parentIsActive,
+        parentDeletedAt:
+          validatedParent !== undefined
+            ? (validatedParent?.deletedAt ?? null)
+            : existing.parentDeletedAt,
+        parentSpecSchema:
+          validatedParent !== undefined
+            ? (validatedParent?.specSchema ?? null)
+            : existing.parentSpecSchema,
       });
     },
 

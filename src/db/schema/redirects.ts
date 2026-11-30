@@ -19,6 +19,10 @@ export const slugRedirects = pgTable(
   (table) => [
     primaryKey({ name: 'slug_redirects_pk', columns: [table.entityType, table.oldSlug] }),
     index('slug_redirects_new_slug_idx').on(table.entityType, table.newSlug),
+    check(
+      'slug_redirects_entity_type_chk',
+      sql`${table.entityType} in ('product', 'category', 'article')`,
+    ),
     check('slug_redirects_no_self_chk', sql`${table.oldSlug} <> ${table.newSlug}`),
   ],
 ).enableRLS();

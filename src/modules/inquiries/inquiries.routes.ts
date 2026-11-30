@@ -4,6 +4,7 @@ import { createNamedRoute } from '@/lib/api/openapi.ts';
 const createRoute = createNamedRoute('inquiries');
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
+import { requireAuth } from '@/middlewares/auth/auth.ts';
 import { getRequiredAdmin, requireAdmin } from '@/middlewares/auth/authorize.ts';
 import type { MiddlewareHandler } from 'hono';
 import {
@@ -77,6 +78,10 @@ const listAdminInquiriesRoute = createRoute({
       description: 'Admin role required',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
+    422: {
+      description: 'Invalid pagination or filter parameters',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
   },
 });
 
@@ -138,7 +143,7 @@ export function createPublicInquiriesRoutes(
 
 export function createAdminInquiriesRoutes(
   inquiriesService: InquiriesService,
-  authMiddleware: MiddlewareHandler<AppEnv> = requireAdmin,
+  authMiddleware: MiddlewareHandler<AppEnv> = requireAuth,
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
   router.use('*', authMiddleware);
@@ -146,8 +151,8 @@ export function createAdminInquiriesRoutes(
 
   return router
     .openapi(listAdminInquiriesRoute, async (c) => {
-      getRequiredAdmin(c);
-      const page = await inquiriesService.listAdmin(c.req.valid('query'));
+      const actor = getRequiredAdmin(c);
+      const page = await inquiriesService.listAdmin(actor, c.req.valid('query'));
       return c.json(okPage(page, 'Inquiries retrieved successfully'), 200);
     })
     .openapi(updateInquiryStatusRoute, async (c) => {

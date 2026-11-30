@@ -22,6 +22,17 @@ export function createSuccessEnvelopeSchema<T extends z.ZodType>(
 }
 
 /**
+ * Removes the soft-delete timestamp from a public-facing object. Admin payloads
+ * keep it (alongside `status`) so inactive records remain inspectable.
+ */
+export function publicView<T extends { readonly deletedAt?: unknown }>(
+  value: T,
+): Omit<T, 'deletedAt'> {
+  const { deletedAt: _deletedAt, ...rest } = value;
+  return rest;
+}
+
+/**
  * Builds a standard success response payload.
  */
 export function ok<T>(data: T, message: string) {

@@ -15,7 +15,10 @@ export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 export const MEDIA_FOLDERS = ['products', 'categories', 'articles'] as const;
 export type MediaFolder = (typeof MEDIA_FOLDERS)[number];
 
-export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MiB (app-enforced)
+// Existing buckets may still be configured at 10 MiB. Oversized objects cannot
+// be referenced: completion re-checks the stored size against MAX_IMAGE_UPLOAD_BYTES.
+export const MAX_BUCKET_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MiB
 
 const EXTENSION_BY_MIME: Record<AllowedImageMimeType, string> = {
   'image/jpeg': 'jpg',
@@ -78,16 +81,21 @@ export function matchesImageSignature(bytes: Uint8Array, type: string): boolean 
   if (type === 'image/webp') return at(0, 'RIFF') && at(8, 'WEBP');
   if (type === 'image/avif') {
     if (!at(4, 'ftyp')) return false;
-    // Validate brands inside the declared ftyp box; an `avif` literal elsewhere in
-    // an ISO-BMFF file must not pass as an AVIF image.
+    // Validate brands inside the declared ftyp box; bytes 12..15 are minor_version,
+    // and an `avif` literal outside ftyp or inside minor_version must not pass.
     const boxSize =
       ((bytes[0] ?? 0) << 24) | ((bytes[1] ?? 0) << 16) | ((bytes[2] ?? 0) << 8) | (bytes[3] ?? 0);
     if (boxSize < 16 || boxSize > bytes.length) return false;
-    const brands: string[] = [];
-    for (let i = 8; i + 4 <= boxSize; i += 4) {
-      brands.push(
-        String.fromCharCode(bytes[i] ?? 0, bytes[i + 1] ?? 0, bytes[i + 2] ?? 0, bytes[i + 3] ?? 0),
+    const readBrand = (offset: number): string =>
+      String.fromCharCode(
+        bytes[offset] ?? 0,
+        bytes[offset + 1] ?? 0,
+        bytes[offset + 2] ?? 0,
+        bytes[offset + 3] ?? 0,
       );
+    const brands: string[] = [readBrand(8)];
+    for (let i = 16; i + 4 <= boxSize; i += 4) {
+      brands.push(readBrand(i));
     }
     return brands.some((brand) => brand === 'avif' || brand === 'avis');
   }
@@ -145,7 +153,10 @@ export function createSupabaseStorageProvider(
             redirect: 'error',
           },
         );
-        if (!bucketResponse.ok) throw new Error('Bucket unavailable');
+        if (!bucketResponse.ok) {
+          await bucketResponse.body?.cancel();
+          throw new Error('Bucket unavailable');
+        }
         const bucket = z
           .object({
             public: z.boolean(),
@@ -155,7 +166,7 @@ export function createSupabaseStorageProvider(
           .parse(await bucketResponse.json());
         if (
           !bucket.public ||
-          bucket.file_size_limit > MAX_IMAGE_UPLOAD_BYTES ||
+          bucket.file_size_limit > MAX_BUCKET_FILE_SIZE_BYTES ||
           !bucket.allowed_mime_types.every((type) =>
             ALLOWED_IMAGE_MIME_TYPES.some((allowed) => allowed === type),
           ) ||
@@ -214,7 +225,12 @@ export function createSupabaseStorageProvider(
         ? rawUrl
         : `${baseUrl}/storage/v1${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
 
-      const parsedUploadUrl = new URL(uploadUrl);
+      let parsedUploadUrl: URL;
+      try {
+        parsedUploadUrl = new URL(uploadUrl);
+      } catch {
+        throw new ServiceUnavailableError('Unexpected Storage upload URL', 'STORAGE_SIGN_FAILED');
+      }
       if (parsedUploadUrl.origin !== new URL(baseUrl).origin)
         throw new ServiceUnavailableError(
           'Unexpected Storage upload origin',
@@ -266,7 +282,7 @@ export function createSupabaseStorageProvider(
           );
         }
         const response = await request(url, {
-          headers: { ...headers, Range: 'bytes=0-47' },
+          headers: { ...headers, Range: 'bytes=0-127' },
           signal: AbortSignal.timeout(config.timeoutMs ?? STORAGE_TIMEOUT_MS),
           redirect: 'error',
           cache: 'no-store',
@@ -280,7 +296,7 @@ export function createSupabaseStorageProvider(
           throw new ConflictError('File changed during verification', 'MEDIA_UPLOAD_MISMATCH');
         }
         const reader = response.body.getReader();
-        const bytes = new Uint8Array(48);
+        const bytes = new Uint8Array(128);
         let offset = 0;
         try {
           while (offset < bytes.length) {
@@ -331,8 +347,8 @@ export function createSupabaseStorageProvider(
         );
       }
 
+      await response.body?.cancel();
       if (!response.ok) {
-        await response.body?.cancel();
         throw new ServiceUnavailableError(
           `Supabase Storage rejected batch object deletion (status ${response.status})`,
           'STORAGE_DELETE_FAILED',

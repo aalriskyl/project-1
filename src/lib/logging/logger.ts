@@ -1,7 +1,7 @@
 import pino, { type Logger } from 'pino';
 import { env } from '@/config/env.ts';
 
-const REDACTED_PATHS = [
+export const REDACTED_PATHS = [
   'recipient',
   'to',
   'email',
@@ -27,7 +27,64 @@ const REDACTED_PATHS = [
   '*.token',
   'secret',
   '*.secret',
+  'err.params',
+  'err.parameters',
+  'err.query',
+  '*.params',
+  '*.parameters',
 ];
+
+const SENSITIVE_ERR_KEYS = new Set(['params', 'parameters', 'args', 'values', 'query']);
+const MAX_ERR_CAUSE_DEPTH = 4;
+
+function scrubSqlParamsText(text: string): string {
+  return text.replace(/\nparams:[\s\S]*$/m, '\nparams: [REDACTED]');
+}
+
+function sanitizeSerializedError(
+  raw: Record<string, unknown>,
+  depth: number,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (SENSITIVE_ERR_KEYS.has(key)) {
+      continue;
+    }
+    if ((key === 'message' || key === 'stack') && typeof value === 'string') {
+      out[key] = scrubSqlParamsText(value);
+      continue;
+    }
+    if (
+      key === 'cause' &&
+      depth < MAX_ERR_CAUSE_DEPTH &&
+      value !== null &&
+      typeof value === 'object'
+    ) {
+      out[key] =
+        value instanceof Error
+          ? serializeSafeError(value, depth + 1)
+          : sanitizeSerializedError(value as Record<string, unknown>, depth + 1);
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Scrubs bind parameter arrays and `params:` suffixes emitted by DrizzleQueryError
+ * so database failures never log PII or password/token hashes to stdout.
+ */
+export function serializeSafeError(err: unknown, depth: number = 0): Record<string, unknown> {
+  if (err instanceof Error) {
+    const serialized = pino.stdSerializers.err(err) as Record<string, unknown>;
+    return sanitizeSerializedError(serialized, depth);
+  }
+  if (err !== null && typeof err === 'object') {
+    return sanitizeSerializedError(err as Record<string, unknown>, depth);
+  }
+  return { message: String(err) };
+}
 
 export const logger: Logger = pino({
   level: env.LOG_LEVEL,
@@ -36,6 +93,9 @@ export const logger: Logger = pino({
     env: env.NODE_ENV,
   },
   timestamp: pino.stdTimeFunctions.isoTime,
+  serializers: {
+    err: (err: unknown) => serializeSafeError(err),
+  },
   redact: {
     paths: REDACTED_PATHS,
     censor: '[REDACTED]',

@@ -10,8 +10,11 @@ import { type ResponseCache, noopCache } from '@/lib/cache/cache.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { NotFoundError, ValidationError, type ValidationIssueDetail } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { publicView } from '@/lib/api/response.ts';
 import {
+  assertCursorOrPage,
   buildCursorPage,
+  buildOffsetPage,
   type CursorPage,
   decodeCursor,
   encodeCursor,
@@ -20,22 +23,15 @@ import {
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
 import { slugify } from '@/lib/shared/slug.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
-import {
-  type RedirectRepository,
-  noopRedirectRepository,
-} from '@/modules/seo/redirects.repository.ts';
+import { noopRedirectRepository } from '@/modules/seo/redirects.repository.ts';
+import type { RedirectRepository } from '@/types/redirects.types.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { RelatedProductCard } from '@/modules/articles/articles.schema.ts';
-import type { CatalogRepository } from '@/modules/catalog/catalog.repository.ts';
+import type { CatalogRepository, CategoryWithParentRow } from '@/types/catalog.types.ts';
 import type { SpecFieldDef } from '@/modules/catalog/catalog.schema.ts';
 import { mergeEffectiveSpecSchema } from '@/modules/catalog/catalog.service.ts';
-import type {
-  ProductCardRow,
-  ProductSortCursor,
-  ProductSparepartCardRow,
-  ProductsRepository,
-} from '@/modules/products/products.repository.ts';
-import { ProductDetailSchema } from '@/modules/products/products.schema.ts';
+import type { ProductCardRow } from '@/types/products.types.ts';
+import { ProductCardSchema, ProductDetailSchema } from '@/modules/products/products.schema.ts';
 import type {
   CompareProductsQuery,
   CreateProductBody,
@@ -55,11 +51,56 @@ import type {
   UpdateProductBody,
 } from '@/modules/products/products.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import type {
+  ProductSortCursor,
+  ProductSparepartCardRow,
+  ProductsRepository,
+} from '@/types/products.types.ts';
 
 const COMPARE_MIN_ITEMS = 2;
 const COMPARE_MAX_ITEMS = 4;
 const DEFAULT_RELATED_LIMIT = 6;
 const PRODUCT_DETAIL_CACHE_TTL_SEC = 60;
+const PRODUCT_LIST_CACHE_TTL_SEC = 30;
+
+const CachedProductListSchema = z.object({
+  data: z.array(ProductCardSchema),
+  meta: z.object({
+    mode: z.enum(['cursor', 'offset']),
+    nextCursor: z.string().nullable(),
+    hasMore: z.boolean(),
+    limit: z.number().int(),
+    page: z.number().int().min(1).optional(),
+    total: z.number().int().nonnegative().optional(),
+    totalPages: z.number().int().nonnegative().optional(),
+  }),
+});
+
+function buildPublicProductsCacheKey(query: ListProductsQuery): string | null {
+  if (
+    query.cursor !== undefined ||
+    query.q !== undefined ||
+    query.specs !== undefined ||
+    query.minPrice !== undefined ||
+    query.maxPrice !== undefined ||
+    query.minRating !== undefined
+  ) {
+    return null;
+  }
+  const parts = [
+    `catSlug=${query.categorySlug ?? ''}`,
+    `catId=${query.categoryId ?? ''}`,
+    `brands=${query.brandSlug !== undefined ? [...query.brandSlug].sort().join(',') : ''}`,
+    `featured=${query.isFeatured === undefined ? '' : String(query.isFeatured)}`,
+    `type=${query.type ?? ''}`,
+    `quote=${query.requiresQuote === undefined ? '' : String(query.requiresQuote)}`,
+    `stock=${query.inStock === undefined ? '' : String(query.inStock)}`,
+    `sort=${query.sort ?? 'newest'}`,
+    `page=${query.page === undefined ? '' : String(query.page)}`,
+    `limit=${query.limit}`,
+  ];
+  return `products:public:list:${parts.join(':')}`;
+}
 
 const UuidValidator = z.uuid();
 const SlugValidator = z
@@ -93,6 +134,11 @@ const ProductSortCursorPayloadSchema = z.discriminatedUnion('sort', [
     reviewCount: z.number().int().min(0).max(MAX_POSTGRES_INT4),
     id: z.uuid(),
   }),
+  z.object({
+    sort: z.literal('relevance'),
+    score: z.number().finite().nonnegative(),
+    id: z.uuid(),
+  }),
 ]);
 
 function encodeProductSortCursor(sort: ProductSort, row: ProductCardRow): string {
@@ -100,9 +146,11 @@ function encodeProductSortCursor(sort: ProductSort, row: ProductCardRow): string
     return encodeCursor(row);
   }
   const payload =
-    sort === 'rating_desc'
-      ? { sort, ratingAvg: row.ratingAvg, reviewCount: row.reviewCount, id: row.id }
-      : { sort, priceIdr: row.priceIdr, id: row.id };
+    sort === 'relevance'
+      ? { sort, score: row.relevanceScore ?? 0, id: row.id }
+      : sort === 'rating_desc'
+        ? { sort, ratingAvg: row.ratingAvg, reviewCount: row.reviewCount, id: row.id }
+        : { sort, priceIdr: row.priceIdr, id: row.id };
   return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 }
 
@@ -292,8 +340,8 @@ export function createProductsService(
   cache: ResponseCache = noopCache,
 ): ProductsService {
   async function resolveCategoryWithSchema(categoryId: string): Promise<{
-    readonly category: CategoryRow;
-    readonly parent: CategoryRow | null;
+    readonly category: CategoryWithParentRow;
+    readonly isHierarchyActive: boolean;
     readonly effectiveSpecSchema: SpecFieldDef[];
   }> {
     const category = await catalogRepo.findById(categoryId);
@@ -301,30 +349,23 @@ export function createProductsService(
       throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
     }
 
-    const parent =
-      category.parentId !== null ? await catalogRepo.findById(category.parentId) : null;
+    const isHierarchyActive =
+      isRecordActive(category) &&
+      (category.parentId === null ||
+        (category.parentIsActive === true && category.parentDeletedAt === null));
 
     return {
       category,
-      parent,
-      effectiveSpecSchema: mergeEffectiveSpecSchema(parent?.specSchema ?? [], category.specSchema),
+      isHierarchyActive,
+      effectiveSpecSchema: mergeEffectiveSpecSchema(
+        category.parentSpecSchema ?? [],
+        category.specSchema,
+      ),
     };
   }
 
-  function isCategoryHierarchyActive(schemaInfo: {
-    readonly category: CategoryRow;
-    readonly parent: CategoryRow | null;
-  }): boolean {
-    if (!isRecordActive(schemaInfo.category)) {
-      return false;
-    }
-    if (
-      schemaInfo.category.parentId !== null &&
-      (schemaInfo.parent === null || !isRecordActive(schemaInfo.parent))
-    ) {
-      return false;
-    }
-    return true;
+  function isCategoryHierarchyActive(schemaInfo: { readonly isHierarchyActive: boolean }): boolean {
+    return schemaInfo.isHierarchyActive;
   }
 
   function serializeProductDetail(
@@ -334,9 +375,10 @@ export function createProductsService(
     extras?: {
       readonly spareparts?: readonly ProductSparepartLinkItem[];
       readonly related?: readonly ProductCard[];
+      readonly publicView?: boolean;
     },
   ): ProductDetail {
-    return {
+    const detail = {
       ...serializeProductCard({
         ...row,
         categoryName: category.name,
@@ -368,13 +410,27 @@ export function createProductsService(
         heightCm: parseNumericNullable(row.heightCm),
         weightKg: parseNumericNullable(row.weightKg),
       },
-      ...(extras?.spareparts !== undefined ? { spareparts: [...extras.spareparts] } : {}),
-      ...(extras?.related !== undefined ? { related: [...extras.related] } : {}),
+      ...(extras?.spareparts !== undefined
+        ? {
+            spareparts: extras.spareparts.map((item) =>
+              extras.publicView === true ? publicView(item) : item,
+            ),
+          }
+        : {}),
+      ...(extras?.related !== undefined
+        ? {
+            related: extras.related.map((item) =>
+              extras.publicView === true ? publicView(item) : item,
+            ),
+          }
+        : {}),
     };
+    return extras?.publicView === true ? publicView(detail) : detail;
   }
 
   return {
     async listPublicProducts(query: ListProductsQuery): Promise<CursorPage<ProductCard>> {
+      assertCursorOrPage(query);
       if (
         query.minPrice !== undefined &&
         query.maxPrice !== undefined &&
@@ -385,45 +441,21 @@ export function createProductsService(
         ]);
       }
 
-      let categoryIds: string[] | undefined;
-      if (query.categorySlug !== undefined) {
-        const matchedCat = await catalogRepo.findActiveBySlug(query.categorySlug);
-        if (matchedCat === null) {
-          return {
-            data: [],
-            meta: { mode: 'cursor', nextCursor: null, hasMore: false, limit: query.limit },
-          };
-        }
-        if (matchedCat.parentId === null) {
-          const children = await catalogRepo.listActiveChildren(matchedCat.id);
-          categoryIds = [matchedCat.id, ...children.map((c) => c.id)];
-        } else {
-          categoryIds = [matchedCat.id];
-        }
-      } else if (query.categoryId !== undefined) {
-        const matchedCat = await catalogRepo.findById(query.categoryId);
-        if (matchedCat === null || !isRecordActive(matchedCat)) {
-          return {
-            data: [],
-            meta: { mode: 'cursor', nextCursor: null, hasMore: false, limit: query.limit },
-          };
-        }
-        if (matchedCat.parentId === null) {
-          const children = await catalogRepo.listActiveChildren(matchedCat.id);
-          categoryIds = [matchedCat.id, ...children.map((c) => c.id)];
-        } else {
-          categoryIds = [matchedCat.id];
+      const cacheKey = buildPublicProductsCacheKey(query);
+      if (cacheKey !== null) {
+        const cached = await cache.getJson(cacheKey, CachedProductListSchema);
+        if (cached !== null) {
+          return cached;
         }
       }
+      const cacheTags = ['products', 'categories'] as const;
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
 
-      const sort = query.sort;
-      const decodedCursor =
-        query.cursor !== undefined ? decodeProductSortCursor(query.cursor, sort) : undefined;
-      const rows = await productsRepo.listPublicCursor({
-        limit: query.limit + 1,
+      const sort = query.sort ?? (query.q !== undefined ? 'relevance' : 'newest');
+      const sharedFilter = {
         sort,
-        ...(decodedCursor !== undefined ? { cursor: decodedCursor } : {}),
-        ...(categoryIds !== undefined ? { categoryIds } : {}),
+        ...(query.categorySlug !== undefined ? { categorySlug: query.categorySlug } : {}),
+        ...(query.categoryId !== undefined ? { categoryId: query.categoryId } : {}),
         ...(query.brandSlug !== undefined ? { brandSlugs: query.brandSlug } : {}),
         ...(query.isFeatured !== undefined ? { isFeatured: query.isFeatured } : {}),
         ...(query.type !== undefined ? { productType: query.type } : {}),
@@ -434,11 +466,46 @@ export function createProductsService(
         ...(query.maxPrice !== undefined ? { maxPrice: query.maxPrice } : {}),
         ...(query.specs !== undefined ? { specFilters: query.specs } : {}),
         ...(query.q !== undefined ? { query: query.q } : {}),
-      });
+      };
 
-      return buildCursorPage(rows, query.limit, serializeProductCard, (lastItem) =>
-        encodeProductSortCursor(sort, lastItem),
-      );
+      const pageNumber = query.page;
+      const page =
+        pageNumber !== undefined
+          ? await (async () => {
+              const { items, total } = await productsRepo.listPublicOffset({
+                ...sharedFilter,
+                limit: query.limit,
+                offset: (pageNumber - 1) * query.limit,
+              });
+              return buildOffsetPage(
+                items.map((row) => publicView(serializeProductCard(row))),
+                total,
+                pageNumber,
+                query.limit,
+              );
+            })()
+          : await (async () => {
+              const decodedCursor =
+                query.cursor !== undefined
+                  ? decodeProductSortCursor(query.cursor, sort)
+                  : undefined;
+              const rows = await productsRepo.listPublicCursor({
+                ...sharedFilter,
+                limit: query.limit + 1,
+                ...(decodedCursor !== undefined ? { cursor: decodedCursor } : {}),
+              });
+              return buildCursorPage(
+                rows,
+                query.limit,
+                (row) => publicView(serializeProductCard(row)),
+                (lastItem) => encodeProductSortCursor(sort, lastItem),
+              );
+            })();
+
+      if (cacheKey !== null) {
+        await cache.setJson(cacheKey, page, PRODUCT_LIST_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      }
+      return page;
     },
 
     async getPublicProductBySlug(
@@ -451,6 +518,13 @@ export function createProductsService(
       if (cached !== null) {
         return cached;
       }
+      const cacheTags = [
+        `product:${slug}`,
+        // Embedded related/sparepart cards can change when any product changes.
+        'products',
+        'categories',
+      ] as const;
+      const tagSnapshot = await cache.snapshotTags(cacheTags);
 
       const product = await productsRepo.findActiveBySlug(slug);
       if (product === null) {
@@ -481,12 +555,10 @@ export function createProductsService(
             ? { spareparts: sparepartRows.map(serializeSparepartItem) }
             : {}),
           ...(relatedRows !== undefined ? { related: relatedRows.map(serializeProductCard) } : {}),
+          publicView: true,
         },
       );
-      await cache.setJson(cacheKey, detail, PRODUCT_DETAIL_CACHE_TTL_SEC, [
-        `product:${slug}`,
-        'categories',
-      ]);
+      await cache.setJson(cacheKey, detail, PRODUCT_DETAIL_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       return detail;
     },
 
@@ -496,7 +568,9 @@ export function createProductsService(
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
       }
       const schemaInfo = await resolveCategoryWithSchema(product.categoryId);
-      return serializeProductDetail(product, schemaInfo.category, schemaInfo.effectiveSpecSchema);
+      return serializeProductDetail(product, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
+        publicView: true,
+      });
     },
 
     async compareProducts(query: CompareProductsQuery) {
@@ -561,12 +635,16 @@ export function createProductsService(
       }
 
       if (orderedRows.length < COMPARE_MIN_ITEMS) {
-        throw new ValidationError('At least 2 active products are required for comparison', [
-          {
-            field: query.slugs !== undefined ? 'slugs' : 'ids',
-            message: `Provide at least ${COMPARE_MIN_ITEMS} matching active products`,
-          },
-        ]);
+        throw new ValidationError(
+          'At least 2 active products are required for comparison',
+          [
+            {
+              field: query.slugs !== undefined ? 'slugs' : 'ids',
+              message: `Provide at least ${COMPARE_MIN_ITEMS} matching active products`,
+            },
+          ],
+          'COMPARE_PRODUCTS_NOT_FOUND',
+        );
       }
 
       const uniqueCatIds = [...new Set(orderedRows.map((r) => r.categoryId))];
@@ -620,7 +698,9 @@ export function createProductsService(
           if (category === undefined) {
             throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
           }
-          return serializeProductDetail(row, category, schemaByCatId.get(row.categoryId) ?? []);
+          return serializeProductDetail(row, category, schemaByCatId.get(row.categoryId) ?? [], {
+            publicView: true,
+          });
         }),
       };
     },
@@ -647,7 +727,7 @@ export function createProductsService(
           : {}),
         limit: query.limit,
       });
-      return rows.map(serializeProductCard);
+      return rows.map((row) => publicView(serializeProductCard(row)));
     },
 
     async listProductSpareparts(
@@ -667,7 +747,7 @@ export function createProductsService(
         ...(query.q !== undefined ? { query: query.q } : {}),
       });
 
-      return buildCursorPage(rows, query.limit, serializeSparepartItem);
+      return buildCursorPage(rows, query.limit, (row) => publicView(serializeSparepartItem(row)));
     },
 
     async resolveRelatedProductCards(

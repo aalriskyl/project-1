@@ -8,40 +8,32 @@ import type { NewProductReviewRow, ProductReviewRow } from '@/db/schema/product-
 import type { ProductRow } from '@/db/schema/products.ts';
 import { extractReferencedObjectPaths } from '@/lib/shared/asset-url.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
-import { matchesFuzzyInMemory } from '@/lib/api/search.ts';
+import { computeRelevanceScore, matchesFuzzyInMemory } from '@/lib/api/search.ts';
 import { isRecordActive, type RecordStatus } from '@/lib/api/status.ts';
 import type {
   ArticleDetailRow,
   ArticlesRepository,
   ArticleSummaryRow,
-} from '@/modules/articles/articles.repository.ts';
+} from '@/types/articles.types.ts';
+
+import type { ProductSpecFilter } from '@/modules/products/products.schema.ts';
+
+import type { UserRole } from '@/types/app.ts';
 import type {
   AuthRepository,
   NewRefreshTokenInput,
   RefreshTokenEntity,
   RefreshTokenWithUser,
-} from '@/modules/auth/auth.repository.ts';
-import type {
-  CatalogRepository,
-  CategoryWithParentRow,
-} from '@/modules/catalog/catalog.repository.ts';
-import type { MediaRepository } from '@/modules/media/media.repository.ts';
+} from '@/types/auth.types.ts';
+import type { CatalogRepository, CategoryWithParentRow } from '@/types/catalog.types.ts';
+import type { MediaRepository } from '@/types/media.types.ts';
 import type {
   ProductCardRow,
   ProductSparepartCardRow,
   ProductsRepository,
-} from '@/modules/products/products.repository.ts';
-import type { ProductSpecFilter } from '@/modules/products/products.schema.ts';
-import type {
-  ProductReviewWithAuthorRow,
-  ReviewsRepository,
-} from '@/modules/reviews/reviews.repository.ts';
-import type {
-  UserEntity,
-  UsersRepository,
-  UserWithCredentials,
-} from '@/modules/users/users.repository.ts';
-import type { UserRole } from '@/types/app.ts';
+} from '@/types/products.types.ts';
+import type { ProductReviewWithAuthorRow, ReviewsRepository } from '@/types/reviews.types.ts';
+import type { UserEntity, UserWithCredentials, UsersRepository } from '@/types/users.types.ts';
 
 type StoredUser = UserWithCredentials;
 
@@ -176,6 +168,9 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       ...row,
       parentName: parent?.name ?? null,
       parentSlug: parent?.slug ?? null,
+      parentIsActive: parent?.isActive ?? null,
+      parentDeletedAt: parent?.deletedAt ?? null,
+      parentSpecSchema: parent?.specSchema ?? null,
     };
   };
 
@@ -447,6 +442,21 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve();
     },
 
+    hasRecentPasswordResetToken(userId: string, since: Date): Promise<boolean> {
+      const nowMs = Date.now();
+      for (const rt of resetTokensById.values()) {
+        if (
+          rt.userId === userId &&
+          rt.usedAt === null &&
+          rt.expiresAt.getTime() > nowMs &&
+          rt.createdAt.getTime() > since.getTime()
+        ) {
+          return Promise.resolve(true);
+        }
+      }
+      return Promise.resolve(false);
+    },
+
     hasActivePasswordResetToken(tokenHash: string, now: Date): Promise<boolean> {
       for (const rt of resetTokensById.values()) {
         if (
@@ -527,6 +537,32 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       }
       return Promise.resolve(true);
     },
+
+    pruneExpiredAuthRecords(cutoff: Date, batchLimit = 500) {
+      let refreshTokensDeleted = 0;
+      for (const [id, tok] of tokensById.entries()) {
+        if (refreshTokensDeleted >= batchLimit) break;
+        if (
+          tok.expiresAt.getTime() < cutoff.getTime() ||
+          (tok.revokedAt !== null && tok.revokedAt.getTime() < cutoff.getTime())
+        ) {
+          tokensById.delete(id);
+          refreshTokensDeleted += 1;
+        }
+      }
+      let passwordResetTokensDeleted = 0;
+      for (const [id, rt] of resetTokensById.entries()) {
+        if (passwordResetTokensDeleted >= batchLimit) break;
+        if (
+          rt.expiresAt.getTime() < cutoff.getTime() ||
+          (rt.usedAt !== null && rt.usedAt.getTime() < cutoff.getTime())
+        ) {
+          resetTokensById.delete(id);
+          passwordResetTokensDeleted += 1;
+        }
+      }
+      return Promise.resolve({ refreshTokensDeleted, passwordResetTokensDeleted });
+    },
   };
 
   const usersRepo: UsersRepository = {
@@ -601,7 +637,16 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         }
       }
       const nextEmail = patch.email !== undefined ? patch.email.trim().toLowerCase() : undefined;
-      if (nextEmail !== undefined) {
+      const emailChanged = nextEmail !== undefined && nextEmail !== existing.email;
+      if (emailChanged && existing.passwordHash === null && existing.googleSub !== null) {
+        return Promise.reject(
+          new ConflictError(
+            'Cannot change email on a Google-only account without a local password',
+            'PASSWORD_NOT_SET',
+          ),
+        );
+      }
+      if (emailChanged) {
         for (const other of usersById.values()) {
           if (other.id !== id && other.email === nextEmail) {
             return Promise.reject(
@@ -613,12 +658,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           }
         }
       }
-      const shouldRevoke =
-        patch.isActive === false || patch.role !== undefined || nextEmail !== undefined;
+      const roleChanged = patch.role !== undefined && patch.role !== existing.role;
+      const deactivating = patch.isActive === false && existing.isActive;
+      const shouldRevoke = deactivating || roleChanged || emailChanged;
       const updated: StoredUser = {
         ...existing,
         ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
-        ...(nextEmail !== undefined ? { email: nextEmail, googleSub: null } : {}),
+        ...(emailChanged ? { email: nextEmail, googleSub: null } : {}),
         ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
         ...(patch.address !== undefined ? { address: patch.address } : {}),
         ...(patch.role !== undefined ? { role: patch.role } : {}),
@@ -935,52 +981,82 @@ export function createInMemoryDatastore(): InMemoryDatastore {
 
   const sortProductsDesc = (rows: ProductRow[]): ProductRow[] => rows.sort(compareCreatedAtDesc);
 
-  const productsRepo: ProductsRepository = {
-    listPublicCursor(filter): Promise<readonly ProductCardRow[]> {
-      const sort = filter.sort ?? 'newest';
-      const matching = [...productsById.values()].filter((row) => {
-        if (row.deletedAt !== null || !row.isActive) return false;
-        if (filter.categoryIds !== undefined && !filter.categoryIds.includes(row.categoryId)) {
-          return false;
-        }
-        if (
-          filter.brandSlugs !== undefined &&
-          filter.brandSlugs.length > 0 &&
-          (row.brandSlug === null || !filter.brandSlugs.includes(row.brandSlug))
-        ) {
-          return false;
-        }
-        if (filter.isFeatured !== undefined && row.isFeatured !== filter.isFeatured) return false;
-        if (filter.productType !== undefined && row.productType !== filter.productType) {
-          return false;
-        }
-        if (filter.requiresQuote !== undefined && row.requiresQuote !== filter.requiresQuote) {
-          return false;
-        }
-        if (filter.inStock === true && row.stock <= 0) return false;
-        if (filter.inStock === false && row.stock !== 0) return false;
-        if (filter.minRating !== undefined && Number(row.ratingAvg) < filter.minRating) {
-          return false;
-        }
-        if (filter.minPrice !== undefined && row.priceIdr < filter.minPrice) return false;
-        if (filter.maxPrice !== undefined && row.priceIdr > filter.maxPrice) return false;
-        if (
-          filter.specFilters !== undefined &&
-          !filter.specFilters.every((sf) => matchesSpecFilter(row.specs, sf))
-        ) {
-          return false;
-        }
-        if (
-          filter.query !== undefined &&
-          !matchesFuzzyInMemory([row.name, row.sku, row.brandSlug, row.descriptionMd], filter.query)
-        ) {
-          return false;
-        }
-        return true;
-      });
+  const queryPublicProducts = (
+    filter: Omit<Parameters<ProductsRepository['listPublicCursor']>[0], 'limit' | 'cursor'>,
+  ) => {
+    const sort = filter.sort ?? 'newest';
+    const matching = [...productsById.values()].filter((row) => {
+      if (row.deletedAt !== null || !row.isActive) return false;
+      const cat = categoriesById.get(row.categoryId);
+      if (cat === undefined || !isRecordActive(cat)) return false;
+      const parentCat = cat.parentId !== null ? categoriesById.get(cat.parentId) : undefined;
+      if (cat.parentId !== null && (parentCat === undefined || !isRecordActive(parentCat))) {
+        return false;
+      }
+      if (filter.categorySlug !== undefined) {
+        const matchesCatSlug =
+          cat.slug === filter.categorySlug || parentCat?.slug === filter.categorySlug;
+        if (!matchesCatSlug) return false;
+      } else if (filter.categoryId !== undefined) {
+        const matchesCatId = cat.id === filter.categoryId || cat.parentId === filter.categoryId;
+        if (!matchesCatId) return false;
+      } else if (filter.categoryIds !== undefined && !filter.categoryIds.includes(row.categoryId)) {
+        return false;
+      }
+      if (
+        filter.brandSlugs !== undefined &&
+        filter.brandSlugs.length > 0 &&
+        (row.brandSlug === null || !filter.brandSlugs.includes(row.brandSlug))
+      ) {
+        return false;
+      }
+      if (filter.isFeatured !== undefined && row.isFeatured !== filter.isFeatured) return false;
+      if (filter.productType !== undefined && row.productType !== filter.productType) {
+        return false;
+      }
+      if (filter.requiresQuote !== undefined && row.requiresQuote !== filter.requiresQuote) {
+        return false;
+      }
+      if (filter.inStock === true && row.stock <= 0) return false;
+      if (filter.inStock === false && row.stock !== 0) return false;
+      if (filter.minRating !== undefined && Number(row.ratingAvg) < filter.minRating) {
+        return false;
+      }
+      if (filter.minPrice !== undefined && row.priceIdr < filter.minPrice) return false;
+      if (filter.maxPrice !== undefined && row.priceIdr > filter.maxPrice) return false;
+      if (
+        filter.specFilters !== undefined &&
+        !filter.specFilters.every((sf) => matchesSpecFilter(row.specs, sf))
+      ) {
+        return false;
+      }
+      if (
+        filter.query !== undefined &&
+        !matchesFuzzyInMemory([row.name, row.sku, row.brandSlug], filter.query)
+      ) {
+        return false;
+      }
+      return true;
+    });
 
-      const sorted =
-        sort === 'price_asc'
+    const relevanceScores =
+      sort === 'relevance'
+        ? new Map(
+            matching.map((row) => [
+              row.id,
+              computeRelevanceScore(filter.query ?? '', [row.name, row.sku, row.brandSlug]),
+            ]),
+          )
+        : undefined;
+
+    const sorted =
+      sort === 'relevance' && relevanceScores !== undefined
+        ? matching.sort(
+            (a, b) =>
+              (relevanceScores.get(b.id) ?? 0) - (relevanceScores.get(a.id) ?? 0) ||
+              b.id.localeCompare(a.id),
+          )
+        : sort === 'price_asc'
           ? matching.sort((a, b) => a.priceIdr - b.priceIdr || a.id.localeCompare(b.id))
           : sort === 'price_desc'
             ? matching.sort((a, b) => b.priceIdr - a.priceIdr || b.id.localeCompare(a.id))
@@ -992,6 +1068,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
                     b.id.localeCompare(a.id),
                 )
               : sortProductsDesc(matching);
+
+    return { sorted, relevanceScores };
+  };
+
+  const productsRepo: ProductsRepository = {
+    listPublicCursor(filter): Promise<readonly ProductCardRow[]> {
+      const { sorted, relevanceScores } = queryPublicProducts(filter);
 
       const cursor = filter.cursor;
       const afterCursor =
@@ -1014,6 +1097,10 @@ export function createInMemoryDatastore(): InMemoryDatastore {
                   (r.priceIdr === cursor.priceIdr && r.id < cursor.id)
                 );
               }
+              if (cursor.sort === 'relevance') {
+                const score = relevanceScores?.get(r.id) ?? 0;
+                return score < cursor.score || (score === cursor.score && r.id < cursor.id);
+              }
               const rAvg = Number(r.ratingAvg);
               const cAvg = Number(cursor.ratingAvg);
               return (
@@ -1024,7 +1111,26 @@ export function createInMemoryDatastore(): InMemoryDatastore {
             })
           : sorted;
 
-      return Promise.resolve(toProductCardRows(afterCursor.slice(0, filter.limit)));
+      return Promise.resolve(
+        toProductCardRows(afterCursor.slice(0, filter.limit)).map((row) =>
+          relevanceScores === undefined
+            ? row
+            : { ...row, relevanceScore: relevanceScores.get(row.id) ?? 0 },
+        ),
+      );
+    },
+
+    listPublicOffset(filter) {
+      const { sorted, relevanceScores } = queryPublicProducts(filter);
+      const visible = toProductCardRows(sorted).map((row) =>
+        relevanceScores === undefined
+          ? row
+          : { ...row, relevanceScore: relevanceScores.get(row.id) ?? 0 },
+      );
+      return Promise.resolve({
+        items: visible.slice(filter.offset, filter.offset + filter.limit),
+        total: visible.length,
+      });
     },
 
     listAdminCursor({
@@ -1058,10 +1164,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           if (requiresQuote !== undefined && r.requiresQuote !== requiresQuote) return false;
           if (inStock === true && r.stock <= 0) return false;
           if (inStock === false && r.stock !== 0) return false;
-          if (
-            query !== undefined &&
-            !matchesFuzzyInMemory([r.name, r.sku, r.brandSlug, r.descriptionMd], query)
-          ) {
+          if (query !== undefined && !matchesFuzzyInMemory([r.name, r.sku, r.brandSlug], query)) {
             return false;
           }
           return true;
@@ -1109,10 +1212,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           if (requiresQuote !== undefined && r.requiresQuote !== requiresQuote) return false;
           if (inStock === true && r.stock <= 0) return false;
           if (inStock === false && r.stock !== 0) return false;
-          if (
-            query !== undefined &&
-            !matchesFuzzyInMemory([r.name, r.sku, r.brandSlug, r.descriptionMd], query)
-          ) {
+          if (query !== undefined && !matchesFuzzyInMemory([r.name, r.sku, r.brandSlug], query)) {
             return false;
           }
           return true;
@@ -1201,7 +1301,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         if (sp !== undefined && isRecordActive(sp) && categoriesById.has(sp.categoryId)) {
           if (
             query !== undefined &&
-            !matchesFuzzyInMemory([sp.name, sp.sku, sp.brandSlug, sp.descriptionMd], query)
+            !matchesFuzzyInMemory([sp.name, sp.sku, sp.brandSlug], query)
           ) {
             continue;
           }
@@ -1633,6 +1733,33 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     },
   };
 
+  const queryPublishedArticles = (params: {
+    readonly tag?: string;
+    readonly productId?: string;
+    readonly query?: string;
+  }) =>
+    [...articlesById.values()]
+      .filter((r) => {
+        if (!isRecordActive(r) || !r.isPublished || r.publishedAt === null) return false;
+        if (params.tag !== undefined && !r.tags.includes(params.tag)) return false;
+        if (params.productId !== undefined && !r.relatedProductIds.includes(params.productId)) {
+          return false;
+        }
+        if (
+          params.query !== undefined &&
+          !matchesFuzzyInMemory([r.title, r.slug, r.excerpt], params.query)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aTime = (a.publishedAt ?? a.createdAt).getTime();
+        const bTime = (b.publishedAt ?? b.createdAt).getTime();
+        if (bTime !== aTime) return bTime - aTime;
+        return b.id.localeCompare(a.id);
+      });
+
   const articlesRepo: ArticlesRepository = {
     listPublishedCursor({
       limit,
@@ -1641,26 +1768,27 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       productId,
       query,
     }): Promise<readonly ArticleSummaryRow[]> {
-      const published = [...articlesById.values()]
-        .filter((r) => {
-          if (!isRecordActive(r) || !r.isPublished) return false;
-          if (tag !== undefined && !r.tags.includes(tag)) return false;
-          if (productId !== undefined && !r.relatedProductIds.includes(productId)) return false;
-          if (query !== undefined && !matchesFuzzyInMemory([r.title, r.slug, r.excerpt], query)) {
-            return false;
-          }
-          return true;
-        })
-        .sort((a, b) => {
-          const aTime = (a.publishedAt ?? a.createdAt).getTime();
-          const bTime = (b.publishedAt ?? b.createdAt).getTime();
-          if (bTime !== aTime) return bTime - aTime;
-          return b.id.localeCompare(a.id);
-        });
+      const published = queryPublishedArticles({
+        ...(tag !== undefined ? { tag } : {}),
+        ...(productId !== undefined ? { productId } : {}),
+        ...(query !== undefined ? { query } : {}),
+      });
 
       const filtered = applyDescCursor(published, cursor, (r) => r.publishedAt ?? r.createdAt);
 
       return Promise.resolve(filtered.slice(0, limit).map(toArticleSummary));
+    },
+
+    listPublishedOffset({ limit, offset, tag, productId, query }) {
+      const published = queryPublishedArticles({
+        ...(tag !== undefined ? { tag } : {}),
+        ...(productId !== undefined ? { productId } : {}),
+        ...(query !== undefined ? { query } : {}),
+      });
+      return Promise.resolve({
+        items: published.slice(offset, offset + limit).map(toArticleSummary),
+        total: published.length,
+      });
     },
 
     listAdminCursor({

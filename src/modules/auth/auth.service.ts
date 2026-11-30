@@ -1,4 +1,4 @@
-import { env } from '@/config/env.ts';
+import { env, isMailDeliveryConfigured } from '@/config/env.ts';
 import { generateOpaqueToken, hashTokenSha256 } from '@/lib/auth/crypto.ts';
 import {
   ConflictError,
@@ -14,7 +14,7 @@ import { encryptMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { type MailProvider } from '@/lib/integrations/mailer.ts';
 import { hashPassword, verifyAgainstDummyPassword, verifyPassword } from '@/lib/auth/password.ts';
 import { isRecordActive } from '@/lib/api/status.ts';
-import type { AuthRepository, NewRefreshTokenInput } from '@/modules/auth/auth.repository.ts';
+import type { AuthRepository, NewRefreshTokenInput } from '@/types/auth.types.ts';
 import type {
   AuthSession,
   ChangePasswordBody,
@@ -26,16 +26,20 @@ import type {
   RegisterBody,
   ResetPasswordBody,
 } from '@/modules/auth/auth.schema.ts';
-import type { UserEntity } from '@/modules/users/users.repository.ts';
+import type { UserEntity } from '@/types/users.types.ts';
 import { serializeUser } from '@/modules/users/users.service.ts';
 import type { AuthUser } from '@/types/app.ts';
 
 const GENERIC_FORGOT_PASSWORD_MESSAGE =
   'If an account exists for that email, a password reset link has been sent.';
+const DEFAULT_FORGOT_PASSWORD_COOLDOWN_MS = 60_000;
+const DEFAULT_FORGOT_PASSWORD_MIN_DURATION_MS = 50;
 
 export interface AuthServiceOptions {
   readonly refreshTokenTtlSec?: number;
   readonly passwordResetTtlSec?: number;
+  readonly forgotPasswordCooldownMs?: number;
+  readonly forgotPasswordMinDurationMs?: number;
   readonly appPublicUrl?: string;
   readonly jwtConfig?: JwtConfig;
   readonly googleVerifier?: GoogleTokenVerifier;
@@ -82,6 +86,11 @@ export function createAuthService(
 ): AuthService {
   const refreshTokenTtlSec = options.refreshTokenTtlSec ?? env.REFRESH_TOKEN_TTL_SEC;
   const passwordResetTtlSec = options.passwordResetTtlSec ?? env.PASSWORD_RESET_TTL_SEC;
+  const forgotPasswordCooldownMs =
+    options.forgotPasswordCooldownMs ?? DEFAULT_FORGOT_PASSWORD_COOLDOWN_MS;
+  const forgotPasswordMinDurationMs =
+    options.forgotPasswordMinDurationMs ??
+    (env.NODE_ENV === 'test' ? 0 : DEFAULT_FORGOT_PASSWORD_MIN_DURATION_MS);
   const appPublicUrl = (options.appPublicUrl ?? env.APP_PUBLIC_URL).replace(/\/+$/, '');
   const googleVerifier = options.googleVerifier ?? googleTokenVerifier;
   const mailer = options.mailer;
@@ -271,15 +280,36 @@ export function createAuthService(
     async forgotPassword(input: ForgotPasswordBody): Promise<{ readonly message: string }> {
       if (
         mailer === undefined &&
-        (env.MAIL_OUTBOX_ENCRYPTION_KEY === undefined || env.RESEND_API_KEY === undefined)
+        (env.MAIL_OUTBOX_ENCRYPTION_KEY === undefined || !isMailDeliveryConfigured(env))
       )
         throw new ServiceUnavailableError(
           'Password reset email is not configured',
           'MAIL_NOT_CONFIGURED',
         );
+      const startedAt = Date.now();
+      const finishForgotPassword = async (): Promise<{ readonly message: string }> => {
+        if (forgotPasswordMinDurationMs > 0) {
+          const remaining = forgotPasswordMinDurationMs - (Date.now() - startedAt);
+          if (remaining > 0) {
+            await Bun.sleep(remaining);
+          }
+        }
+        return { message: GENERIC_FORGOT_PASSWORD_MESSAGE };
+      };
+
       const existing = await authRepo.findUserByEmailWithCredentials(input.email);
       if (existing === null || !isRecordActive(existing)) {
-        return { message: GENERIC_FORGOT_PASSWORD_MESSAGE };
+        return finishForgotPassword();
+      }
+
+      if (
+        forgotPasswordCooldownMs > 0 &&
+        (await authRepo.hasRecentPasswordResetToken(
+          existing.id,
+          new Date(Date.now() - forgotPasswordCooldownMs),
+        ))
+      ) {
+        return finishForgotPassword();
       }
 
       const rawResetToken = generateOpaqueToken();
@@ -309,7 +339,7 @@ export function createAuthService(
       );
       if (mailer !== undefined) await mailer.sendPasswordResetEmail(email);
 
-      return { message: GENERIC_FORGOT_PASSWORD_MESSAGE };
+      return finishForgotPassword();
     },
 
     async resetPassword(input: ResetPasswordBody): Promise<void> {

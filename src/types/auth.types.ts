@@ -1,0 +1,96 @@
+import type { NewMailDelivery } from '@/db/schema/mail-outbox.ts';
+import type { UserEntity, UserWithCredentials } from '@/types/users.types.ts';
+import type { UserRole } from '@/types/app.ts';
+
+export interface NewUserInput {
+  readonly id: string;
+  readonly email: string;
+  readonly passwordHash: string | null;
+  readonly googleSub?: string | null;
+  readonly phone?: string | null;
+  readonly address?: string | null;
+  readonly displayName: string;
+  readonly role: UserRole;
+}
+
+export interface NewRefreshTokenInput {
+  readonly id: string;
+  readonly userId: string;
+  readonly familyId: string;
+  readonly tokenHash: string;
+  readonly expiresAt: Date;
+}
+
+export interface NewPasswordResetTokenInput {
+  readonly id: string;
+  readonly userId: string;
+  readonly tokenHash: string;
+  readonly expiresAt: Date;
+}
+
+export interface RefreshTokenEntity {
+  readonly id: string;
+  readonly userId: string;
+  readonly familyId: string;
+  readonly tokenHash: string;
+  readonly expiresAt: Date;
+  readonly revokedAt: Date | null;
+  readonly replacedByTokenId: string | null;
+  readonly createdAt: Date;
+}
+
+export interface RefreshTokenWithUser {
+  readonly token: RefreshTokenEntity;
+  readonly user: UserEntity;
+}
+
+export interface AuthRepository {
+  findUserByIdWithCredentials(id: string): Promise<UserWithCredentials | null>;
+  findUserByEmailWithCredentials(email: string): Promise<UserWithCredentials | null>;
+  findUserByGoogleSub(googleSub: string): Promise<UserEntity | null>;
+  createUserWithRefreshToken(params: {
+    readonly user: NewUserInput;
+    readonly refreshToken: NewRefreshTokenInput;
+  }): Promise<UserEntity>;
+  linkGoogleSubAndInsertRefreshToken(params: {
+    readonly userId: string;
+    readonly googleSub: string;
+    readonly refreshToken: NewRefreshTokenInput;
+  }): Promise<UserEntity>;
+  insertRefreshToken(token: NewRefreshTokenInput): Promise<void>;
+  findRefreshTokenWithUserByHash(tokenHash: string): Promise<RefreshTokenWithUser | null>;
+  findRefreshTokenStateById(id: string): Promise<{
+    readonly revokedAt: Date | null;
+    readonly replacedByTokenId: string | null;
+  } | null>;
+  rotateRefreshToken(params: {
+    readonly currentTokenId: string;
+    readonly nextToken: NewRefreshTokenInput;
+    readonly revokedAt: Date;
+  }): Promise<boolean>;
+  revokeTokenFamily(familyId: string, revokedAt: Date): Promise<void>;
+  revokeTokenByHash(tokenHash: string, revokedAt: Date): Promise<void>;
+  createPasswordResetToken(
+    input: NewPasswordResetTokenInput,
+    delivery?: NewMailDelivery,
+  ): Promise<void>;
+  hasRecentPasswordResetToken(userId: string, since: Date): Promise<boolean>;
+  hasActivePasswordResetToken(tokenHash: string, now: Date): Promise<boolean>;
+  consumePasswordResetTokenAndUpdatePassword(params: {
+    readonly tokenHash: string;
+    readonly passwordHash: string;
+    readonly now: Date;
+  }): Promise<boolean>;
+  updatePasswordAndRevokeSessions(params: {
+    readonly userId: string;
+    readonly passwordHash: string;
+    readonly now: Date;
+  }): Promise<boolean>;
+  pruneExpiredAuthRecords(
+    cutoff: Date,
+    batchLimit?: number,
+  ): Promise<{
+    readonly refreshTokensDeleted: number;
+    readonly passwordResetTokensDeleted: number;
+  }>;
+}

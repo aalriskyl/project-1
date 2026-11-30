@@ -28,13 +28,13 @@ const listPublishedArticlesRoute = createRoute({
   tags: ['Articles'],
   summary: 'List Articles',
   description:
-    'List published SEO articles with cursor pagination, optional `?tag=`, and `?q=` fuzzy search.',
+    'List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, and `?q=` fuzzy search.',
   request: {
     query: ListArticlesQuerySchema,
   },
   responses: {
     200: {
-      description: 'Cursor-paginated published articles',
+      description: 'Paginated published articles (cursor or offset mode)',
       content: { 'application/json': { schema: ArticleCursorPageSchema } },
     },
     422: {

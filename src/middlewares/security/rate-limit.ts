@@ -24,10 +24,17 @@ interface BucketEntry {
   resetAtMs: number;
 }
 
+const DEFAULT_MAX_IN_MEMORY_BUCKETS = 10_000;
+
 export class InMemoryRateLimitStore implements RateLimitStore {
   private readonly buckets = new Map<string, BucketEntry>();
+  private readonly maxEntries: number;
   private operationsSinceSweep = 0;
   private lastSweepAtMs = Date.now();
+
+  constructor(maxEntries: number = DEFAULT_MAX_IN_MEMORY_BUCKETS) {
+    this.maxEntries = Math.max(1, maxEntries);
+  }
 
   public increment(key: string, windowMs: number): Promise<RateLimitWindowState> {
     const now = Date.now();
@@ -35,6 +42,17 @@ export class InMemoryRateLimitStore implements RateLimitStore {
 
     const existing = this.buckets.get(key);
     if (existing === undefined || existing.resetAtMs <= now) {
+      if (existing !== undefined) {
+        // Delete expired key before re-inserting so it moves to the Map's tail (LRU/FIFO freshness).
+        this.buckets.delete(key);
+      } else if (this.buckets.size >= this.maxEntries) {
+        this.sweepExpired(now);
+        while (this.buckets.size >= this.maxEntries) {
+          const oldestKey = this.buckets.keys().next().value;
+          if (oldestKey === undefined) break;
+          this.buckets.delete(oldestKey);
+        }
+      }
       const fresh: BucketEntry = { count: 1, resetAtMs: now + windowMs };
       this.buckets.set(key, fresh);
       return Promise.resolve({ count: fresh.count, resetAtMs: fresh.resetAtMs });
@@ -49,6 +67,10 @@ export class InMemoryRateLimitStore implements RateLimitStore {
     if (this.operationsSinceSweep < 500 && now - this.lastSweepAtMs < 60_000) {
       return;
     }
+    this.sweepExpired(now);
+  }
+
+  private sweepExpired(now: number): void {
     this.operationsSinceSweep = 0;
     this.lastSweepAtMs = now;
     for (const [bucketKey, entry] of this.buckets.entries()) {
@@ -68,16 +90,75 @@ export interface RateLimiterOptions {
   readonly keyGenerator?: (c: Context<AppEnv>) => string;
 }
 
+function parseIpv6Hextets(rawIpv6: string): number[] | null {
+  const zoneIdx = rawIpv6.indexOf('%');
+  const clean = (zoneIdx === -1 ? rawIpv6 : rawIpv6.slice(0, zoneIdx)).toLowerCase();
+  const [left = '', right, extra] = clean.split('::');
+  if (extra !== undefined) return null;
+
+  const parseSide = (side: string, isTrailing: boolean): number[] | null => {
+    if (side.length === 0) return [];
+    const tokens = side.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i] ?? '';
+      if (token.includes('.')) {
+        if (!isTrailing && right !== undefined) return null;
+        if (i !== tokens.length - 1 || isIP(token) !== 4) return null;
+        const [o0, o1, o2, o3] = token.split('.').map((part) => Number.parseInt(part, 10));
+        if (
+          o0 === undefined ||
+          o1 === undefined ||
+          o2 === undefined ||
+          o3 === undefined ||
+          [o0, o1, o2, o3].some((n) => !Number.isInteger(n) || n < 0 || n > 255)
+        ) {
+          return null;
+        }
+        out.push(((o0 << 8) | o1) >>> 0, ((o2 << 8) | o3) >>> 0);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        out.push(Number.parseInt(token, 16));
+      }
+    }
+    return out;
+  };
+
+  const leftHextets = parseSide(left, right === undefined);
+  const rightHextets = right !== undefined ? parseSide(right, true) : [];
+  if (leftHextets === null || rightHextets === null) return null;
+
+  if (right === undefined) {
+    return leftHextets.length === 8 ? leftHextets : null;
+  }
+  const missing = 8 - (leftHextets.length + rightHextets.length);
+  if (missing < 1) return null;
+  return [...leftHextets, ...Array<number>(missing).fill(0), ...rightHextets];
+}
+
 function normalizeIpAddress(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
-  // Strip IPv4-mapped IPv6 prefix (e.g. ::ffff:10.0.0.1 -> 10.0.0.1)
-  if (trimmed.startsWith('::ffff:')) {
-    const ipv4Part = trimmed.slice('::ffff:'.length);
-    if (isIP(ipv4Part) === 4) {
-      return ipv4Part;
-    }
+  if (isIP(trimmed) !== 6) {
+    return trimmed;
   }
-  return trimmed;
+  const hextets = parseIpv6Hextets(trimmed);
+  if (hextets === null) {
+    return trimmed;
+  }
+  // Convert any ::ffff:0:0/96 IPv4-mapped form (dotted or hex) to canonical IPv4.
+  if (
+    hextets[0] === 0 &&
+    hextets[1] === 0 &&
+    hextets[2] === 0 &&
+    hextets[3] === 0 &&
+    hextets[4] === 0 &&
+    hextets[5] === 0xffff
+  ) {
+    const hi = hextets[6] ?? 0;
+    const lo = hextets[7] ?? 0;
+    return `${(hi >>> 8) & 0xff}.${hi & 0xff}.${(lo >>> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return hextets.map((h) => h.toString(16).padStart(4, '0')).join(':');
 }
 
 function normalizeRateLimitIpKey(rawIp: string): string {
@@ -86,75 +167,45 @@ function normalizeRateLimitIpKey(rawIp: string): string {
     return normalized;
   }
   // Bucket IPv6 clients by /64 prefix to prevent trivial address rotation within one allocation.
-  const [left = '', right] = normalized.split('::');
-  const leftGroups = left.length > 0 ? left.split(':') : [];
-  const rightGroups = right !== undefined && right.length > 0 ? right.split(':') : [];
-  const missing = 8 - (leftGroups.length + rightGroups.length);
-  const full =
-    right !== undefined && missing >= 0
-      ? [...leftGroups, ...Array<string>(missing).fill('0'), ...rightGroups]
-      : leftGroups;
-  const prefix64 = full
-    .slice(0, 4)
-    .map((g) => g.padStart(4, '0'))
-    .join(':');
+  const prefix64 = normalized.split(':').slice(0, 4).join(':');
   return `${prefix64}::/64`;
 }
 
-function parseForwardedFor(raw: string | undefined): string[] {
-  if (raw === undefined) return [];
-  const values: string[] = [];
-  for (const entry of raw.split(',')) {
-    const match = /(?:^|;)\s*for\s*=\s*"?([^";,\s]+)"?/i.exec(entry);
-    if (match?.[1] !== undefined) {
-      const value = match[1].replace(/^\[|\]$/g, '');
-      values.push(value);
-    }
-  }
-  return values;
-}
-
 /**
- * Walks the forwarded chain right-to-left, skipping the trusted proxy hops that
- * appended themselves. Only the entry immediately left of those hops is the
- * client IP; any further-left entry is attacker-controlled.
+ * Walks X-Forwarded-For right-to-left, skipping trusted proxy hops. Only the
+ * entry immediately left of those hops is the client IP; further-left entries
+ * are attacker-controlled. Stops and falls back to the peer IP if any rightmost
+ * hop is not a valid bare IP address.
+ *
+ * RFC 7239 `Forwarded` and `X-Real-IP` are deliberately ignored: common
+ * proxies append/overwrite X-Forwarded-For only and pass the other headers
+ * through unchanged, which would let a client choose its own rate-limit key.
  */
 function resolveForwardedClientIp(
   c: Context<AppEnv>,
   trustedProxyIps: readonly string[],
 ): string | undefined {
-  const forwarded = parseForwardedFor(c.req.header('forwarded'));
-  const chain =
-    forwarded.length > 0
-      ? forwarded
-      : (c.req
-          .header('x-forwarded-for')
-          ?.split(',')
-          .map((part) => part.trim()) ?? []);
-  const candidates = chain
-    .map((raw) => normalizeIpAddress(raw.replace(/^\[|\]$/g, '')))
-    .filter((ip) => isIP(ip) !== 0);
+  const header = c.req.header('x-forwarded-for');
+  if (header === undefined || header.trim().length === 0) return undefined;
 
-  if (candidates.length > 0) {
-    let trustedHops = 0;
-    for (let index = candidates.length - 1; index >= 0; index -= 1) {
-      const candidate = candidates[index];
-      if (
-        candidate !== undefined &&
-        trustedProxyIps.some((trusted) => normalizeIpAddress(trusted) === candidate)
-      ) {
-        trustedHops += 1;
-      } else {
-        break;
-      }
+  const trustedSet = new Set(trustedProxyIps.map(normalizeIpAddress));
+  const rawChain = header.split(',').map((part) => part.trim());
+
+  for (let index = rawChain.length - 1; index >= 0; index -= 1) {
+    const rawEntry = rawChain[index];
+    if (rawEntry === undefined || rawEntry.length === 0) {
+      return undefined;
     }
-    const clientIp = candidates[candidates.length - 1 - trustedHops];
-    if (clientIp !== undefined) return clientIp;
+    const stripped = rawEntry.replace(/^\[|\]$/g, '');
+    const normalized = normalizeIpAddress(stripped);
+    if (isIP(normalized) === 0) {
+      return undefined;
+    }
+    if (!trustedSet.has(normalized)) {
+      return normalized;
+    }
   }
-
-  // Final proxy may overwrite X-Real-IP instead of maintaining a forwarded chain.
-  const realIp = c.req.header('x-real-ip')?.trim();
-  return realIp !== undefined && isIP(realIp) !== 0 ? realIp : undefined;
+  return undefined;
 }
 
 function defaultClientKey(c: Context<AppEnv>, trustedProxyIps: readonly string[]): string {

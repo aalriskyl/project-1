@@ -1,21 +1,37 @@
-import { and, eq, gt, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
-import { mailOutbox, type MailOutboxRow, type NewMailDelivery } from '@/db/schema/mail-outbox.ts';
+import { mailOutbox } from '@/db/schema/mail-outbox.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import type { NotificationsRepository } from '@/types/notifications.types.ts';
 
 export const MAX_MAIL_ATTEMPTS = 8;
-export interface NotificationsRepository {
-  enqueue(delivery: NewMailDelivery): Promise<void>;
-  claim(now: Date): Promise<MailOutboxRow | null>;
-  finish(id: string, leaseId: string, now: Date): Promise<void>;
-  retry(id: string, leaseId: string, nextAttemptAt: Date): Promise<void>;
-}
 export function createNotificationsRepository(db: Database): NotificationsRepository {
   return {
     async enqueue(delivery) {
       await db.insert(mailOutbox).values(delivery);
     },
     async claim(now) {
+      // Fast read-only probe against `mail_outbox_pending_idx` avoids opening a write
+      // transaction on every idle worker poll when nothing is due or stale.
+      const [pending] = await db
+        .select({ id: mailOutbox.id })
+        .from(mailOutbox)
+        .where(
+          and(
+            isNull(mailOutbox.finishedAt),
+            or(isNull(mailOutbox.leaseUntil), lte(mailOutbox.leaseUntil, now)),
+            or(
+              lte(mailOutbox.nextAttemptAt, now),
+              lte(mailOutbox.expiresAt, now),
+              gte(mailOutbox.attempts, MAX_MAIL_ATTEMPTS),
+            ),
+          ),
+        )
+        .limit(1);
+      if (pending === undefined) {
+        return null;
+      }
+
       return db.transaction(async (tx) => {
         // Expired or exhausted jobs retain no reset token or recipient data.
         await tx
@@ -24,10 +40,9 @@ export function createNotificationsRepository(db: Database): NotificationsReposi
           .where(
             and(
               isNull(mailOutbox.finishedAt),
-              or(
-                lte(mailOutbox.expiresAt, now),
-                and(eq(mailOutbox.attempts, MAX_MAIL_ATTEMPTS), lte(mailOutbox.leaseUntil, now)),
-              ),
+              // Never wipe payload/lease while another worker is actively sending.
+              or(isNull(mailOutbox.leaseUntil), lte(mailOutbox.leaseUntil, now)),
+              or(lte(mailOutbox.expiresAt, now), gte(mailOutbox.attempts, MAX_MAIL_ATTEMPTS)),
             ),
           );
         const [row] = await tx
@@ -69,6 +84,24 @@ export function createNotificationsRepository(db: Database): NotificationsReposi
         .update(mailOutbox)
         .set({ nextAttemptAt, leaseUntil: null, leaseId: null })
         .where(and(eq(mailOutbox.id, id), eq(mailOutbox.leaseId, leaseId)));
+    },
+    async pruneFinished(olderThan, batchLimit = 500) {
+      const doomed = await db
+        .select({ id: mailOutbox.id })
+        .from(mailOutbox)
+        .where(and(isNotNull(mailOutbox.finishedAt), lt(mailOutbox.finishedAt, olderThan)))
+        .limit(batchLimit);
+      if (doomed.length === 0) return 0;
+      const deleted = await db
+        .delete(mailOutbox)
+        .where(
+          inArray(
+            mailOutbox.id,
+            doomed.map((row) => row.id),
+          ),
+        )
+        .returning({ id: mailOutbox.id });
+      return deleted.length;
     },
   };
 }

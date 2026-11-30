@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'd
 import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@/db/client.ts';
 import { articles } from '@/db/schema/articles.ts';
-import { type CategoryRow, categories, type SpecFieldDefRow } from '@/db/schema/categories.ts';
+import { type CategoryRow, categories } from '@/db/schema/categories.ts';
 import { products } from '@/db/schema/products.ts';
 import {
   activeRecordConditions,
@@ -14,83 +14,12 @@ import { ConflictError } from '@/lib/shared/errors.ts';
 import { buildFuzzyRelevanceScoreSql, buildFuzzySearchCondition } from '@/lib/api/search.ts';
 import { withMediaMutation } from '@/modules/media/media-attachments.repository.ts';
 import type {
-  AdminListFilter,
-  CursorListParams,
-  OffsetListParams,
-  OffsetListResult,
-  SeoMetadataPatch,
-  SeoMetadataRecord,
-  SoftDeletePatch,
-} from '@/types/common.ts';
-
-export interface CreateCategoryRecord extends SeoMetadataRecord {
-  readonly id: string;
-  readonly parentId: string | null;
-  readonly name: string;
-  readonly slug: string;
-  readonly description: string | null;
-  readonly imageUrl: string | null;
-  readonly bannerImageUrl: string | null;
-  readonly specSchema: SpecFieldDefRow[];
-  readonly sortOrder: number;
-  readonly isActive: boolean;
-  readonly deletedAt?: Date | null;
-}
-
-export interface UpdateCategoryRecord extends SeoMetadataPatch, SoftDeletePatch {
-  readonly parentId?: string | null;
-  readonly name?: string;
-  readonly slug?: string;
-  readonly description?: string | null;
-  readonly imageUrl?: string | null;
-  readonly bannerImageUrl?: string | null;
-  readonly specSchema?: SpecFieldDefRow[];
-  readonly sortOrder?: number;
-}
-
-export interface AdminCategoriesFilter extends AdminListFilter {
-  readonly parentId?: string;
-  readonly rootOnly?: boolean;
-}
-
-export interface SitemapRow {
-  readonly slug: string;
-  readonly updatedAt: Date;
-}
-
-export interface CategoryWithParentRow extends CategoryRow {
-  readonly parentName: string | null;
-  readonly parentSlug: string | null;
-}
-
-export interface CatalogRepository {
-  listActive(filter?: {
-    readonly query?: string;
-    readonly parentId?: string;
-    readonly rootOnly?: boolean;
-  }): Promise<readonly CategoryWithParentRow[]>;
-  listAdminCursor(
-    params: AdminCategoriesFilter & CursorListParams,
-  ): Promise<readonly CategoryWithParentRow[]>;
-  listAdminOffset(
-    params: AdminCategoriesFilter & OffsetListParams,
-  ): Promise<OffsetListResult<CategoryWithParentRow>>;
-  findById(id: string): Promise<CategoryWithParentRow | null>;
-  findByIds(ids: readonly string[]): Promise<readonly CategoryWithParentRow[]>;
-  findActiveBySlug(slug: string): Promise<CategoryWithParentRow | null>;
-  listActiveChildren(parentId: string): Promise<readonly CategoryWithParentRow[]>;
-  hasNonDeletedChildren(parentId: string): Promise<boolean>;
-  hasAnyChildren(parentId: string): Promise<boolean>;
-  hasNonDeletedProducts(categoryId: string): Promise<boolean>;
-  create(input: CreateCategoryRecord): Promise<CategoryRow>;
-  updateById(id: string, patch: UpdateCategoryRecord): Promise<CategoryRow | null>;
-  softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
-  listSitemapIndex(): Promise<{
-    readonly categories: readonly SitemapRow[];
-    readonly products: readonly SitemapRow[];
-    readonly articles: readonly SitemapRow[];
-  }>;
-}
+  AdminCategoriesFilter,
+  CatalogRepository,
+  CategoryWithParentRow,
+  CreateCategoryRecord,
+  UpdateCategoryRecord,
+} from '@/types/catalog.types.ts';
 
 export function createCatalogRepository(db: Database): CatalogRepository {
   const parentCategory = alias(categories, 'parent_category');
@@ -118,6 +47,9 @@ export function createCatalogRepository(db: Database): CatalogRepository {
     deletedAt: categories.deletedAt,
     parentName: parentCategory.name,
     parentSlug: parentCategory.slug,
+    parentIsActive: parentCategory.isActive,
+    parentDeletedAt: parentCategory.deletedAt,
+    parentSpecSchema: parentCategory.specSchema,
   } satisfies Record<keyof CategoryWithParentRow, unknown>;
 
   function buildAdminFilterConditions(params: AdminCategoriesFilter): SQL[] {
@@ -138,6 +70,8 @@ export function createCatalogRepository(db: Database): CatalogRepository {
   }
 
   const MAX_ACTIVE_CATEGORIES = 500;
+  // Standard XML sitemaps cap each file at 50,000 URLs; bound DB reads & memory usage.
+  const MAX_SITEMAP_ENTRIES = 50_000;
 
   return {
     async listActive(filter?: {
@@ -366,6 +300,42 @@ export function createCatalogRepository(db: Database): CatalogRepository {
     async updateById(id: string, patch: UpdateCategoryRecord): Promise<CategoryRow | null> {
       try {
         return await withMediaMutation(db, 'categories', id, async (tx) => {
+          if (patch.isActive === false) {
+            const [child] = await tx
+              .select({ id: categories.id })
+              .from(categories)
+              .where(
+                and(
+                  eq(categories.parentId, id),
+                  eq(categories.isActive, true),
+                  isNull(categories.deletedAt),
+                ),
+              )
+              .limit(1);
+            if (child !== undefined) {
+              throw new ConflictError(
+                'Cannot deactivate a category that still has active subcategories',
+                'CATEGORY_HAS_CHILDREN',
+              );
+            }
+            const [product] = await tx
+              .select({ id: products.id })
+              .from(products)
+              .where(
+                and(
+                  eq(products.categoryId, id),
+                  eq(products.isActive, true),
+                  isNull(products.deletedAt),
+                ),
+              )
+              .limit(1);
+            if (product !== undefined) {
+              throw new ConflictError(
+                'Cannot deactivate a category that still has active assigned products',
+                'CATEGORY_HAS_PRODUCTS',
+              );
+            }
+          }
           const [updated] = await tx
             .update(categories)
             .set({
@@ -389,6 +359,40 @@ export function createCatalogRepository(db: Database): CatalogRepository {
 
     async softDeleteById(id: string, deletedAt: Date): Promise<boolean> {
       const deleted = await withMediaMutation(db, 'categories', id, async (tx) => {
+        const [child] = await tx
+          .select({ id: categories.id })
+          .from(categories)
+          .where(
+            and(
+              eq(categories.parentId, id),
+              eq(categories.isActive, true),
+              isNull(categories.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (child !== undefined) {
+          throw new ConflictError(
+            'Cannot delete a category that still has subcategories',
+            'CATEGORY_HAS_CHILDREN',
+          );
+        }
+        const [product] = await tx
+          .select({ id: products.id })
+          .from(products)
+          .where(
+            and(
+              eq(products.categoryId, id),
+              eq(products.isActive, true),
+              isNull(products.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (product !== undefined) {
+          throw new ConflictError(
+            'Cannot delete a category that still has assigned products',
+            'CATEGORY_HAS_PRODUCTS',
+          );
+        }
         const [row] = await tx
           .update(categories)
           .set({ isActive: false, deletedAt, updatedAt: new Date() })
@@ -411,7 +415,8 @@ export function createCatalogRepository(db: Database): CatalogRepository {
               eq(categories.noIndex, false),
             ),
           )
-          .orderBy(asc(categories.sortOrder), asc(categories.id)),
+          .orderBy(asc(categories.sortOrder), asc(categories.id))
+          .limit(MAX_SITEMAP_ENTRIES),
         db
           .select({ slug: products.slug, updatedAt: products.updatedAt })
           .from(products)
@@ -422,7 +427,8 @@ export function createCatalogRepository(db: Database): CatalogRepository {
               eq(products.noIndex, false),
             ),
           )
-          .orderBy(desc(products.createdAt), desc(products.id)),
+          .orderBy(desc(products.createdAt), desc(products.id))
+          .limit(MAX_SITEMAP_ENTRIES),
         db
           .select({ slug: articles.slug, updatedAt: articles.updatedAt })
           .from(articles)
@@ -434,7 +440,8 @@ export function createCatalogRepository(db: Database): CatalogRepository {
               eq(articles.noIndex, false),
             ),
           )
-          .orderBy(desc(articles.publishedAt), desc(articles.id)),
+          .orderBy(desc(articles.publishedAt), desc(articles.id))
+          .limit(MAX_SITEMAP_ENTRIES),
       ]);
 
       return {

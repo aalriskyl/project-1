@@ -20,6 +20,7 @@ export async function refreshDatabase(database: Database): Promise<SeedSummary> 
     TRUNCATE TABLE
       public.product_reviews,
       public.product_spareparts,
+      public.inquiries,
       public.articles,
       public.products,
       public.categories,

@@ -5,7 +5,7 @@ import type { CatalogService } from '@/modules/catalog/catalog.service.ts';
 import type { ProductDetail } from '@/modules/products/products.schema.ts';
 import type { ProductsService } from '@/modules/products/products.service.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
-import type { RedirectRepository } from '@/modules/seo/redirects.repository.ts';
+import type { RedirectRepository } from '@/types/redirects.types.ts';
 import {
   type JsonLd,
   type Redirect,
@@ -94,7 +94,11 @@ function buildProductGraph(product: ProductDetail, deps: SeoServiceDependencies)
   const url = pageUrl(product.canonicalUrl, deps.siteUrl, `/products/${product.slug}`);
   const breadcrumbId = `${url}#breadcrumb`;
   const images = uniqueUrls(
-    [product.ogImageUrl, product.primaryImageUrl, ...product.media.map((item) => item.url)],
+    [
+      product.ogImageUrl,
+      product.primaryImageUrl,
+      ...product.media.filter((item) => item.type === 'image').map((item) => item.url),
+    ],
     deps.siteUrl,
   );
   const description = plainText(product.metaDescription ?? '');

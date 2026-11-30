@@ -40,11 +40,11 @@ export const queryClient: Sql = postgres(env.DATABASE_URL, {
   connect_timeout: env.DB_CONNECT_TIMEOUT_SEC,
   ssl: resolveSslMode(env.DATABASE_URL, env.NODE_ENV),
   onnotice: false,
-  // Hono's timeout only stops waiting on the client; these make Postgres cancel
-  // the work itself so timed-out requests cannot keep pool connections occupied.
+  // Direct/session Postgres connections honor these startup GUCs; Supavisor transaction mode
+  // (:6543) drops startup parameters, so configure role-level defaults with docs/supabase-role-hardening.sql.
   connection: {
     statement_timeout: env.REQUEST_TIMEOUT_MS,
-    lock_timeout: env.REQUEST_TIMEOUT_MS,
+    lock_timeout: Math.min(5_000, env.REQUEST_TIMEOUT_MS),
   },
 });
 

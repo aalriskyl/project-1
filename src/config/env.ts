@@ -32,13 +32,17 @@ const CorsOriginsSchema = z
         if (origin === '*') return false;
         try {
           const parsed = new URL(origin);
-          return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+          return (
+            (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+            parsed.origin === origin
+          );
         } catch {
           return false;
         }
       }),
     {
-      message: 'CORS_ORIGINS entries must be explicit http(s) origins (wildcard "*" is forbidden)',
+      message:
+        'CORS_ORIGINS entries must be exact http(s) origins (wildcard "*" and paths/trailing slashes are forbidden)',
     },
   );
 
@@ -118,7 +122,11 @@ const EnvSchema = z
       .transform((v) => v === 'true'),
 
     GOOGLE_OAUTH_CLIENT_ID: z.string().min(10).optional(),
+    MAIL_PROVIDER: z.enum(['resend', 'gmail']).optional(),
     RESEND_API_KEY: z.string().min(10).optional(),
+    GMAIL_CLIENT_ID: z.string().min(10).optional(),
+    GMAIL_CLIENT_SECRET: z.string().min(10).optional(),
+    GMAIL_REFRESH_TOKEN: z.string().min(10).optional(),
     MAIL_OUTBOX_ENCRYPTION_KEY: z
       .string()
       .regex(/^[a-fA-F0-9]{64}$/)
@@ -144,6 +152,29 @@ const EnvSchema = z
         message: 'NEXTJS_REVALIDATE_URL and NEXTJS_REVALIDATE_SECRET must be set together',
       });
     }
+    const hasAnyGmail =
+      value.GMAIL_CLIENT_ID !== undefined ||
+      value.GMAIL_CLIENT_SECRET !== undefined ||
+      value.GMAIL_REFRESH_TOKEN !== undefined;
+    const hasAllGmail =
+      value.GMAIL_CLIENT_ID !== undefined &&
+      value.GMAIL_CLIENT_SECRET !== undefined &&
+      value.GMAIL_REFRESH_TOKEN !== undefined;
+    if ((hasAnyGmail || value.MAIL_PROVIDER === 'gmail') && !hasAllGmail) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GMAIL_CLIENT_ID'],
+        message:
+          'GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and GMAIL_REFRESH_TOKEN must all be set together for Gmail delivery',
+      });
+    }
+    if (value.MAIL_PROVIDER === 'resend' && value.RESEND_API_KEY === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RESEND_API_KEY'],
+        message: 'RESEND_API_KEY is required when MAIL_PROVIDER=resend',
+      });
+    }
     if (value.NODE_ENV !== 'production') return;
     if (isPlaceholderSecret(value.JWT_ACCESS_SECRET))
       ctx.addIssue({
@@ -151,6 +182,27 @@ const EnvSchema = z
         path: ['JWT_ACCESS_SECRET'],
         message: 'JWT_ACCESS_SECRET must be a high-entropy secret, not a documented placeholder',
       });
+    if (value.CORS_ORIGINS.some((origin) => !origin.startsWith('https://')))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGINS'],
+        message: 'CORS_ORIGINS entries must use https:// in production',
+      });
+    for (const field of [
+      'NEXTJS_REVALIDATE_SECRET',
+      'SUPABASE_SERVICE_ROLE_KEY',
+      'RESEND_API_KEY',
+      'GMAIL_CLIENT_SECRET',
+      'GMAIL_REFRESH_TOKEN',
+    ] as const) {
+      if (value[field] !== undefined && isPlaceholderSecret(value[field])) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [field],
+          message: `${field} must be a high-entropy secret, not a documented placeholder`,
+        });
+      }
+    }
     if (value.CLIENT_IP_SOURCE === undefined)
       ctx.addIssue({
         code: 'custom',
@@ -173,13 +225,31 @@ const EnvSchema = z
         path: ['TRUSTED_PROXY_IPS'],
         message: 'TRUSTED_PROXY_IPS must be non-empty when CLIENT_IP_SOURCE=trusted-proxy',
       });
-    for (const field of ['REDIS_URL', 'RESEND_API_KEY', 'MAIL_OUTBOX_ENCRYPTION_KEY'] as const) {
+    for (const field of ['REDIS_URL', 'MAIL_OUTBOX_ENCRYPTION_KEY'] as const) {
       if (value[field] === undefined)
         ctx.addIssue({
           code: 'custom',
           path: [field],
           message: `${field} is required in production`,
         });
+    }
+    if (value.MAIL_PROVIDER === undefined && value.RESEND_API_KEY === undefined && !hasAllGmail) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RESEND_API_KEY'],
+        message:
+          'Either RESEND_API_KEY or Gmail OAuth2 credentials (GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN) are required in production',
+      });
+    }
+    if (
+      value.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined &&
+      new Set(value.MAIL_OUTBOX_ENCRYPTION_KEY.toLowerCase()).size < 8
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_OUTBOX_ENCRYPTION_KEY'],
+        message: 'MAIL_OUTBOX_ENCRYPTION_KEY must be a high-entropy 64-char hex key',
+      });
     }
     if (!value.APP_PUBLIC_URL.startsWith('https://'))
       ctx.addIssue({
@@ -232,6 +302,30 @@ export function resolveTrustedProxyIps(environment: Env): readonly string[] {
 /** Absolute origin of the public website, used for canonical and JSON-LD URLs. */
 export function resolvePublicSiteUrl(environment: Env): string {
   return environment.PUBLIC_SITE_URL ?? environment.CORS_ORIGINS[0] ?? 'http://localhost:3000';
+}
+
+/** Resolves the active mail transport (`'resend' | 'gmail'`) or `null` when unconfigured. */
+export function resolveMailProviderKind(environment: Env): 'resend' | 'gmail' | null {
+  const hasAllGmail =
+    environment.GMAIL_CLIENT_ID !== undefined &&
+    environment.GMAIL_CLIENT_SECRET !== undefined &&
+    environment.GMAIL_REFRESH_TOKEN !== undefined;
+
+  if (environment.MAIL_PROVIDER === 'gmail') {
+    return hasAllGmail ? 'gmail' : null;
+  }
+  if (environment.MAIL_PROVIDER === 'resend') {
+    return environment.RESEND_API_KEY !== undefined ? 'resend' : null;
+  }
+  if (environment.RESEND_API_KEY !== undefined) {
+    return 'resend';
+  }
+  return hasAllGmail ? 'gmail' : null;
+}
+
+/** Returns `true` when at least one complete transactional mail provider configuration is active. */
+export function isMailDeliveryConfigured(environment: Env): boolean {
+  return resolveMailProviderKind(environment) !== null;
 }
 
 export const env: Env = parseEnv(process.env);

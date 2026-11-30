@@ -1,9 +1,12 @@
 import { type ResponseCache, noopCache } from '@/lib/cache/cache.ts';
+import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import {
+  assertCursorOrPage,
   buildCursorPage,
+  buildOffsetPage,
   type CursorPage,
   decodeCursor,
   encodeCursor,
@@ -12,16 +15,14 @@ import {
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
 import { slugify } from '@/lib/shared/slug.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
-import {
-  type RedirectRepository,
-  noopRedirectRepository,
-} from '@/modules/seo/redirects.repository.ts';
+import { noopRedirectRepository } from '@/modules/seo/redirects.repository.ts';
+import type { RedirectRepository } from '@/types/redirects.types.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
   ArticleDetailRow,
   ArticlesRepository,
   ArticleSummaryRow,
-} from '@/modules/articles/articles.repository.ts';
+} from '@/types/articles.types.ts';
 import { ArticleDetailSchema } from '@/modules/articles/articles.schema.ts';
 import type {
   ArticleDetail,
@@ -135,27 +136,55 @@ export function createArticlesService(
       relatedProductIds,
       relatedProducts: [...relatedProducts],
       ...(options?.relatedArticles !== undefined
-        ? { relatedArticles: options.relatedArticles.map(serializeArticleSummary) }
+        ? {
+            relatedArticles: options.relatedArticles.map((row) =>
+              publicView(serializeArticleSummary(row)),
+            ),
+          }
         : {}),
     };
   }
 
   return {
     async listPublishedArticles(query: ListArticlesQuery): Promise<CursorPage<ArticleSummary>> {
+      assertCursorOrPage(query);
+
+      const filters = {
+        ...(query.tag !== undefined ? { tag: query.tag } : {}),
+        ...(query.productId !== undefined ? { productId: query.productId } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+      };
+
+      if (query.page !== undefined) {
+        const { items, total } = await articlesRepo.listPublishedOffset({
+          limit: query.limit,
+          offset: (query.page - 1) * query.limit,
+          ...filters,
+        });
+        return buildOffsetPage(
+          items.map((row) => publicView(serializeArticleSummary(row))),
+          total,
+          query.page,
+          query.limit,
+        );
+      }
+
       const decodedCursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
       const rows = await articlesRepo.listPublishedCursor({
         limit: query.limit + 1,
         ...(decodedCursor !== undefined ? { cursor: decodedCursor } : {}),
-        ...(query.tag !== undefined ? { tag: query.tag } : {}),
-        ...(query.productId !== undefined ? { productId: query.productId } : {}),
-        ...(query.q !== undefined ? { query: query.q } : {}),
+        ...filters,
       });
 
-      return buildCursorPage(rows, query.limit, serializeArticleSummary, (lastItem) =>
-        encodeCursor({
-          createdAt: lastItem.publishedAt ?? lastItem.createdAt,
-          id: lastItem.id,
-        }),
+      return buildCursorPage(
+        rows,
+        query.limit,
+        (row) => publicView(serializeArticleSummary(row)),
+        (lastItem) =>
+          encodeCursor({
+            createdAt: lastItem.publishedAt ?? lastItem.createdAt,
+            id: lastItem.id,
+          }),
       );
     },
 
@@ -165,6 +194,13 @@ export function createArticlesService(
       if (cached !== null) {
         return cached;
       }
+      const cacheTags = [
+        `article:${slug}`,
+        // Related articles change when any article is published/updated/deleted.
+        'articles',
+        'products',
+      ] as const;
+      const tagSnapshot = await cache.snapshotTags(cacheTags);
 
       const article = await articlesRepo.findPublishedBySlug(slug);
       if (article === null) {
@@ -180,14 +216,13 @@ export function createArticlesService(
             })
           : undefined;
 
-      const detail = await serializeArticleDetail(article, {
-        ...(relatedArticles !== undefined ? { relatedArticles } : {}),
-        filterPublicRelatedIds: true,
-      });
-      await cache.setJson(cacheKey, detail, ARTICLE_DETAIL_CACHE_TTL_SEC, [
-        `article:${slug}`,
-        'products',
-      ]);
+      const detail = publicView(
+        await serializeArticleDetail(article, {
+          ...(relatedArticles !== undefined ? { relatedArticles } : {}),
+          filterPublicRelatedIds: true,
+        }),
+      );
+      await cache.setJson(cacheKey, detail, ARTICLE_DETAIL_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       return detail;
     },
 

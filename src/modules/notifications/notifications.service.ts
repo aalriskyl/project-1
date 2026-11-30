@@ -1,10 +1,8 @@
 import type { Logger } from 'pino';
 import { decryptOutboxMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import type { MailProvider } from '@/lib/integrations/mailer.ts';
-import {
-  MAX_MAIL_ATTEMPTS,
-  type NotificationsRepository,
-} from '@/modules/notifications/notifications.repository.ts';
+import type { NotificationsRepository } from '@/types/notifications.types.ts';
+import { MAX_MAIL_ATTEMPTS } from '@/modules/notifications/notifications.repository.ts';
 
 export interface NotificationsService {
   processNext(): Promise<boolean>;
@@ -21,8 +19,10 @@ export function createNotificationsService(
       const row = await repo.claim(now());
       if (!row) return false;
       if (!row.payload || !row.leaseId) throw new Error('Invalid claimed mail delivery');
+      let kind: 'password-reset' | 'inquiry' | 'unknown' = 'unknown';
       try {
         const message = await decryptOutboxMail(row.payload, key);
+        kind = message.kind;
         if (message.kind === 'inquiry') {
           await mailer.sendInquiryEmail({
             ...message.input,
@@ -37,12 +37,12 @@ export function createNotificationsService(
       } catch {
         // Never log the provider error object: it may contain recipient or request payloads.
         logger.warn(
-          { deliveryId: row.id, attempt: row.attempts },
-          'password reset delivery failed',
+          { deliveryId: row.id, attempt: row.attempts, kind },
+          'mail outbox delivery failed',
         );
         if (row.attempts >= MAX_MAIL_ATTEMPTS || row.expiresAt <= now()) {
           await repo.finish(row.id, row.leaseId, now());
-          logger.error({ deliveryId: row.id }, 'password reset delivery exhausted');
+          logger.error({ deliveryId: row.id, kind }, 'mail outbox delivery exhausted');
         } else {
           const delayMs = Math.min(300_000, 5_000 * 2 ** (row.attempts - 1));
           await repo.retry(row.id, row.leaseId, new Date(now().getTime() + delayMs));

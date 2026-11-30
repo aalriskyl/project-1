@@ -26,7 +26,7 @@ export const ProductReviewSchema = z
     isPublished: z.boolean(),
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
-    deletedAt: z.iso.datetime().nullable().openapi({ deprecated: true }),
+    deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

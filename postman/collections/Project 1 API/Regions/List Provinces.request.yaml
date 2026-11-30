@@ -1,0 +1,29 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/regions?limit=20'
+order: 1000
+queryParams:
+  - key: limit
+    value: '20'
+    description: Items per page (1-100)
+  - key: q
+    value: jawa
+    disabled: true
+    description: Optional substring filter on province name
+  - key: cursor
+    value: '31'
+    disabled: true
+    description: Province code returned as nextCursor from the previous page
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns cursor-paginated provinces', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        pm.expect(json.meta.mode).to.eql('cursor');
+      });

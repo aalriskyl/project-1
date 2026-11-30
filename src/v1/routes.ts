@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
 import { defaultOpenApiHook } from '@/lib/shared/errors.ts';
 import { requireAuth } from '@/middlewares/auth/auth.ts';
+import { rejectControlChars } from '@/middlewares/security/control-chars.ts';
 import {
   createAdminArticlesRoutes,
   createPublicArticlesRoutes,
@@ -31,6 +32,8 @@ import {
   createProductReviewsRoutes,
 } from '@/modules/reviews/reviews.routes.ts';
 import type { ReviewsService } from '@/modules/reviews/reviews.service.ts';
+import { createPublicRegionsRoutes } from '@/modules/regions/regions.routes.ts';
+import type { RegionsService } from '@/modules/regions/regions.service.ts';
 import { createSeoRoutes } from '@/modules/seo/seo.routes.ts';
 import type { SeoService } from '@/modules/seo/seo.service.ts';
 import { createUsersRoutes } from '@/modules/users/users.routes.ts';
@@ -43,6 +46,7 @@ export interface V1RoutesDependencies {
   readonly catalogService: CatalogService;
   readonly productsService: ProductsService;
   readonly reviewsService: ReviewsService;
+  readonly regionsService: RegionsService;
   readonly articlesService: ArticlesService;
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
@@ -53,15 +57,12 @@ export interface V1RoutesDependencies {
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
 }
 
-/**
- * Central `/v1` router aggregator.
- * Mounts all v1 feature modules while keeping infrastructure, services, and repositories version-agnostic.
- */
 export function createV1Routes(deps: V1RoutesDependencies) {
   const v1 = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
   const authGuard = deps.authMiddleware ?? requireAuth;
 
   v1.use('*', deps.globalRateLimiter);
+  v1.use('*', rejectControlChars);
 
   return v1
     .route('/auth', createAuthRoutes(deps.authService, deps.authRateLimiter, authGuard))
@@ -72,6 +73,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/articles', createPublicArticlesRoutes(deps.articlesService))
     .route('/inquiries', createPublicInquiriesRoutes(deps.inquiryService, deps.inquiryRateLimiter))
     .route('/seo', createSeoRoutes(deps.catalogService, deps.seoService))
+    .route('/regions', createPublicRegionsRoutes(deps.regionsService))
     .route('/admin/categories', createAdminCatalogRoutes(deps.catalogService, authGuard))
     .route('/admin/products', createAdminProductsRoutes(deps.productsService, authGuard))
     .route('/admin/reviews', createAdminReviewsRoutes(deps.reviewsService, authGuard))

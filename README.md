@@ -14,21 +14,26 @@ src/
     env.ts               # Fail-fast Zod environment validation
   db/
     client.ts            # Reusable Supavisor-safe postgres-js pool (`prepare: false`)
+    data/                # Read-only Kepmendagri Indonesian region dataset
     migrations/          # Drizzle SQL migrations (single source of truth, RLS enabled)
-    schema/              # Auth, catalog, articles, products, reviews, media references & mail outbox
+    refresh.ts           # Destructive local DB reset + re-seed helper
+    schema/              # Auth, catalog, articles, products, reviews, inquiries, regions, redirects, media & mail outbox
+    seed.ts              # Modular development data seeder
+    seed-regions.ts      # Kepmendagri region importer (`db:seed:regions`)
+    seeders/             # Per-domain idempotent seeders
   lib/
     api/                 # OpenAPI helpers, pagination, response envelope, search, status filters
     auth/                # JWT, Argon2id, hashing and ID generation
-    cache/               # Redis JSON cache with tag invalidation
+    cache/               # Redis JSON cache with versioned tag invalidation
     integrations/        # Redis, Supabase Storage, mailer, revalidation, Google OAuth
-    logging/             # Structured pino logger
-    shared/              # Errors, slug/SEO helpers, asset URL policy, markdown sanitizer
+    logging/             # Structured pino logger (with Drizzle param scrubbing)
+    shared/              # Errors, slug/SEO helpers, asset URL policy, linear markdown sanitizer
   middlewares/
     auth/                # JWT authentication and admin authorization
     cache/               # Public Cache-Control / ETag middleware
     error/               # Centralized error handler
     observability/       # Request ID and request logging
-    security/            # Global/auth/RFQ rate limiting
+    security/            # Global/auth/RFQ rate limiting and NUL/depth JSON guard
   modules/
     auth/                # Custom auth (Argon2id, HS256 JWT, refresh token rotation + family reuse revocation)
     users/               # User profile, IDOR ownership checks, cursor-based pagination
@@ -37,13 +42,19 @@ src/
     articles/            # Draft/published Markdown articles and SEO metadata
     reviews/             # Authenticated-user reviews; purchase verification is not implemented
     media/               # Signed uploads, completion verification and reference-safe cleanup
-    notifications/       # Encrypted password-reset outbox, delivery leases and retries
+    notifications/       # Encrypted password-reset & inquiry outbox, delivery leases and retries
+    regions/             # Read-only Kepmendagri Indonesian administrative regions
     seo/                 # Sitemap feed, JSON-LD structured data and permanent slug redirects
     inquiries/           # Public RFQ / pre-order requests and admin workflow
-  types/                 # Typed Hono `AppEnv` context variables
+  types/                 # Shared types: Hono `AppEnv`, common helpers, per-feature `*.types.ts`
+  test/                  # All tests, mirrored by source area (modules/, lib/, middlewares/)
 ```
 
+Feature modules normally contain `<feature>.repository.ts`, `<feature>.service.ts`, `<feature>.routes.ts`, and `<feature>.schema.ts`; a few have extra repository files (e.g. media attachments) or fewer (notifications has no public router/schema). Tests live under `src/test/modules/<feature>/`.
+
 Layer boundaries strictly flow `routes → service → repository`. Services are framework-agnostic; repositories are the sole database layer.
+
+Cross-layer types live in `src/types/<feature>.types.ts`: repository row shapes, filter interfaces and repository contracts. These are distinct from `<feature>.schema.ts`, which owns the Zod schemas and `z.infer` API types. Services, tests and app composition import cross-layer types from `src/types/`, never from `.repository.ts`.
 
 ## Getting Started
 
@@ -75,10 +86,11 @@ Layer boundaries strictly flow `routes → service → repository`. Services are
    ```bash
    bun --env-file=.env.dev run db:migrate
    bun --env-file=.env.dev run db:seed
+   bun --env-file=.env.dev run db:seed:regions
    bun --env-file=.env.dev run dev
    ```
 
-   Seed admin (override with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`): `admin@tsuzumi.test` / `dev-admin-password` from `.env.dev.example`.
+   Seed admin (override with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`): `admin@tsuzumi.test` / `dev-admin-password` from `.env.dev.example`. Other optional overrides: `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`, `SEED_SUPERADMIN_EMAIL`, `SEED_SUPERADMIN_PASSWORD`. `SEED_ALLOW_PRODUCTION=true` and `DB_REFRESH_CONFIRM=true` bypass destructive-operation guards — never set them on production.
 
    - Liveness: `GET /health`
    - Readiness: `GET /ready` (checks DB + Redis)
@@ -89,9 +101,10 @@ Layer boundaries strictly flow `routes → service → repository`. Services are
 - **Base URL:** `http://localhost:3000`; all feature routes are under `/v1`.
 - **CORS:** add your frontend origin to `CORS_ORIGINS` in `.env.dev` (defaults allow `http://localhost:3000` and `http://localhost:5173`).
 - **Auth:** `POST /v1/auth/register` / `login` return an access token; send it as `Authorization: Bearer <token>`. Admin routes additionally require the seeded admin account. Access tokens are short-lived; use `/v1/auth/refresh` with the refresh token.
-- **Public reads:** `/v1/categories`, `/v1/products`, `/v1/products/by-id/{id}`, `/v1/products/{slug}`, `/v1/articles`, `/v1/seo/*`.
+- **Public reads:** `/v1/categories`, `/v1/products`, `/v1/products/by-id/{id}`, `/v1/products/{slug}`, `/v1/articles`, `/v1/regions`, `/v1/seo/*`.
+- **Product search:** `GET /v1/products?q=<text>` uses weighted full-text (`tsvector` + `pg_trgm`). When `?q=` is present, results default to `sort=relevance` (ranked by `ts_rank_cd` + word similarity) with a score-bearing keyset cursor; explicit `sort=newest|price_asc|price_desc|rating_desc` still works. `sort=relevance` without `?q=` returns `422`.
 - **RFQ form:** `POST /v1/inquiries` requires an `Idempotency-Key` header. Retries with the same key return the original receipt; reusing a key with a different body returns `409`.
-- **Generated clients:** the Postman collection is exported to `postman/exports/project-1-api.postman_collection.json` (62 requests).
+- **Generated clients:** the Postman collection is exported to `postman/exports/project-1-api.postman_collection.json` (66 requests).
 
 ### Deprecations
 
@@ -111,27 +124,30 @@ Layer boundaries strictly flow `routes → service → repository`. Services are
 - `GET /v1/admin/inquiries` — paginated queue with `status` / `productId` filters (admin only).
 - `PATCH /v1/admin/inquiries/{id}` — move a request to `new` / `contacted` / `closed`.
 
-Set `INQUIRY_NOTIFICATION_EMAIL` to email new requests through the existing encrypted mail outbox; without it, requests are still stored. Run migrations `0015_chief_colossus.sql` and `0016_moaning_shinobi_shaw.sql` before deploying. Reusing an idempotency key with a different body returns `409`.
+Set `INQUIRY_NOTIFICATION_EMAIL` to email new requests through the existing encrypted mail outbox; without it, requests are still stored. Run migrations through `0020_living_gamma_corps.sql` before deploying. Reusing an idempotency key with a different body returns `409`.
 
 ## Scripts
 
-| Script                 | Description                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------ |
-| `bun run dev`          | Start server with hot reload (`bun --hot src/index.ts`)                              |
-| `bun run start`        | Start production server                                                              |
-| `bun test`             | Run unit & route tests (`TEST_DATABASE_URL` enables live Postgres integration suite) |
-| `bun run typecheck`    | Run strict TypeScript check (`tsc --noEmit`)                                         |
-| `bun run lint`         | Run ESLint + Prettier check                                                          |
-| `bun run format`       | Format codebase with Prettier                                                        |
-| `bun run audit`        | Audit dependencies for known vulnerabilities                                         |
-| `bun run db:generate`  | Generate SQL migrations from `src/db/schema`                                         |
-| `bun run db:migrate`   | Apply pending migrations via `DIRECT_URL`                                            |
-| `bun run db:seed`      | Seed development data (including the admin user)                                     |
-| `bun run db:refresh`   | Destructive: truncate local app tables and re-seed (`-- --yes` to confirm)           |
-| `bun run db:studio`    | Launch Drizzle Studio                                                                |
-| `bun run docs:openapi` | Regenerate `postman/specs/openapi.json` from the app                                 |
-| `bun run docs:check`   | Fail if the OpenAPI snapshot is stale                                                |
-| `bun run docs:postman` | Regenerate the Postman collection/environment exports                                |
+| Script                       | Description                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `bun run dev`                | Start server with hot reload (`bun --hot src/index.ts`)                                  |
+| `bun run start`              | Start production server                                                                  |
+| `bun test`                   | Run unit & route tests (`TEST_DATABASE_URL` enables live Postgres integration suite)     |
+| `bun run typecheck`          | Run strict TypeScript check (`tsc --noEmit`)                                             |
+| `bun run lint`               | Run ESLint + Prettier check                                                              |
+| `bun run format`             | Format codebase with Prettier                                                            |
+| `bun run audit`              | Audit dependencies for known vulnerabilities                                             |
+| `bun run db:generate`        | Generate SQL migrations from `src/db/schema`                                             |
+| `bun run db:migrate`         | Apply pending migrations via `DIRECT_URL`                                                |
+| `db:seed`                    | Seed development data (including the admin user)                                         |
+| `db:seed:tsuzumi`            | Seed live Tsuzumi catalog/articles from snapshot (`--remote --refresh` updates snapshot) |
+| `bun run db:seed:regions`    | Seed official Kepmendagri regions (`--remote --refresh` updates snapshot)                |
+| `bun run db:refresh`         | Destructive: truncate local app tables and re-seed (`-- --yes` to confirm)               |
+| `bun run db:studio`          | Launch Drizzle Studio                                                                    |
+| `bun run docs:openapi`       | Regenerate `postman/specs/openapi.json` from the app                                     |
+| `bun run docs:check`         | Fail if the OpenAPI snapshot is stale                                                    |
+| `bun run docs:postman`       | Regenerate the Postman collection/environment exports                                    |
+| `bun run docs:postman:check` | Fail if the Postman exports are stale (enforced in CI)                                   |
 
 Toolchain versions are pinned in `bun.lock` and CI (`bun 1.4.5`). The `esbuild` override to `^0.28.2` keeps drizzle-kit's bundled loader compatible with that Bun toolchain on Windows; `bun run db:migrate` in CI exercises it on every PR.
 
@@ -141,8 +157,8 @@ Toolchain versions are pinned in `bun.lock` and CI (`bun 1.4.5`). The `esbuild` 
 - **RLS everywhere:** Every table in `public` calls `.enableRLS()` in Drizzle so Supabase's auto-exposed PostgREST Data API denies `anon` access by default.
 - **Custom Auth (Option B):** Passwords hashed with `Bun.password` (`argon2id`). Access tokens are short-lived `HS256` JWTs verified with pinned `alg`, `iss`, `aud`, and `exp`. Refresh tokens are stored as SHA-256 hashes and rotated atomically; replaying an already-rotated token revokes the entire token family.
 - **Authorization:** Ownership and role checks are enforced server-side in services (`UsersService.getUserById`, `UsersService.listUsers`) to prevent IDOR.
-- **Rate limiting:** Production requires `REDIS_URL` and an explicit `CLIENT_IP_SOURCE`. `socket` uses Bun's connection address and ignores all forwarded headers. `trusted-proxy` requires non-empty `TRUSTED_PROXY_IPS` and resolves the client from `Forwarded` / `X-Forwarded-For` (skipping trusted hops) or an overwritten `X-Real-IP`. Configure ingress to append or overwrite these headers — never pass through client-supplied values. Redis failures are **fail-closed** by design: the API returns 503 rather than serving unmetered traffic. Monitor `RATE_LIMIT_UNAVAILABLE` and Redis health.
-- **Database timeouts:** Postgres `statement_timeout` and `lock_timeout` mirror `REQUEST_TIMEOUT_MS`, so a timed-out request cannot keep a pool connection or advisory lock busy. Keep `DB_POOL_MAX * EXPECTED_MAX_REPLICAS <= 50` for Supabase transaction-pooler limits.
+- **Rate limiting:** Production requires `REDIS_URL` and an explicit `CLIENT_IP_SOURCE`. `socket` uses Bun's connection address and ignores all forwarded headers. `trusted-proxy` requires non-empty `TRUSTED_PROXY_IPS` and resolves the client from `X-Forwarded-For` only (skipping trusted hops); the `Forwarded` and `X-Real-IP` headers are deliberately ignored because common proxies pass them through unchanged, letting a client choose its own rate-limit bucket. Configure ingress to append or overwrite `X-Forwarded-For` — never pass through client-supplied values. Redis failures are **fail-closed** by design: the API returns 503 rather than serving unmetered traffic. Monitor `RATE_LIMIT_UNAVAILABLE` and Redis health.
+- **Database timeouts & role hardening:** Postgres `statement_timeout` and `lock_timeout` (capped at 5s) are set on direct/session connections; because Supabase Supavisor transaction mode (`:6543`) drops startup parameters, run [docs/supabase-role-hardening.sql](docs/supabase-role-hardening.sql) in the Supabase SQL Editor to enforce `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `pg_trgm.word_similarity_threshold`, and a least-privilege `api_service` role. Keep `DB_POOL_MAX * EXPECTED_MAX_REPLICAS <= 50` for Supabase transaction-pooler limits.
 - **Markdown:** raw HTML and `javascript:`/`data:` links are stripped on write for article bodies, product descriptions and review comments. The frontend must still use a real Markdown sanitizer when rendering.
 - **JSON-LD:** escape `<`, `>` and `&` as `\u003c`, `\u003e`, `\u0026` when interpolating API strings into `<script type="application/ld+json">`.
 - **Sessions:** a concurrent refresh retry with the same token returns 401 without revoking the winning session family; true replay of an already-rotated token still revokes the family.
@@ -151,14 +167,16 @@ Toolchain versions are pinned in `bun.lock` and CI (`bun 1.4.5`). The `esbuild` 
 
 ## Media uploads
 
-Files go directly from the client to Supabase Storage; the Hono API accepts JSON metadata, not multipart file bodies.
+Files go directly from the client to Supabase Storage; the Hono API accepts JSON metadata, not multipart file bodies. The application caps images at **5 MiB (5,242,880 bytes)**; legacy buckets configured at 10 MiB still work, but verification rejects stored objects over 5 MiB.
 
-1. Create a **public** bucket matching `SUPABASE_STORAGE_BUCKET`. Set its maximum file size to **10 MiB (10,485,760 bytes)** or less and explicitly allow only the formats you use: `image/jpeg`, `image/png`, `image/webp`, `image/avif`. Wildcards and unrestricted MIME settings are rejected by the API. Public access allows downloads; do not create anonymous upload/update/delete policies. Objects must be immutable after upload.
+1. Create a **public** bucket matching `SUPABASE_STORAGE_BUCKET`. Set its maximum file size to **5 MiB (5,242,880 bytes)** (10 MiB is tolerated for existing buckets) and explicitly allow only the formats you use: `image/jpeg`, `image/png`, `image/webp`, `image/avif`. Wildcards and unrestricted MIME settings are rejected by the API. Public access allows downloads; do not create anonymous upload/update/delete policies. Objects must be immutable after upload. Existing legacy catalog/article assets imported from `tsuzumi-bucket.s3.ap-southeast-1.amazonaws.com` are also allowlisted by `isAllowedAssetImageUrl` in production.
 2. Configure `SUPABASE_URL` and the server-only `SUPABASE_SERVICE_ROLE_KEY`.
 3. As an admin, `POST /v1/admin/media/upload-url` with `folder`, `contentType`, and the **exact** `contentLengthBytes`. The API checks bucket restrictions before returning `uploadId`, `uploadUrl`, and `publicUrl`. The record is pending.
 4. `PUT` the binary image to `uploadUrl` with the returned `Content-Type`. The signed token is already in the URL; do not send your API bearer token to Storage. Signed URLs are credentials: do not log them.
 5. `POST /v1/admin/media/{uploadId}/complete`. The API verifies the stored size, MIME header, and bounded file signature, then marks the record verified. This endpoint is idempotent.
 6. Save the returned `publicUrl` in product, category, or article content. New attachments to unknown, pending, deleting, or deleted managed objects return `409 MEDIA_NOT_VERIFIED`. Inline Markdown references are tracked too.
+
+For frontends, `client/image-uploader.ts` is a standalone browser module that validates the source (≤5 MiB, JPEG/PNG/WebP/AVIF), downscales to 2400 px on the longest edge, encodes WebP at quality 0.82, and runs steps 3–5 above. It has no server imports. Type-check it with `bun run typecheck` (the root script also checks `client/tsconfig.json`); inject `fetchImpl` in tests.
 
 Signature checks identify a format; they are **not full image decoding, malware scanning, or protection against decompression bombs**. The public object URL can be downloaded before completion; completion controls attachment in this API. If uploads become untrusted, use a private quarantine bucket and a decoding/re-encoding worker before promoting assets to the public bucket.
 
@@ -172,6 +190,8 @@ Migration `0013_purple_silver_fox.sql` changes timestamp precision with `ALTER C
 
 Index `CREATE`/`DROP` statements in the migrations are not `CONCURRENTLY` because drizzle-kit's migrator wraps each migration in a transaction. On large populated tables, schedule those steps separately outside the migrator.
 
+Migration `0017_premium_reaper.sql` replaces `products.search_vector` with a weighted version (name `A`, SKU/brand `B`, description `D`). It drops and re-adds the generated column, which rewrites the table under an `ACCESS EXCLUSIVE` lock and drops `products_search_vector_gin_idx`; the migration recreates that index. Fresh installs are unaffected by data volume, but apply it during a maintenance window on populated environments.
+
 Media lifecycle writes use per-record advisory locks derived from `(owner type, row id)`, so concurrent edits to different products/categories/articles run in parallel. `claimOrphans` takes a distinct sweep lock that is held only for its short claim transaction (no Storage calls inside it). A cleanup run can still race a just-created reference; keep `MEDIA_CLEANUP_ENABLED=false` until all old replicas that could write unreferenced attachments are drained.
 
 These are security-related behavior changes within v1: Google email matching no longer auto-links accounts; unverified new media attachments return 409; non-null review `orderId` values return 422; cleanup requires at least three hours. Update clients and Postman before rollout.
@@ -184,7 +204,7 @@ Apply the generated schema and reference-backfill migrations before deploying th
 
 ## Password-reset delivery
 
-Configure `RESEND_API_KEY`, `MAIL_FROM`, `APP_PUBLIC_URL`, and `MAIL_OUTBOX_ENCRYPTION_KEY` (32 random bytes encoded as 64 hex characters). Production requires the provider key, encryption key, Redis URL, and an HTTPS public URL at boot. Development without mail configuration returns `503 MAIL_NOT_CONFIGURED` for all reset requests; it does not pretend delivery succeeded.
+Configure either **Resend** (`RESEND_API_KEY`) or **Gmail OAuth2 REST API** (`MAIL_PROVIDER=gmail`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` with the `https://www.googleapis.com/auth/gmail.send` scope — keep separate from `GOOGLE_OAUTH_CLIENT_ID` used for user sign-in), together with `MAIL_FROM`, `APP_PUBLIC_URL`, and `MAIL_OUTBOX_ENCRYPTION_KEY` (32 random bytes encoded as 64 hex characters). Production requires complete mail provider credentials, the encryption key, Redis URL, and an HTTPS public URL at boot. Development without mail configuration returns `503 MAIL_NOT_CONFIGURED` for all reset requests; it does not pretend delivery succeeded. Note: if using Gmail OAuth2, publish your Google Cloud OAuth consent screen (apps left in Testing mode expire refresh tokens every 7 days) and note that Gmail's `messages.send` API does not support provider-side `Idempotency-Key` headers on retries.
 
 The reset token hash and encrypted delivery payload commit in one transaction. The request returns a generic 202 for known and unknown accounts without waiting for the provider. The server polls the outbox, leases jobs across replicas, and retries with exponential backoff (5 seconds up to 5 minutes, maximum 8 attempts, bounded by token expiry). A stable provider idempotency key protects retries. Success, exhaustion, and expiry clear the encrypted payload. Logs contain delivery IDs and attempt counts, not reset URLs or recipients. Provider acceptance is not a guarantee of inbox delivery; monitor provider delivery/bounce events separately.
 
@@ -216,4 +236,4 @@ bun test
 
 Integration tests require a local database whose name ends in `_test`; they never target production Supabase. CI supplies real Postgres and Redis and runs migrations before tests. Without these environment variables the integration suites are skipped. HTTP tests with in-memory repositories exercise contracts but do not verify SQL or concurrency.
 
-`bun run db:seed` seeds development data; `--only=products` selects a subset with prerequisites. `bun run db:refresh -- --yes` is destructive: it clears local application data and re-seeds. Do not point either command at production. The Docker image does not automatically run migrations; apply migrations as a separate controlled deployment step.
+`bun run db:seed` seeds development data; `--only=products` selects a subset with prerequisites. `bun run db:refresh -- --yes` is destructive: it clears local application data and re-seeds. Do not point either command at production. The runtime Docker image does not include drizzle-kit; apply migrations as a separate controlled step using `docker build --target migrate .` (or `bun run db:migrate` outside the container). The compose dev stack runs this migrate service before starting the API.

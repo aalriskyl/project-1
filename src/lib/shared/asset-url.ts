@@ -7,6 +7,9 @@ const DEV_TEST_ALLOWED_IMAGE_HOSTS = new Set([
   'example.supabase.co',
 ]);
 
+// Existing catalog assets imported from tsuzumijapan.com live on this public S3 bucket.
+const LEGACY_ALLOWED_IMAGE_HOSTS = new Set(['tsuzumi-bucket.s3.ap-southeast-1.amazonaws.com']);
+
 const ALLOWED_VIDEO_HOSTS = new Set([
   'youtube.com',
   'www.youtube.com',
@@ -76,6 +79,14 @@ export function isAllowedAssetImageUrl(
     return false;
   }
 
+  if (
+    LEGACY_ALLOWED_IMAGE_HOSTS.has(parsed.hostname) &&
+    parsed.pathname.length > 1 &&
+    !hasPathTraversal(parsed.pathname.slice(1))
+  ) {
+    return true;
+  }
+
   const bucketPathPrefix = `/storage/v1/object/public/${encodeURIComponent(policy.bucket)}/`;
 
   if (policy.supabaseUrl !== undefined) {
@@ -135,6 +146,20 @@ export function isAllowedAssetVideoUrl(
   );
 }
 
+const TRAILING_URL_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', '`', ']']);
+
+function trimTrailingUrlPunctuation(rawUrl: string): string {
+  let end = rawUrl.length;
+  while (end > 0) {
+    const ch = rawUrl[end - 1];
+    if (ch === undefined || !TRAILING_URL_PUNCTUATION.has(ch)) {
+      break;
+    }
+    end -= 1;
+  }
+  return end === rawUrl.length ? rawUrl : rawUrl.slice(0, end);
+}
+
 /**
  * Extracts all Storage `object_path` strings referenced either directly or inside Markdown text.
  */
@@ -152,7 +177,7 @@ export function extractReferencedObjectPaths(
     if (!entry) continue;
     const matches = entry.match(urlPattern) ?? [];
     for (const rawMatch of matches) {
-      const candidate = rawMatch.replace(/[.,;:!?`\]]+$/, '');
+      const candidate = trimTrailingUrlPunctuation(rawMatch);
       if (!URL.canParse(candidate)) continue;
       const parsed = new URL(candidate);
       if (expectedOrigin !== undefined && parsed.origin !== expectedOrigin) continue;

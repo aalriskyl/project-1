@@ -1,26 +1,38 @@
 import { app } from '@/app.ts';
-import { env } from '@/config/env.ts';
+import { env, isMailDeliveryConfigured } from '@/config/env.ts';
 import { closeDb, db } from '@/db/client.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import { closeRedis } from '@/lib/integrations/redis.ts';
+import { drainRevalidateRequests } from '@/lib/integrations/revalidate.ts';
+import { startMaintenanceWorker } from '@/lib/integrations/maintenance-worker.ts';
 import { startMailWorker } from '@/lib/integrations/mail-worker.ts';
 import { mailProvider } from '@/lib/integrations/mailer.ts';
+import { createAuthRepository } from '@/modules/auth/auth.repository.ts';
 import { createNotificationsRepository } from '@/modules/notifications/notifications.repository.ts';
 import { createNotificationsService } from '@/modules/notifications/notifications.service.ts';
+
+const HTTP_DRAIN_TIMEOUT_MS = 10_000;
+const BUN_IDLE_TIMEOUT_SEC = Math.min(255, Math.ceil(env.REQUEST_TIMEOUT_MS / 1_000) + 5);
+const BUN_MAX_BODY_BYTES = env.MAX_BODY_BYTES + 64 * 1024;
 
 const server = Bun.serve({
   hostname: env.HOST,
   port: env.PORT,
+  idleTimeout: BUN_IDLE_TIMEOUT_SEC,
+  maxRequestBodySize: BUN_MAX_BODY_BYTES,
   fetch(request, server) {
     return app.fetch(request, { clientIp: server.requestIP(request)?.address });
   },
 });
 
+const notificationsRepo = createNotificationsRepository(db);
+const authRepo = createAuthRepository(db);
+
 const stopMailWorker =
-  env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined && env.RESEND_API_KEY !== undefined
+  env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined && isMailDeliveryConfigured(env)
     ? startMailWorker(
         createNotificationsService(
-          createNotificationsRepository(db),
+          notificationsRepo,
           mailProvider,
           env.MAIL_OUTBOX_ENCRYPTION_KEY,
           logger,
@@ -28,6 +40,43 @@ const stopMailWorker =
         logger,
       )
     : async (): Promise<void> => {};
+
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
+const PRUNE_BATCH_SIZE = 500;
+const MAX_PRUNE_BATCHES_PER_SWEEP = 5;
+
+const stopMaintenanceWorker = startMaintenanceWorker(async () => {
+  const cutoff = new Date(Date.now() - RETENTION_MS);
+  let totalRefreshDeleted = 0;
+  let totalResetDeleted = 0;
+  let totalOutboxDeleted = 0;
+
+  for (let i = 0; i < MAX_PRUNE_BATCHES_PER_SWEEP; i += 1) {
+    const authRes = await authRepo.pruneExpiredAuthRecords(cutoff, PRUNE_BATCH_SIZE);
+    const outboxDeleted = await notificationsRepo.pruneFinished(cutoff, PRUNE_BATCH_SIZE);
+    totalRefreshDeleted += authRes.refreshTokensDeleted;
+    totalResetDeleted += authRes.passwordResetTokensDeleted;
+    totalOutboxDeleted += outboxDeleted;
+    if (
+      authRes.refreshTokensDeleted < PRUNE_BATCH_SIZE &&
+      authRes.passwordResetTokensDeleted < PRUNE_BATCH_SIZE &&
+      outboxDeleted < PRUNE_BATCH_SIZE
+    ) {
+      break;
+    }
+  }
+
+  if (totalRefreshDeleted > 0 || totalResetDeleted > 0 || totalOutboxDeleted > 0) {
+    logger.info(
+      {
+        refreshTokensDeleted: totalRefreshDeleted,
+        passwordResetTokensDeleted: totalResetDeleted,
+        mailOutboxDeleted: totalOutboxDeleted,
+      },
+      'maintenance prune sweep deleted expired records',
+    );
+  }
+}, logger);
 
 logger.info(
   {
@@ -40,6 +89,28 @@ logger.info(
 
 let shuttingDown = false;
 
+async function drainHttpServer(): Promise<void> {
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      server.stop(false),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve();
+        }, HTTP_DRAIN_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  if (timedOut) {
+    logger.warn('HTTP drain timeout exceeded; forcing remaining connections closed');
+    await server.stop(true);
+  }
+}
+
 async function gracefulShutdown(signal: string): Promise<void> {
   if (shuttingDown) {
     return;
@@ -47,18 +118,27 @@ async function gracefulShutdown(signal: string): Promise<void> {
   shuttingDown = true;
   logger.info({ signal }, 'received shutdown signal; draining in-flight requests');
 
-  try {
-    // Stop accepting new connections while allowing active requests to complete.
-    await server.stop(false);
-    await stopMailWorker();
-    await closeRedis();
-    await closeDb();
-    logger.info('graceful shutdown complete');
-    process.exit(0);
-  } catch (err) {
-    logger.error({ err }, 'error during graceful shutdown');
-    process.exit(1);
+  let hadError = false;
+  const steps: ReadonlyArray<readonly [string, () => Promise<void>]> = [
+    ['drainHttpServer', drainHttpServer],
+    ['stopMailWorker', stopMailWorker],
+    ['stopMaintenanceWorker', stopMaintenanceWorker],
+    ['drainRevalidateRequests', () => drainRevalidateRequests(3_000)],
+    ['closeRedis', closeRedis],
+    ['closeDb', closeDb],
+  ];
+
+  for (const [step, fn] of steps) {
+    try {
+      await fn();
+    } catch (err) {
+      hadError = true;
+      logger.error({ err, step }, 'error during graceful shutdown step');
+    }
   }
+
+  logger.info({ hadError }, 'graceful shutdown complete');
+  process.exit(hadError ? 1 : 0);
 }
 
 process.on('SIGTERM', () => {

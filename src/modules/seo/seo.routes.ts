@@ -49,6 +49,10 @@ const getStructuredDataRoute = createRoute({
       description: 'No published entity exists for the given type and slug',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
+    422: {
+      description: 'Invalid type or slug query parameter',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
   },
 });
 
@@ -69,6 +73,10 @@ const getRedirectRoute = createRoute({
     },
     404: {
       description: 'No permanent redirect is registered for this slug',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid type or slug query parameter',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },

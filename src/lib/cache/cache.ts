@@ -1,18 +1,36 @@
-import type { z } from 'zod';
+import { z } from 'zod';
+import { generateId } from '@/lib/auth/id.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import { type RedisCommandClient, redisClient } from '@/lib/integrations/redis.ts';
 
+export type TagVersionSnapshot = Readonly<Record<string, string>>;
+
 export interface ResponseCache {
   getJson<T>(key: string, schema: z.ZodType<T>): Promise<T | null>;
-  setJson(key: string, value: unknown, ttlSec: number, tags?: readonly string[]): Promise<void>;
+  snapshotTags(tags: readonly string[]): Promise<TagVersionSnapshot | null>;
+  setJson(
+    key: string,
+    value: unknown,
+    ttlSec: number,
+    tags?: readonly string[],
+    tagSnapshot?: TagVersionSnapshot | null,
+  ): Promise<void>;
   invalidateTags(tags: readonly string[]): Promise<void>;
 }
 
-const CACHE_KEY_PREFIX = 'cache:v1:';
-const TAG_KEY_PREFIX = 'cache:v1:tag:';
-const TAG_EXTRA_TTL_SEC = 60;
+const CACHE_KEY_PREFIX = 'cache:v2:';
+const TAG_VERSION_KEY_PREFIX = 'cache:v2:tagver:';
+// Tag version tokens must live far longer than any cached entry so an invalidated
+// tag never expires back to the default empty version while an older entry is live.
+const MAX_CACHE_ENTRY_TTL_SEC = 3_600;
+const TAG_VERSION_TTL_SEC = 86_400;
 const WARNING_THROTTLE_MS = 60_000;
 const lastWarningAt = new Map<string, number>();
+
+const CachedEnvelopeSchema = z.object({
+  v: z.record(z.string(), z.string()),
+  d: z.unknown(),
+});
 
 function warnThrottled(key: string, err: unknown, message: string): void {
   const now = Date.now();
@@ -22,42 +40,21 @@ function warnThrottled(key: string, err: unknown, message: string): void {
   logger.warn({ err, cacheKey: key }, message);
 }
 
-// Atomically read & delete all keys associated with one or more tag sets.
-const INVALIDATE_TAGS_SCRIPT = `
-local deleted = 0
-for i = 1, #KEYS do
-  local members = redis.call('SMEMBERS', KEYS[i])
-  if #members > 0 then
-    deleted = deleted + redis.call('DEL', unpack(members))
-  end
-  deleted = deleted + redis.call('DEL', KEYS[i])
-end
-return deleted
-`;
-
-// `GT` keeps tag sets alive forever, so expired/evicted members must be pruned
-// explicitly or the sets grow without bound.
-const PRUNE_TAG_SCRIPT = `
-local pruned = 0
-local members = redis.call('SMEMBERS', KEYS[1])
-for i = 1, #members do
-  if redis.call('EXISTS', members[i]) == 0 then
-    redis.call('SREM', KEYS[1], members[i])
-    pruned = pruned + 1
-  end
-end
-return pruned
-`;
+function normalizeTagVersion(raw: unknown): string {
+  return typeof raw === 'string' ? raw : '';
+}
 
 export const noopCache: ResponseCache = {
   getJson: () => Promise.resolve(null),
+  snapshotTags: () => Promise.resolve({}),
   setJson: () => Promise.resolve(),
   invalidateTags: () => Promise.resolve(),
 };
 
 /**
- * Fail-open Redis JSON cache with schema validation and tag-based invalidation
- * (`SADD` / `SMEMBERS` + `DEL`). Errors or schema mismatches fall back to Postgres cleanly.
+ * Fail-open Redis JSON cache with schema validation and O(1) versioned tag
+ * invalidation (`MGET` + `SET EX`). Avoids unbounded tag sets, non-volatile
+ * `EXPIRE ... GT` leaks, and Lua `unpack` stack limits.
  */
 export function createRedisCache(client: RedisCommandClient): ResponseCache {
   return {
@@ -67,7 +64,32 @@ export function createRedisCache(client: RedisCommandClient): ResponseCache {
         if (typeof raw !== 'string') {
           return null;
         }
-        const parsed = schema.safeParse(JSON.parse(raw));
+        const envelope = CachedEnvelopeSchema.safeParse(JSON.parse(raw));
+        if (!envelope.success) {
+          warnThrottled(
+            key,
+            undefined,
+            'redis cache entry failed envelope validation; ignoring stale value',
+          );
+          return null;
+        }
+
+        const tagEntries = Object.entries(envelope.data.v);
+        if (tagEntries.length > 0) {
+          const tagKeys = tagEntries.map(([tag]) => `${TAG_VERSION_KEY_PREFIX}${tag}`);
+          const currentVersions = await client.send('MGET', tagKeys);
+          if (!Array.isArray(currentVersions) || currentVersions.length !== tagEntries.length) {
+            return null;
+          }
+          for (let i = 0; i < tagEntries.length; i += 1) {
+            const expectedVersion = tagEntries[i]?.[1] ?? '';
+            if (normalizeTagVersion(currentVersions[i]) !== expectedVersion) {
+              return null;
+            }
+          }
+        }
+
+        const parsed = schema.safeParse(envelope.data.d);
         if (!parsed.success) {
           warnThrottled(
             key,
@@ -83,27 +105,61 @@ export function createRedisCache(client: RedisCommandClient): ResponseCache {
       }
     },
 
+    async snapshotTags(tags: readonly string[]): Promise<TagVersionSnapshot | null> {
+      const uniqueTags = [...new Set(tags.filter((t) => t.length > 0))];
+      if (uniqueTags.length === 0) {
+        return {};
+      }
+      try {
+        const tagKeys = uniqueTags.map((tag) => `${TAG_VERSION_KEY_PREFIX}${tag}`);
+        const currentVersions = await client.send('MGET', tagKeys);
+        if (!Array.isArray(currentVersions) || currentVersions.length !== uniqueTags.length) {
+          return null;
+        }
+        const snapshot: Record<string, string> = {};
+        for (let i = 0; i < uniqueTags.length; i += 1) {
+          const tag = uniqueTags[i];
+          if (tag !== undefined) {
+            snapshot[tag] = normalizeTagVersion(currentVersions[i]);
+          }
+        }
+        return snapshot;
+      } catch (err: unknown) {
+        warnThrottled(uniqueTags.join(','), err, 'redis tag snapshot failed; skipping cache write');
+        return null;
+      }
+    },
+
     async setJson(
       key: string,
       value: unknown,
       ttlSec: number,
       tags: readonly string[] = [],
+      tagSnapshot?: TagVersionSnapshot | null,
     ): Promise<void> {
+      if (tagSnapshot === null) {
+        return;
+      }
       const fullKey = `${CACHE_KEY_PREFIX}${key}`;
-      const serialized = JSON.stringify(value);
-      const boundedTtl = Math.max(1, Math.floor(ttlSec));
+      const boundedTtl = Math.min(MAX_CACHE_ENTRY_TTL_SEC, Math.max(1, Math.floor(ttlSec)));
+      const uniqueTags = [...new Set(tags.filter((t) => t.length > 0))];
 
       try {
+        let tagVersions: TagVersionSnapshot;
+        if (tagSnapshot !== undefined) {
+          tagVersions = tagSnapshot;
+        } else if (uniqueTags.length > 0) {
+          const readSnapshot = await this.snapshotTags(uniqueTags);
+          if (readSnapshot === null) {
+            return;
+          }
+          tagVersions = readSnapshot;
+        } else {
+          tagVersions = {};
+        }
+
+        const serialized = JSON.stringify({ v: tagVersions, d: value });
         await client.send('SET', [fullKey, serialized, 'EX', String(boundedTtl)]);
-        const uniqueTags = [...new Set(tags.filter((t) => t.length > 0))];
-        await Promise.all(
-          uniqueTags.map(async (tag) => {
-            const tagKey = `${TAG_KEY_PREFIX}${tag}`;
-            await client.send('SADD', [tagKey, fullKey]);
-            await client.send('EVAL', [PRUNE_TAG_SCRIPT, '1', tagKey]);
-            await client.send('EXPIRE', [tagKey, String(boundedTtl + TAG_EXTRA_TTL_SEC), 'GT']);
-          }),
-        );
       } catch (err: unknown) {
         warnThrottled(key, err, 'redis cache write failed');
       }
@@ -116,8 +172,17 @@ export function createRedisCache(client: RedisCommandClient): ResponseCache {
       }
 
       try {
-        const tagKeys = uniqueTags.map((tag) => `${TAG_KEY_PREFIX}${tag}`);
-        await client.send('EVAL', [INVALIDATE_TAGS_SCRIPT, String(tagKeys.length), ...tagKeys]);
+        const nextVersion = generateId();
+        await Promise.all(
+          uniqueTags.map((tag) =>
+            client.send('SET', [
+              `${TAG_VERSION_KEY_PREFIX}${tag}`,
+              nextVersion,
+              'EX',
+              String(TAG_VERSION_TTL_SEC),
+            ]),
+          ),
+        );
       } catch (err: unknown) {
         warnThrottled(uniqueTags.join(','), err, 'redis cache tag invalidation failed');
       }

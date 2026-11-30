@@ -15,15 +15,9 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
+import { alias } from 'drizzle-orm/pg-core';
 import { categories } from '@/db/schema/categories.ts';
-import {
-  type ProductCustomSpecRow,
-  type ProductMediaItemRow,
-  type ProductRow,
-  type ProductSpecsMap,
-  productSpareparts,
-  products,
-} from '@/db/schema/products.ts';
+import { type ProductRow, productSpareparts, products } from '@/db/schema/products.ts';
 import {
   activeRecordConditions,
   buildDateRangeConditions,
@@ -34,161 +28,17 @@ import {
 import { ConflictError } from '@/lib/shared/errors.ts';
 import { buildFuzzySearchCondition, escapeLikePattern } from '@/lib/api/search.ts';
 import { withMediaMutation } from '@/modules/media/media-attachments.repository.ts';
+import type { ProductSpecFilter } from '@/modules/products/products.schema.ts';
+
 import type {
-  ProductSort,
-  ProductSpecFilter,
-  ProductType,
-} from '@/modules/products/products.schema.ts';
-import type {
-  AdminDateListFilter,
-  CursorListParams,
-  OffsetListParams,
-  OffsetListResult,
-  SeoMetadataPatch,
-  SeoMetadataRecord,
-  SoftDeletableEntity,
-  SoftDeletePatch,
-} from '@/types/common.ts';
-
-export type ProductSortCursor =
-  | { readonly sort: 'newest'; readonly createdAt: Date; readonly id: string }
-  | { readonly sort: 'price_asc'; readonly priceIdr: number; readonly id: string }
-  | { readonly sort: 'price_desc'; readonly priceIdr: number; readonly id: string }
-  | {
-      readonly sort: 'rating_desc';
-      readonly ratingAvg: string;
-      readonly reviewCount: number;
-      readonly id: string;
-    };
-
-export interface ProductCardRow extends SoftDeletableEntity {
-  readonly categoryId: string;
-  readonly categoryName: string;
-  readonly categorySlug: string;
-  readonly brandSlug: string | null;
-  readonly name: string;
-  readonly slug: string;
-  readonly sku: string | null;
-  readonly productType: string;
-  readonly priceIdr: number;
-  readonly requiresQuote: boolean;
-  readonly stock: number;
-  readonly isFeatured: boolean;
-  readonly primaryImageUrl: string | null;
-  readonly ratingAvg: string;
-  readonly reviewCount: number;
-}
-
-export interface ProductSparepartCardRow extends ProductCardRow {
-  readonly note: string | null;
-}
-
-export interface ListPublicProductsFilter {
-  readonly limit: number;
-  readonly sort?: ProductSort;
-  readonly cursor?: ProductSortCursor;
-  readonly categoryIds?: readonly string[];
-  readonly brandSlugs?: readonly string[];
-  readonly isFeatured?: boolean;
-  readonly productType?: ProductType;
-  readonly requiresQuote?: boolean;
-  readonly inStock?: boolean;
-  readonly minRating?: number;
-  readonly minPrice?: number;
-  readonly maxPrice?: number;
-  readonly specFilters?: readonly ProductSpecFilter[];
-  readonly query?: string;
-}
-
-export interface ListAdminProductsFilter extends AdminDateListFilter {
-  readonly categoryId?: string;
-  readonly brandSlugs?: readonly string[];
-  readonly productType?: ProductType;
-  readonly isFeatured?: boolean;
-  readonly requiresQuote?: boolean;
-  readonly inStock?: boolean;
-}
-
-export interface CreateProductRecord extends SeoMetadataRecord {
-  readonly id: string;
-  readonly categoryId: string;
-  readonly brandSlug: string | null;
-  readonly name: string;
-  readonly slug: string;
-  readonly sku: string | null;
-  readonly productType: ProductType;
-  readonly descriptionMd: string | null;
-  readonly priceIdr: number;
-  readonly requiresQuote: boolean;
-  readonly stock: number;
-  readonly isFeatured: boolean;
-  readonly isActive: boolean;
-  readonly deletedAt?: Date | null;
-  readonly primaryImageUrl: string | null;
-  readonly media: ProductMediaItemRow[];
-  readonly specs: ProductSpecsMap;
-  readonly customSpecs: ProductCustomSpecRow[];
-  readonly lengthCm: string | null;
-  readonly widthCm: string | null;
-  readonly heightCm: string | null;
-  readonly weightKg: string | null;
-}
-
-export interface UpdateProductRecord extends SeoMetadataPatch, SoftDeletePatch {
-  readonly categoryId?: string;
-  readonly brandSlug?: string | null;
-  readonly name?: string;
-  readonly slug?: string;
-  readonly sku?: string | null;
-  readonly productType?: ProductType;
-  readonly descriptionMd?: string | null;
-  readonly priceIdr?: number;
-  readonly requiresQuote?: boolean;
-  readonly stock?: number;
-  readonly isFeatured?: boolean;
-  readonly primaryImageUrl?: string | null;
-  readonly media?: ProductMediaItemRow[];
-  readonly specs?: ProductSpecsMap;
-  readonly customSpecs?: ProductCustomSpecRow[];
-  readonly lengthCm?: string | null;
-  readonly widthCm?: string | null;
-  readonly heightCm?: string | null;
-  readonly weightKg?: string | null;
-}
-
-export interface ProductsRepository {
-  listPublicCursor(filter: ListPublicProductsFilter): Promise<readonly ProductCardRow[]>;
-  listAdminCursor(
-    params: ListAdminProductsFilter & CursorListParams,
-  ): Promise<readonly ProductCardRow[]>;
-  listAdminOffset(
-    params: ListAdminProductsFilter & OffsetListParams,
-  ): Promise<OffsetListResult<ProductCardRow>>;
-  findActiveBySlug(slug: string): Promise<ProductRow | null>;
-  findById(id: string): Promise<ProductRow | null>;
-  findActiveByIds(ids: readonly string[]): Promise<readonly ProductRow[]>;
-  findActiveBySlugs(slugs: readonly string[]): Promise<readonly ProductRow[]>;
-  findActiveCardsByIds(ids: readonly string[]): Promise<readonly ProductCardRow[]>;
-  listRecommendations(params: {
-    readonly categoryId?: string;
-    readonly categoryIds?: readonly string[];
-    readonly excludeProductId?: string;
-    readonly limit: number;
-  }): Promise<readonly ProductCardRow[]>;
-  listSparepartsCursor(
-    params: CursorListParams & {
-      readonly parentProductId: string;
-      readonly query?: string;
-    },
-  ): Promise<readonly ProductSparepartCardRow[]>;
-  replaceSpareparts(
-    parentProductId: string,
-    items: readonly { readonly sparepartProductId: string; readonly note?: string }[],
-  ): Promise<readonly ProductSparepartCardRow[]>;
-  create(input: CreateProductRecord): Promise<ProductRow>;
-  updateById(id: string, patch: UpdateProductRecord): Promise<ProductRow | null>;
-  softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
-}
+  CreateProductRecord,
+  ListAdminProductsFilter,
+  ListPublicProductsFilter,
+  ProductCardRow,
+  ProductSparepartCardRow,
+  ProductsRepository,
+  UpdateProductRecord,
+} from '@/types/products.types.ts';
 
 function mapUniqueViolation(err: unknown): never {
   const pgErr = extractPostgresError(err);
@@ -203,6 +53,9 @@ function mapUniqueViolation(err: unknown): never {
 
 export function createProductsRepository(db: Database): ProductsRepository {
   const productSearchTarget = sql`(${products.name} || ' ' || coalesce(${products.sku}, '') || ' ' || coalesce(${products.brandSlug}, ''))`;
+
+  const buildRelevanceScoreSql = (query: string): SQL<number> =>
+    sql<number>`round((ts_rank_cd(${products.searchVector}, websearch_to_tsquery('simple', ${query})) + extensions.word_similarity(${query}, ${productSearchTarget}))::numeric, 6)::double precision`;
 
   const cardColumns = {
     id: products.id,
@@ -225,7 +78,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
     reviewCount: products.reviewCount,
     createdAt: products.createdAt,
     updatedAt: products.updatedAt,
-  } satisfies Record<keyof ProductCardRow, unknown>;
+  } satisfies Record<keyof Omit<ProductCardRow, 'relevanceScore'>, unknown>;
 
   function buildSpecFilterCondition(specFilter: ProductSpecFilter): SQL {
     const { key } = specFilter;
@@ -246,8 +99,9 @@ export function createProductsRepository(db: Database): ProductsRepository {
       return sql`(jsonb_typeof(${products.specs} -> ${key}) = 'string' AND (${products.specs} ->> ${key}) ILIKE ${likeVal})`;
     }
     if (typeof specFilter.value === 'boolean') {
-      const boolStr = specFilter.value ? 'true' : 'false';
-      return sql`(jsonb_typeof(${products.specs} -> ${key}) = 'boolean' AND (${products.specs} ->> ${key}) = ${boolStr})`;
+      // Containment `@>` preserves JSON boolean typing and hits `products_specs_gin_idx` (`jsonb_path_ops`).
+      const containsJson = JSON.stringify({ [key]: specFilter.value });
+      return sql`${products.specs} @> ${containsJson}::jsonb`;
     }
     if (typeof specFilter.value === 'number') {
       const rawLower = String(specFilter.value).toLowerCase();
@@ -298,61 +152,113 @@ export function createProductsRepository(db: Database): ProductsRepository {
     return conditions;
   }
 
+  function buildPublicListPlan(filter: Omit<ListPublicProductsFilter, 'limit'>) {
+    const parentCategory = alias(categories, 'parent_category');
+    const conditions: SQL[] = [
+      ...activeRecordConditions(products),
+      ...activeRecordConditions(categories),
+    ];
+    const parentActiveCond = or(
+      isNull(categories.parentId),
+      and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+    );
+    if (parentActiveCond !== undefined) {
+      conditions.push(parentActiveCond);
+    }
+
+    const sort = filter.sort ?? 'newest';
+    const relevanceScoreSql =
+      sort === 'relevance' ? buildRelevanceScoreSql(filter.query ?? '') : undefined;
+
+    if (filter.categorySlug !== undefined) {
+      const catSlugCond = or(
+        eq(categories.slug, filter.categorySlug),
+        eq(parentCategory.slug, filter.categorySlug),
+      );
+      if (catSlugCond !== undefined) {
+        conditions.push(catSlugCond);
+      }
+    } else if (filter.categoryId !== undefined) {
+      const catIdCond = or(
+        eq(categories.id, filter.categoryId),
+        eq(categories.parentId, filter.categoryId),
+      );
+      if (catIdCond !== undefined) {
+        conditions.push(catIdCond);
+      }
+    } else if (filter.categoryIds !== undefined) {
+      if (filter.categoryIds.length === 0) {
+        return null;
+      }
+      conditions.push(inArray(products.categoryId, [...filter.categoryIds]));
+    }
+    if (filter.brandSlugs !== undefined && filter.brandSlugs.length > 0) {
+      if (filter.brandSlugs.length === 1 && filter.brandSlugs[0] !== undefined) {
+        conditions.push(eq(products.brandSlug, filter.brandSlugs[0]));
+      } else {
+        conditions.push(inArray(products.brandSlug, [...filter.brandSlugs]));
+      }
+    }
+    if (filter.isFeatured !== undefined) {
+      conditions.push(eq(products.isFeatured, filter.isFeatured));
+    }
+    if (filter.productType !== undefined) {
+      conditions.push(eq(products.productType, filter.productType));
+    }
+    if (filter.requiresQuote !== undefined) {
+      conditions.push(eq(products.requiresQuote, filter.requiresQuote));
+    }
+    if (filter.inStock === true) {
+      conditions.push(gt(products.stock, 0));
+    } else if (filter.inStock === false) {
+      conditions.push(eq(products.stock, 0));
+    }
+    if (filter.minRating !== undefined) {
+      conditions.push(gte(products.ratingAvg, filter.minRating.toFixed(2)));
+    }
+    if (filter.minPrice !== undefined) {
+      conditions.push(gte(products.priceIdr, filter.minPrice));
+    }
+    if (filter.maxPrice !== undefined) {
+      conditions.push(lte(products.priceIdr, filter.maxPrice));
+    }
+    if (filter.specFilters !== undefined) {
+      for (const specFilter of filter.specFilters) {
+        conditions.push(buildSpecFilterCondition(specFilter));
+      }
+    }
+    if (filter.query !== undefined) {
+      conditions.push(
+        buildFuzzySearchCondition({
+          targetSql: productSearchTarget,
+          query: filter.query,
+          searchVector: sql`${products.searchVector}`,
+        }),
+      );
+    }
+
+    const orderByClauses =
+      sort === 'price_asc'
+        ? [asc(products.priceIdr), asc(products.id)]
+        : sort === 'price_desc'
+          ? [desc(products.priceIdr), desc(products.id)]
+          : sort === 'rating_desc'
+            ? [desc(products.ratingAvg), desc(products.reviewCount), desc(products.id)]
+            : sort === 'relevance' && relevanceScoreSql !== undefined
+              ? [desc(relevanceScoreSql), desc(products.id)]
+              : [desc(products.createdAt), desc(products.id)];
+
+    return { parentCategory, conditions, relevanceScoreSql, orderByClauses };
+  }
+
   return {
     async listPublicCursor(filter: ListPublicProductsFilter): Promise<readonly ProductCardRow[]> {
-      const conditions: SQL[] = activeRecordConditions(products);
-      const sort = filter.sort ?? 'newest';
+      const plan = buildPublicListPlan(filter);
+      if (plan === null) {
+        return [];
+      }
+      const { parentCategory, conditions, relevanceScoreSql, orderByClauses } = plan;
 
-      if (filter.categoryIds !== undefined) {
-        if (filter.categoryIds.length === 0) {
-          return [];
-        }
-        conditions.push(inArray(products.categoryId, [...filter.categoryIds]));
-      }
-      if (filter.brandSlugs !== undefined && filter.brandSlugs.length > 0) {
-        if (filter.brandSlugs.length === 1 && filter.brandSlugs[0] !== undefined) {
-          conditions.push(eq(products.brandSlug, filter.brandSlugs[0]));
-        } else {
-          conditions.push(inArray(products.brandSlug, [...filter.brandSlugs]));
-        }
-      }
-      if (filter.isFeatured !== undefined) {
-        conditions.push(eq(products.isFeatured, filter.isFeatured));
-      }
-      if (filter.productType !== undefined) {
-        conditions.push(eq(products.productType, filter.productType));
-      }
-      if (filter.requiresQuote !== undefined) {
-        conditions.push(eq(products.requiresQuote, filter.requiresQuote));
-      }
-      if (filter.inStock === true) {
-        conditions.push(gt(products.stock, 0));
-      } else if (filter.inStock === false) {
-        conditions.push(eq(products.stock, 0));
-      }
-      if (filter.minRating !== undefined) {
-        conditions.push(gte(products.ratingAvg, filter.minRating.toFixed(2)));
-      }
-      if (filter.minPrice !== undefined) {
-        conditions.push(gte(products.priceIdr, filter.minPrice));
-      }
-      if (filter.maxPrice !== undefined) {
-        conditions.push(lte(products.priceIdr, filter.maxPrice));
-      }
-      if (filter.specFilters !== undefined) {
-        for (const specFilter of filter.specFilters) {
-          conditions.push(buildSpecFilterCondition(specFilter));
-        }
-      }
-      if (filter.query !== undefined) {
-        conditions.push(
-          buildFuzzySearchCondition({
-            targetSql: productSearchTarget,
-            query: filter.query,
-            searchVector: sql`${products.searchVector}`,
-          }),
-        );
-      }
       if (filter.cursor !== undefined) {
         let cursorCond: SQL | undefined;
         if (filter.cursor.sort === 'newest') {
@@ -367,7 +273,12 @@ export function createProductsRepository(db: Database): ProductsRepository {
             lt(products.priceIdr, filter.cursor.priceIdr),
             and(eq(products.priceIdr, filter.cursor.priceIdr), lt(products.id, filter.cursor.id)),
           );
-        } else {
+        } else if (filter.cursor.sort === 'relevance' && relevanceScoreSql !== undefined) {
+          cursorCond = or(
+            lt(relevanceScoreSql, filter.cursor.score),
+            and(eq(relevanceScoreSql, filter.cursor.score), lt(products.id, filter.cursor.id)),
+          );
+        } else if (filter.cursor.sort === 'rating_desc') {
           cursorCond = or(
             lt(products.ratingAvg, filter.cursor.ratingAvg),
             and(
@@ -386,22 +297,51 @@ export function createProductsRepository(db: Database): ProductsRepository {
         }
       }
 
-      const orderByClauses =
-        sort === 'price_asc'
-          ? [asc(products.priceIdr), asc(products.id)]
-          : sort === 'price_desc'
-            ? [desc(products.priceIdr), desc(products.id)]
-            : sort === 'rating_desc'
-              ? [desc(products.ratingAvg), desc(products.reviewCount), desc(products.id)]
-              : [desc(products.createdAt), desc(products.id)];
-
       return db
-        .select(cardColumns)
+        .select(
+          relevanceScoreSql !== undefined
+            ? { ...cardColumns, relevanceScore: relevanceScoreSql }
+            : cardColumns,
+        )
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
         .where(and(...conditions))
         .orderBy(...orderByClauses)
         .limit(filter.limit);
+    },
+
+    async listPublicOffset(filter) {
+      const plan = buildPublicListPlan(filter);
+      if (plan === null) {
+        return { items: [], total: 0 };
+      }
+      const { parentCategory, conditions, relevanceScoreSql, orderByClauses } = plan;
+      const whereClause = and(...conditions);
+
+      const [items, countRows] = await Promise.all([
+        db
+          .select(
+            relevanceScoreSql !== undefined
+              ? { ...cardColumns, relevanceScore: relevanceScoreSql }
+              : cardColumns,
+          )
+          .from(products)
+          .innerJoin(categories, eq(products.categoryId, categories.id))
+          .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
+          .where(whereClause)
+          .orderBy(...orderByClauses)
+          .limit(filter.limit)
+          .offset(filter.offset),
+        db
+          .select({ total: sql<number>`count(*)::int` })
+          .from(products)
+          .innerJoin(categories, eq(products.categoryId, categories.id))
+          .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
+          .where(whereClause),
+      ]);
+
+      return { items, total: countRows[0]?.total ?? 0 };
     },
 
     async listAdminCursor({

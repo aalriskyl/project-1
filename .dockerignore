@@ -3,8 +3,10 @@ node_modules
 .github
 .env
 .env.*
-!.env.example
 .postman
+.agents
+.opencode
+client
 postman
 docs
 scripts
@@ -25,4 +27,3 @@ docker-compose.yml
 .prettierrc.json
 eslint.config.mjs
 bunfig.toml
-drizzle.config.ts

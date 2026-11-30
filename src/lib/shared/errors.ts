@@ -53,6 +53,7 @@ export const ERROR_CODES = [
   'COMPARE_PRODUCTS_NOT_FOUND',
   'SPAREPART_PRODUCT_NOT_FOUND',
   'ARTICLE_NOT_FOUND',
+  'REGION_NOT_FOUND',
   'REVIEW_NOT_FOUND',
   'REVIEW_ALREADY_EXISTS',
   'MEDIA_NOT_FOUND',
@@ -136,8 +137,9 @@ export class ValidationError extends AppError {
   constructor(
     message: string = 'Request validation failed',
     details: readonly ValidationIssueDetail[] = [],
+    code: ErrorCode = 'VALIDATION_ERROR',
   ) {
-    super(422, 'VALIDATION_ERROR', message, details);
+    super(422, code, message, details);
   }
 }
 

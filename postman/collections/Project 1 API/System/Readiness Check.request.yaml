@@ -6,7 +6,7 @@ scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      pm.test('Status code is 200 (Supabase pooler reachable)', () => {
+      pm.test('Status code is 200 (PostgreSQL and Redis reachable)', () => {
         pm.response.to.have.status(200);
       });
       pm.test('Readiness status is ready', () => {

@@ -32,6 +32,7 @@ describe('Postman contracts', () => {
   test('parses all YAML and maps every HTTP request to an existing operation', async () => {
     const spec = SpecSchema.parse(await Bun.file('postman/specs/openapi.json').json());
     const requests = new Map<string, z.infer<typeof RequestSchema>>();
+    const coveredOperations = new Set<string>();
     for await (const path of new Bun.Glob('**/*.yaml').scan('postman')) {
       const parsed: unknown = Bun.YAML.parse(await Bun.file(`postman/${path}`).text());
       if (!path.endsWith('.request.yaml')) continue;
@@ -48,7 +49,7 @@ describe('Postman contracts', () => {
         expect((await app.request(urlPath)).status).toBe(200);
         continue;
       }
-      const matches = Object.entries(spec.paths).some(([route, methods]) => {
+      const matchedRoutes = Object.entries(spec.paths).filter(([route, methods]) => {
         const pattern = route
           .split('/')
           .map((part) =>
@@ -60,10 +61,20 @@ describe('Postman contracts', () => {
           new RegExp(`^${pattern}$`).test(urlPath)
         );
       });
-      expect(matches, `${request.method} ${request.url}`).toBe(true);
+      expect(matchedRoutes.length, `${request.method} ${request.url}`).toBeGreaterThan(0);
+      for (const [route] of matchedRoutes) {
+        coveredOperations.add(`${request.method.toUpperCase()} ${route}`);
+      }
       if (request.body?.type === 'json') {
         const content = z.string().parse(request.body.content);
         expect(() => JSON.parse(content.replace(/\{\{[^}]+\}\}/g, '0')), path).not.toThrow();
+      }
+    }
+
+    for (const [route, methods] of Object.entries(spec.paths)) {
+      for (const method of Object.keys(methods)) {
+        const key = `${method.toUpperCase()} ${route}`;
+        expect(coveredOperations.has(key), `Missing Postman request for OpenAPI ${key}`).toBe(true);
       }
     }
     const complete = requests.get(

@@ -2,10 +2,13 @@ $kind: http-request
 method: PATCH
 url: '{{baseUrl}}/v1/admin/inquiries/:id'
 order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
 pathVariables:
   - key: id
-    value: 01936c8e-7f2a-7000-8000-000000000401
-    description: Inquiry UUID from the Submit RFQ response or list
+    value: '{{inquiryId}}'
+    description: Inquiry UUID from Submit RFQ or List Inquiries
 body:
   type: json
   content: |-

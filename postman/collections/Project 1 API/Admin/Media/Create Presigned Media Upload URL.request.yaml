@@ -2,6 +2,7 @@ $kind: http-request
 method: POST
 url: '{{baseUrl}}/v1/admin/media/upload-url'
 order: 3500
+description: 'Maximum 5 MiB (5,242,880 bytes). contentLengthBytes must be the exact size of the WebP blob that will be PUT to the signed URL.'
 headers:
   - key: Content-Type
     value: application/json

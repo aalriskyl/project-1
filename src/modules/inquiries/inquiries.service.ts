@@ -15,12 +15,10 @@ import {
   type InquiryReceipt,
   type UpdateInquiryStatusBody,
 } from '@/modules/inquiries/inquiries.schema.ts';
-import type {
-  CreateInquiryRecord,
-  InquiriesRepository,
-} from '@/modules/inquiries/inquiries.repository.ts';
-import type { ProductsRepository } from '@/modules/products/products.repository.ts';
+import type { CreateInquiryRecord, InquiriesRepository } from '@/types/inquiries.types.ts';
+
 import type { AuthUser } from '@/types/app.ts';
+import type { ProductsRepository } from '@/types/products.types.ts';
 
 const INQUIRY_MAIL_TTL_MS = 24 * 60 * 60 * 1_000;
 
@@ -33,7 +31,7 @@ export interface InquiriesServiceDependencies {
 
 export interface InquiriesService {
   submit(body: CreateInquiryBody, idempotencyKey: string): Promise<InquiryReceipt>;
-  listAdmin(query: ListAdminInquiriesQuery): Promise<CursorPage<Inquiry>>;
+  listAdmin(actor: AuthUser, query: ListAdminInquiriesQuery): Promise<CursorPage<Inquiry>>;
   updateStatus(actor: AuthUser, id: string, input: UpdateInquiryStatusBody): Promise<Inquiry>;
 }
 
@@ -138,10 +136,19 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       };
       const delivery = await buildDelivery(record, productName);
       const created = await deps.inquiriesRepo.createWithDelivery(record, delivery);
+      // A concurrent request with the same key can win the unique index; the
+      // repository returns that row, so the fingerprint must be checked here too.
+      if (created.requestFingerprint !== fingerprint) {
+        throw new ConflictError(
+          'Idempotency-Key was already used with a different request body',
+          'CONFLICT',
+        );
+      }
       return serializeInquiryReceipt(created);
     },
 
-    async listAdmin(query) {
+    async listAdmin(actor, query) {
+      assertAdminUser(actor);
       const filter = {
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.productId !== undefined ? { productId: query.productId } : {}),

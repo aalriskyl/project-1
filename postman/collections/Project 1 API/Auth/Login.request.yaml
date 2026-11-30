@@ -10,7 +10,7 @@ body:
   content: |-
     {
       "email": "admin@tsuzumi.test",
-      "password": "TsuzumiAdmin2026!"
+      "password": "dev-admin-password"
     }
 scripts:
   - type: afterResponse

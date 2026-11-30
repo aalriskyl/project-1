@@ -13,6 +13,27 @@ export interface NextJsRevalidateConfig {
 }
 
 const REVALIDATE_TIMEOUT_MS = 3_000;
+const MAX_IN_FLIGHT_REVALIDATES = 20;
+const inFlightRevalidateRequests = new Set<Promise<void>>();
+
+/**
+ * Waits for in-flight outbound revalidation webhooks to finish during shutdown,
+ * bounded by `timeoutMs`.
+ */
+export async function drainRevalidateRequests(timeoutMs: number = 3_000): Promise<void> {
+  if (inFlightRevalidateRequests.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.allSettled([...inFlightRevalidateRequests]),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 /**
  * Non-blocking webhook notifier that triggers Next.js `revalidateTag(...)` when
@@ -30,13 +51,20 @@ export function createNextJsRevalidateNotifier(
       if (config.url === undefined || uniqueTags.length === 0) {
         return Promise.resolve();
       }
+      if (inFlightRevalidateRequests.size >= MAX_IN_FLIGHT_REVALIDATES) {
+        logger.warn(
+          { inFlight: inFlightRevalidateRequests.size, tags: uniqueTags },
+          'dropping nextjs revalidate webhook; too many in-flight requests',
+        );
+        return Promise.resolve();
+      }
 
       const targetUrl = config.url;
       const timeoutMs = config.timeoutMs ?? REVALIDATE_TIMEOUT_MS;
 
       // The external webhook is deliberately non-blocking; only local cache invalidation
       // is awaited by callers so read-after-write never observes stale API responses.
-      void fetch(targetUrl, {
+      const request = fetch(targetUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -44,6 +72,7 @@ export function createNextJsRevalidateNotifier(
         },
         body: JSON.stringify({ tags: uniqueTags }),
         signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'error',
       })
         .then(async (res) => {
           await res.body?.cancel();
@@ -56,7 +85,11 @@ export function createNextJsRevalidateNotifier(
         })
         .catch((err: unknown) => {
           logger.warn({ err, tags: uniqueTags }, 'nextjs revalidate webhook request failed');
+        })
+        .finally(() => {
+          inFlightRevalidateRequests.delete(request);
         });
+      inFlightRevalidateRequests.add(request);
       return Promise.resolve();
     },
   };

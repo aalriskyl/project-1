@@ -110,6 +110,24 @@ export const CursorPaginationQuerySchema = z.object({
 export type CursorPaginationQuery = z.infer<typeof CursorPaginationQuerySchema>;
 
 export const MAX_OFFSET_PAGE = 1_000;
+export const MAX_PUBLIC_OFFSET_PAGE = 200;
+
+export const PublicPaginationQuerySchema = CursorPaginationQuerySchema.extend({
+  page: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PUBLIC_OFFSET_PAGE)
+    .optional()
+    .openapi({
+      param: { name: 'page', in: 'query' },
+      description:
+        'Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)',
+      example: 1,
+    }),
+});
+
+export type PublicPaginationQuery = z.infer<typeof PublicPaginationQuerySchema>;
 
 export const AdminPaginationQuerySchema = CursorPaginationQuerySchema.extend({
   page: z.coerce

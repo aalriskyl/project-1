@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { mailOutbox, type NewMailDelivery } from '@/db/schema/mail-outbox.ts';
 import { passwordResetTokens } from '@/db/schema/password-reset-tokens.ts';
@@ -6,93 +6,14 @@ import { refreshTokens } from '@/db/schema/refresh-tokens.ts';
 import { users } from '@/db/schema/users.ts';
 import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, UnauthorizedError } from '@/lib/shared/errors.ts';
-import type { UserEntity, UserWithCredentials } from '@/modules/users/users.repository.ts';
+import type {
+  AuthRepository,
+  NewPasswordResetTokenInput,
+  NewRefreshTokenInput,
+  RefreshTokenWithUser,
+} from '@/types/auth.types.ts';
+import type { UserEntity, UserWithCredentials } from '@/types/users.types.ts';
 import type { UserRole } from '@/types/app.ts';
-
-export interface NewUserInput {
-  readonly id: string;
-  readonly email: string;
-  readonly passwordHash: string | null;
-  readonly googleSub?: string | null;
-  readonly phone?: string | null;
-  readonly address?: string | null;
-  readonly displayName: string;
-  readonly role: UserRole;
-}
-
-export interface NewRefreshTokenInput {
-  readonly id: string;
-  readonly userId: string;
-  readonly familyId: string;
-  readonly tokenHash: string;
-  readonly expiresAt: Date;
-}
-
-export interface NewPasswordResetTokenInput {
-  readonly id: string;
-  readonly userId: string;
-  readonly tokenHash: string;
-  readonly expiresAt: Date;
-}
-
-export interface RefreshTokenEntity {
-  readonly id: string;
-  readonly userId: string;
-  readonly familyId: string;
-  readonly tokenHash: string;
-  readonly expiresAt: Date;
-  readonly revokedAt: Date | null;
-  readonly replacedByTokenId: string | null;
-  readonly createdAt: Date;
-}
-
-export interface RefreshTokenWithUser {
-  readonly token: RefreshTokenEntity;
-  readonly user: UserEntity;
-}
-
-export interface AuthRepository {
-  findUserByIdWithCredentials(id: string): Promise<UserWithCredentials | null>;
-  findUserByEmailWithCredentials(email: string): Promise<UserWithCredentials | null>;
-  findUserByGoogleSub(googleSub: string): Promise<UserEntity | null>;
-  createUserWithRefreshToken(params: {
-    readonly user: NewUserInput;
-    readonly refreshToken: NewRefreshTokenInput;
-  }): Promise<UserEntity>;
-  linkGoogleSubAndInsertRefreshToken(params: {
-    readonly userId: string;
-    readonly googleSub: string;
-    readonly refreshToken: NewRefreshTokenInput;
-  }): Promise<UserEntity>;
-  insertRefreshToken(token: NewRefreshTokenInput): Promise<void>;
-  findRefreshTokenWithUserByHash(tokenHash: string): Promise<RefreshTokenWithUser | null>;
-  findRefreshTokenStateById(id: string): Promise<{
-    readonly revokedAt: Date | null;
-    readonly replacedByTokenId: string | null;
-  } | null>;
-  rotateRefreshToken(params: {
-    readonly currentTokenId: string;
-    readonly nextToken: NewRefreshTokenInput;
-    readonly revokedAt: Date;
-  }): Promise<boolean>;
-  revokeTokenFamily(familyId: string, revokedAt: Date): Promise<void>;
-  revokeTokenByHash(tokenHash: string, revokedAt: Date): Promise<void>;
-  createPasswordResetToken(
-    input: NewPasswordResetTokenInput,
-    delivery?: NewMailDelivery,
-  ): Promise<void>;
-  hasActivePasswordResetToken(tokenHash: string, now: Date): Promise<boolean>;
-  consumePasswordResetTokenAndUpdatePassword(params: {
-    readonly tokenHash: string;
-    readonly passwordHash: string;
-    readonly now: Date;
-  }): Promise<boolean>;
-  updatePasswordAndRevokeSessions(params: {
-    readonly userId: string;
-    readonly passwordHash: string;
-    readonly now: Date;
-  }): Promise<boolean>;
-}
 
 function normalizeRole(rawRole: string): UserRole {
   return rawRole === 'admin' ? 'admin' : 'user';
@@ -439,6 +360,23 @@ export function createAuthRepository(db: Database): AuthRepository {
       });
     },
 
+    async hasRecentPasswordResetToken(userId: string, since: Date): Promise<boolean> {
+      const now = new Date();
+      const [row] = await db
+        .select({ id: passwordResetTokens.id })
+        .from(passwordResetTokens)
+        .where(
+          and(
+            eq(passwordResetTokens.userId, userId),
+            isNull(passwordResetTokens.usedAt),
+            gt(passwordResetTokens.expiresAt, now),
+            gt(passwordResetTokens.createdAt, since),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
     async hasActivePasswordResetToken(tokenHash: string, now: Date): Promise<boolean> {
       const [row] = await db
         .select({ id: passwordResetTokens.id })
@@ -548,6 +486,68 @@ export function createAuthRepository(db: Database): AuthRepository {
 
         return true;
       });
+    },
+
+    async pruneExpiredAuthRecords(
+      cutoff: Date,
+      batchLimit = 500,
+    ): Promise<{
+      readonly refreshTokensDeleted: number;
+      readonly passwordResetTokensDeleted: number;
+    }> {
+      const doomedRefresh = await db
+        .select({ id: refreshTokens.id })
+        .from(refreshTokens)
+        .where(
+          or(
+            lt(refreshTokens.expiresAt, cutoff),
+            and(isNotNull(refreshTokens.revokedAt), lt(refreshTokens.revokedAt, cutoff)),
+          ),
+        )
+        .limit(batchLimit);
+
+      const refreshTokensDeleted =
+        doomedRefresh.length === 0
+          ? 0
+          : (
+              await db
+                .delete(refreshTokens)
+                .where(
+                  inArray(
+                    refreshTokens.id,
+                    doomedRefresh.map((r) => r.id),
+                  ),
+                )
+                .returning({ id: refreshTokens.id })
+            ).length;
+
+      const doomedReset = await db
+        .select({ id: passwordResetTokens.id })
+        .from(passwordResetTokens)
+        .where(
+          or(
+            lt(passwordResetTokens.expiresAt, cutoff),
+            and(isNotNull(passwordResetTokens.usedAt), lt(passwordResetTokens.usedAt, cutoff)),
+          ),
+        )
+        .limit(batchLimit);
+
+      const passwordResetTokensDeleted =
+        doomedReset.length === 0
+          ? 0
+          : (
+              await db
+                .delete(passwordResetTokens)
+                .where(
+                  inArray(
+                    passwordResetTokens.id,
+                    doomedReset.map((r) => r.id),
+                  ),
+                )
+                .returning({ id: passwordResetTokens.id })
+            ).length;
+
+      return { refreshTokensDeleted, passwordResetTokensDeleted };
     },
   };
 }

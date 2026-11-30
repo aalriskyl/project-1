@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  check,
   index,
   integer,
   pgTable,
@@ -55,5 +56,9 @@ export const mediaReferences = pgTable(
   (t) => [
     primaryKey({ columns: [t.uploadId, t.ownerType, t.ownerId] }),
     index('media_references_owner_idx').on(t.ownerType, t.ownerId),
+    check(
+      'media_references_owner_type_chk',
+      sql`${t.ownerType} in ('products', 'categories', 'articles', 'uploads')`,
+    ),
   ],
 ).enableRLS();

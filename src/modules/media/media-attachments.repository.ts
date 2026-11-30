@@ -4,9 +4,7 @@ import type { Database } from '@/db/client.ts';
 import { mediaReferences, mediaUploads } from '@/db/schema/media-uploads.ts';
 import { extractReferencedObjectPaths } from '@/lib/shared/asset-url.ts';
 import { ConflictError } from '@/lib/shared/errors.ts';
-
-export type MediaTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
-export type MediaOwner = 'products' | 'categories' | 'articles' | 'uploads';
+import type { MediaOwner, MediaTransaction } from '@/types/media-attachments.types.ts';
 
 const MEDIA_LOCK_SEED = 724193;
 const ORPHAN_SWEEP_LOCK_KEY = 'media:orphan-sweep';
@@ -89,9 +87,10 @@ export async function syncMediaReferences(
       'MEDIA_NOT_VERIFIED',
     );
   }
-  // Lock each upload before deciding whether it is still attachable. The orphan
-  // sweep takes the same per-upload lock before claiming an unreferenced file.
-  for (const upload of uploads) {
+  // Lock each upload in canonical ID order before deciding whether it is still
+  // attachable, matching the orphan sweep lock order to prevent deadlocks.
+  const sortedUploads = [...uploads].sort((a, b) => a.id.localeCompare(b.id));
+  for (const upload of sortedUploads) {
     await lockMediaEntity(tx, 'uploads', upload.id);
   }
   const freshUploads =
@@ -106,7 +105,17 @@ export async function syncMediaReferences(
               uploads.map((upload) => upload.id),
             ),
           );
-  if (freshUploads.length !== uploads.length) {
+  // Re-check state after locking: the orphan sweep uses the same locks and may
+  // have claimed a delete between the first read and lock acquisition.
+  if (
+    freshUploads.length !== uploads.length ||
+    freshUploads.some(
+      (u) =>
+        u.deletedAt !== null ||
+        u.deletingAt !== null ||
+        (u.verifiedAt === null && !existingIds.has(u.id)),
+    )
+  ) {
     throw new ConflictError('A referenced media upload disappeared', 'MEDIA_NOT_VERIFIED');
   }
 
@@ -117,10 +126,10 @@ export async function syncMediaReferences(
   await tx
     .delete(mediaReferences)
     .where(and(eq(mediaReferences.ownerType, ownerType), eq(mediaReferences.ownerId, row.id)));
-  if (uploads.length > 0)
+  if (freshUploads.length > 0)
     await tx
       .insert(mediaReferences)
-      .values(uploads.map((u) => ({ uploadId: u.id, ownerType, ownerId: row.id })));
+      .values(freshUploads.map((u) => ({ uploadId: u.id, ownerType, ownerId: row.id })));
 }
 
 export async function withMediaMutation<T extends { id: string; deletedAt: Date | null } | null>(

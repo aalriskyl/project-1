@@ -1,13 +1,13 @@
 $kind: http-request
 method: GET
-url: '{{baseUrl}}/v1/seo/structured-data?type=product&slug=genset-30-kva-silent-perkins'
+url: '{{baseUrl}}/v1/seo/structured-data?type=product&slug=genset-30-kva-silent-diesel-tsuzumi-tpg30'
 order: 3100
 queryParams:
   - key: type
     value: product
     description: Entity type (product, category or article)
   - key: slug
-    value: genset-30-kva-silent-perkins
+    value: genset-30-kva-silent-diesel-tsuzumi-tpg30
     description: Slug of the published entity
 scripts:
   - type: afterResponse

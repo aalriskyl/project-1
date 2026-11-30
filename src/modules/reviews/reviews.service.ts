@@ -1,4 +1,5 @@
 import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import {
@@ -10,11 +11,8 @@ import {
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
-import type { ProductsRepository } from '@/modules/products/products.repository.ts';
-import type {
-  ProductReviewWithAuthorRow,
-  ReviewsRepository,
-} from '@/modules/reviews/reviews.repository.ts';
+import type { ProductsRepository } from '@/types/products.types.ts';
+
 import type {
   CreateProductReviewBody,
   ListAdminReviewsQuery,
@@ -24,6 +22,7 @@ import type {
   UpdateOwnReviewBody,
 } from '@/modules/reviews/reviews.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import type { ProductReviewWithAuthorRow, ReviewsRepository } from '@/types/reviews.types.ts';
 
 export interface ReviewsService {
   listProductReviews(
@@ -103,7 +102,7 @@ export function createReviewsService(
         ...(query.rating !== undefined ? { rating: query.rating } : {}),
       });
 
-      return buildCursorPage(rows, query.limit, serializeReview);
+      return buildCursorPage(rows, query.limit, (row) => publicView(serializeReview(row)));
     },
 
     async listAdminReviews(

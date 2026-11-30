@@ -13,76 +13,12 @@ import {
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { buildFuzzySearchCondition } from '@/lib/api/search.ts';
 import type {
-  AdminDateListFilter,
-  CursorListParams,
-  OffsetListParams,
-  OffsetListResult,
-  SoftDeletableEntity,
-  SoftDeletePatch,
-} from '@/types/common.ts';
-
-export interface ProductReviewWithAuthorRow extends SoftDeletableEntity {
-  readonly productId: string;
-  readonly productName: string;
-  readonly productSlug: string;
-  readonly userId: string;
-  readonly authorName: string;
-  readonly orderId: string | null;
-  readonly rating: number;
-  readonly comment: string | null;
-  readonly isPublished: boolean;
-}
-
-export interface CreateReviewRecord {
-  readonly id: string;
-  readonly productId: string;
-  readonly userId: string;
-  readonly orderId: string | null;
-  readonly rating: number;
-  readonly comment: string | null;
-}
-
-export interface AdminReviewsFilter extends AdminDateListFilter {
-  readonly productId?: string;
-  readonly userId?: string;
-  readonly isPublished?: boolean;
-  readonly rating?: number;
-}
-
-export interface UpdateReviewModerationPatch extends SoftDeletePatch {
-  readonly isPublished?: boolean;
-}
-
-export interface ReviewsRepository {
-  listPublishedByProductCursor(
-    params: CursorListParams & {
-      readonly productId: string;
-      readonly rating?: number;
-    },
-  ): Promise<readonly ProductReviewWithAuthorRow[]>;
-  listAdminCursor(
-    params: AdminReviewsFilter & CursorListParams,
-  ): Promise<readonly ProductReviewWithAuthorRow[]>;
-  listAdminOffset(
-    params: AdminReviewsFilter & OffsetListParams,
-  ): Promise<OffsetListResult<ProductReviewWithAuthorRow>>;
-  createAndSyncProductRating(input: CreateReviewRecord): Promise<ProductReviewWithAuthorRow>;
-  updateOwnReviewAndSyncRating(params: {
-    readonly productId: string;
-    readonly userId: string;
-    readonly rating?: number;
-    readonly comment?: string | null;
-  }): Promise<ProductReviewWithAuthorRow | null>;
-  softDeleteOwnReviewAndSyncRating(params: {
-    readonly productId: string;
-    readonly userId: string;
-  }): Promise<boolean>;
-  updatePublishStateAndSyncRating(
-    reviewId: string,
-    patchOrIsPublished: boolean | UpdateReviewModerationPatch,
-  ): Promise<ProductReviewWithAuthorRow | null>;
-  deleteAndSyncRating(reviewId: string): Promise<{ readonly productId: string } | null>;
-}
+  AdminReviewsFilter,
+  CreateReviewRecord,
+  ProductReviewWithAuthorRow,
+  ReviewsRepository,
+  UpdateReviewModerationPatch,
+} from '@/types/reviews.types.ts';
 
 export function createReviewsRepository(db: Database): ReviewsRepository {
   const reviewSearchTarget = sql`(coalesce(${productReviews.comment}, '') || ' ' || ${users.displayName})`;

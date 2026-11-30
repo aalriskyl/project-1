@@ -1,0 +1,6 @@
+$kind: collection
+name: Inquiries
+description: Public RFQ and pre-order request submission with idempotency protection.
+order: 5500
+auth:
+  type: noauth

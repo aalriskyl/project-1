@@ -1,32 +1,11 @@
 import { and, asc, eq, inArray, isNull, lte, notExists, or } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
-import { mediaReferences, type MediaUploadRow, mediaUploads } from '@/db/schema/media-uploads.ts';
+import { mediaReferences, mediaUploads } from '@/db/schema/media-uploads.ts';
 import { lockMediaEntity, lockOrphanSweep } from '@/modules/media/media-attachments.repository.ts';
+import type { MediaRepository } from '@/types/media.types.ts';
 
 const ORPHAN_CLAIM_LEASE_MS = 15 * 60 * 1_000;
 
-export interface CreateMediaUploadRecord {
-  readonly id: string;
-  readonly bucket: string;
-  readonly objectPath: string;
-  readonly publicUrl: string;
-  readonly contentType: string;
-  readonly expectedBytes: number;
-  readonly uploadedBy: string;
-}
-export interface MediaRepository {
-  recordUpload(input: CreateMediaUploadRecord): Promise<MediaUploadRow>;
-  findById(id: string): Promise<MediaUploadRow | null>;
-  markVerified(id: string, verifiedAt: Date): Promise<MediaUploadRow | null>;
-  claimOrphans(params: {
-    readonly olderThan: Date;
-    readonly limit: number;
-  }): Promise<readonly MediaUploadRow[]>;
-  releaseOrphanClaims(
-    claims: readonly { readonly id: string; readonly deletingAt: Date }[],
-  ): Promise<void>;
-  markDeletedByIds(ids: readonly string[], deletedAt: Date): Promise<void>;
-}
 export function createMediaRepository(db: Database): MediaRepository {
   return {
     async recordUpload(input) {
@@ -80,9 +59,10 @@ export function createMediaRepository(db: Database): MediaRepository {
           .limit(limit);
         if (rows.length === 0) return [];
 
-        // Same per-upload lock the attachment path uses. Re-check references and
-        // lease state under the lock so an in-flight attachment cannot be deleted.
-        for (const row of rows) {
+        // Acquire per-upload locks in canonical ID order (matching syncMediaReferences)
+        // so concurrent attachments and sweeps can never deadlock.
+        const sortedById = [...rows].sort((a, b) => a.id.localeCompare(b.id));
+        for (const row of sortedById) {
           await lockMediaEntity(tx, 'uploads', row.id);
         }
         const stillOrphaned = await tx

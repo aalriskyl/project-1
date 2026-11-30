@@ -1,0 +1,23 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/regions/search?q=kuta&limit=20'
+order: 2000
+queryParams:
+  - key: q
+    value: kuta
+    description: Required search query across all four administrative levels
+  - key: limit
+    value: '20'
+    description: Maximum number of matches (1-100)
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns matching regions', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+      });

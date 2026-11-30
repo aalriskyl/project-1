@@ -73,7 +73,7 @@ export const CategorySchema = z
     sortOrder: z.number().int(),
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
-    deletedAt: z.iso.datetime().nullable().openapi({ deprecated: true }),
+    deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
@@ -191,6 +191,9 @@ export const UpdateCategoryBodySchema = z
     sortOrder: z.number().int().min(0).max(100_000).optional(),
     isActive: z.boolean().optional(),
     status: RecordStatusSchema.optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
   })
   .openapi('UpdateCategoryBody');
 

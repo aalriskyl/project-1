@@ -30,6 +30,16 @@ const FORBIDDEN = {
   description: 'Insufficient privileges or inactive account',
 };
 
+const PAYLOAD_TOO_LARGE = {
+  ...ErrorResponse,
+  description: 'Request body exceeds the configured limit',
+};
+
+const SERVICE_UNAVAILABLE = {
+  ...ErrorResponse,
+  description: 'Request timed out or a required dependency is unavailable',
+};
+
 /**
  * Error responses that are produced by middleware, not by individual handlers.
  * Applying them once keeps the generated spec honest without repeating them in
@@ -44,6 +54,8 @@ export function withMiddlewareErrorResponses(spec: unknown): unknown {
     for (const [method, operation] of Object.entries(methods)) {
       const responses = { ...(operation.responses ?? {}) };
       if (responses['429'] === undefined) responses['429'] = RATE_LIMITED;
+      if (responses['413'] === undefined) responses['413'] = PAYLOAD_TOO_LARGE;
+      if (responses['503'] === undefined) responses['503'] = SERVICE_UNAVAILABLE;
       if (operation.security !== undefined && responses['403'] === undefined) {
         responses['403'] = FORBIDDEN;
       }

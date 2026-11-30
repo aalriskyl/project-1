@@ -5,7 +5,7 @@ import { type JwtConfig, verifyAccessToken } from '@/lib/auth/jwt.ts';
 import { isRecordActive } from '@/lib/api/status.ts';
 import type { AppEnv, AuthUser, UserRole } from '@/types/app.ts';
 
-const BEARER_PREFIX = 'Bearer ';
+const BEARER_HEADER_RE = /^Bearer\s+(.+)$/i;
 
 export interface ActiveSessionUserState {
   readonly id: string;
@@ -35,11 +35,12 @@ export function createAuthMiddleware(optionsOrJwtConfig?: AuthMiddlewareOptions 
 
   return createMiddleware<AppEnv>(async (c, next) => {
     const authHeader = c.req.header('authorization');
-    if (authHeader === undefined || !authHeader.startsWith(BEARER_PREFIX)) {
+    const match = authHeader !== undefined ? BEARER_HEADER_RE.exec(authHeader) : null;
+    if (match === null) {
       throw new UnauthorizedError('Missing or malformed Authorization header', 'MISSING_TOKEN');
     }
 
-    const rawToken = authHeader.slice(BEARER_PREFIX.length).trim();
+    const rawToken = (match[1] ?? '').trim();
     if (rawToken.length === 0) {
       throw new UnauthorizedError('Missing bearer token', 'MISSING_TOKEN');
     }

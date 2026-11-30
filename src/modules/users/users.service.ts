@@ -5,7 +5,7 @@ import { hashPassword } from '@/lib/auth/password.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import type { ActiveSessionUserState } from '@/middlewares/auth/auth.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
-import type { UserEntity, UsersRepository } from '@/modules/users/users.repository.ts';
+import type { UserEntity, UsersRepository } from '@/types/users.types.ts';
 import type {
   CreateAdminUserBody,
   ListUsersQuery,

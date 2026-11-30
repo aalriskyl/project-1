@@ -3,7 +3,9 @@ import { RedisClient } from 'bun';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { z } from 'zod';
 import { createApp } from '@/app.ts';
+import { createRedisCache } from '@/lib/cache/cache.ts';
 import type { Database } from '@/db/client.ts';
 import * as schema from '@/db/schema/index.ts';
 import { generateId } from '@/lib/auth/id.ts';
@@ -413,6 +415,30 @@ describe.skipIf(!redisUrl)('Shared Redis rate-limit integration', () => {
       await a.send('DEL', [`rate-limit:${key}`]);
       a.close();
       b.close();
+    }
+  });
+
+  test('caches with versioned tags and keeps finite TTLs on all Redis keys', async () => {
+    if (!redisUrl || !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(redisUrl).hostname))
+      throw new Error('TEST_REDIS_URL must be local');
+    const client = new RedisClient(redisUrl);
+    const cache = createRedisCache(client);
+    const key = `itest-${generateId()}`;
+    const tag = `itest-tag-${generateId()}`;
+    const schema = z.object({ ok: z.boolean() });
+    try {
+      await cache.setJson(key, { ok: true }, 60, [tag]);
+      expect(await cache.getJson(key, schema)).toEqual({ ok: true });
+      const dataTtl = Number(await client.send('TTL', [`cache:v2:${key}`]));
+      expect(dataTtl).toBeGreaterThan(0);
+
+      await cache.invalidateTags([tag]);
+      expect(await cache.getJson(key, schema)).toBeNull();
+      const tagTtl = Number(await client.send('TTL', [`cache:v2:tagver:${tag}`]));
+      expect(tagTtl).toBeGreaterThan(0);
+    } finally {
+      await client.send('DEL', [`cache:v2:${key}`, `cache:v2:tagver:${tag}`]);
+      client.close();
     }
   });
 });

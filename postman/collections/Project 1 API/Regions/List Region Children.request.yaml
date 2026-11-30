@@ -1,0 +1,33 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/regions/:code/children?limit=20'
+order: 4000
+pathVariables:
+  - key: code
+    value: '31'
+    description: Parent region code (e.g. 31 to list DKI Jakarta regencies/cities)
+queryParams:
+  - key: limit
+    value: '20'
+    description: Items per page (1-100)
+  - key: q
+    value: jakarta
+    disabled: true
+    description: Optional substring filter on child region name
+  - key: cursor
+    value: '31.71'
+    disabled: true
+    description: Region code returned as nextCursor from the previous page
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns cursor-paginated child regions', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        pm.expect(json.meta.mode).to.eql('cursor');
+      });

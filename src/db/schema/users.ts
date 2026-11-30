@@ -50,6 +50,7 @@ export const users = pgTable(
     uniqueIndex('users_google_sub_uidx')
       .on(table.googleSub)
       .where(sql`${table.googleSub} is not null`),
+    check('users_role_chk', sql`${table.role} in ('user', 'admin')`),
     check(
       'users_credential_present_chk',
       sql`${table.passwordHash} is not null or ${table.googleSub} is not null`,

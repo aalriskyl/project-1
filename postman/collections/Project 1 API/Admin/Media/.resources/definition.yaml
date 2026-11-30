@@ -1,4 +1,4 @@
 $kind: collection
 name: Media
-description: Request a signed URL, PUT the binary image to Storage, complete verification, then attach the verified public URL. Cleanup deletes only unreferenced assets older than the grace window.
+description: Request a signed URL, PUT the binary image to Storage, complete verification, then attach the verified public URL. Images are capped at 5 MiB; frontends should convert to WebP before requesting the URL (see client/image-uploader.ts). Cleanup deletes only unreferenced assets older than the grace window.
 order: 4000

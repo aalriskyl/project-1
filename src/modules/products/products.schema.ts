@@ -7,11 +7,12 @@ import {
   createCursorPageSchema,
   CursorPaginationQuerySchema,
   MAX_PAGE_SIZE,
+  PublicPaginationQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { CategorySummaryRefSchema } from '@/lib/shared/relations.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
-import { SearchQueryParamSchema } from '@/lib/api/search.ts';
+import { hasControlChar, SearchQueryParamSchema } from '@/lib/api/search.ts';
 import {
   SeoMetadataCreateFields,
   SeoMetadataResponseFields,
@@ -144,7 +145,7 @@ export const ProductCardSchema = z
     isFeatured: z.boolean(),
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
-    deletedAt: z.iso.datetime().nullable().openapi({ deprecated: true }),
+    deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
     primaryImageUrl: z.string().nullable(),
     ratingAvg: z.number().min(0).max(5).openapi({ example: 4.85 }),
     reviewCount: z.number().int().nonnegative().openapi({ example: 12 }),
@@ -175,7 +176,13 @@ export const ProductDetailSchema = ProductCardSchema.extend({
 
 export type ProductDetail = z.infer<typeof ProductDetailSchema>;
 
-export const PRODUCT_SORT_OPTIONS = ['newest', 'price_asc', 'price_desc', 'rating_desc'] as const;
+export const PRODUCT_SORT_OPTIONS = [
+  'newest',
+  'price_asc',
+  'price_desc',
+  'rating_desc',
+  'relevance',
+] as const;
 export type ProductSort = (typeof PRODUCT_SORT_OPTIONS)[number];
 export const ProductSortSchema = z.enum(PRODUCT_SORT_OPTIONS);
 
@@ -291,6 +298,9 @@ function parseSpecFilters(raw: string): ParseSpecFiltersResult {
     if (rawValue.length === 0 || rawValue.length > 200) {
       return { ok: false, error: `Spec filter value for "${key}" must be 1..200 characters` };
     }
+    if (hasControlChar(rawValue)) {
+      return { ok: false, error: `Spec filter value for "${key}" contains control characters` };
+    }
 
     if (op === 'gt' || op === 'gte' || op === 'lt' || op === 'lte') {
       if (!NUMERIC_LITERAL_RE.test(rawValue)) {
@@ -339,7 +349,7 @@ const ProductSpecFiltersQueryParamSchema = z
     example: 'rated_power_kva:gte:30,silent_canopy:eq:true',
   });
 
-export const ListProductsQuerySchema = CursorPaginationQuerySchema.extend({
+export const ListProductsQuerySchema = PublicPaginationQuerySchema.extend({
   limit: z.coerce
     .number()
     .int()
@@ -347,9 +357,10 @@ export const ListProductsQuerySchema = CursorPaginationQuerySchema.extend({
     .max(MAX_PAGE_SIZE)
     .default(20)
     .openapi({ param: { name: 'limit', in: 'query' }, example: 20 }),
-  sort: ProductSortSchema.default('newest').openapi({
+  sort: ProductSortSchema.optional().openapi({
     param: { name: 'sort', in: 'query' },
-    description: 'Sort order: newest (default), price_asc, price_desc, or rating_desc',
+    description:
+      'Sort order: newest, price_asc, price_desc, rating_desc, or relevance (requires `q`). Defaults to relevance when `q` is present, otherwise newest',
     example: 'newest',
   }),
   categorySlug: ProductSlugSchema.optional().openapi({
@@ -403,10 +414,15 @@ export const ListProductsQuerySchema = CursorPaginationQuerySchema.extend({
     .openapi({ param: { name: 'maxPrice', in: 'query' } }),
   specs: ProductSpecFiltersQueryParamSchema,
   q: SearchQueryParamSchema,
-}).refine((q) => !(q.categorySlug !== undefined && q.categoryId !== undefined), {
-  path: ['categoryId'],
-  message: 'Provide at most one of categorySlug or categoryId',
-});
+})
+  .refine((q) => !(q.categorySlug !== undefined && q.categoryId !== undefined), {
+    path: ['categoryId'],
+    message: 'Provide at most one of categorySlug or categoryId',
+  })
+  .refine((q) => q.sort !== 'relevance' || q.q !== undefined, {
+    path: ['sort'],
+    message: 'sort="relevance" requires a `q` search query',
+  });
 
 export type ListProductsQuery = z.infer<typeof ListProductsQuerySchema>;
 
@@ -603,6 +619,9 @@ export const UpdateProductBodySchema = z
     widthCm: DimensionFieldSchema,
     heightCm: DimensionFieldSchema,
     weightKg: DimensionFieldSchema,
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
   })
   .openapi('UpdateProductBody');
 

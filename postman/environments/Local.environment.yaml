@@ -55,6 +55,11 @@ values:
     enabled: true
     type: default
     description: Review UUIDv7 auto-populated by Product Review requests
+  - key: inquiryId
+    value: ''
+    enabled: true
+    type: default
+    description: Inquiry UUIDv7 auto-populated by Submit RFQ or List Inquiries requests
   - key: uploadId
     value: ''
     enabled: true

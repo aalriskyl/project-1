@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { hasControlChar } from '@/lib/api/search.ts';
 
 export const STRUCTURED_DATA_TYPES = ['product', 'category', 'article'] as const;
 export type StructuredDataType = (typeof STRUCTURED_DATA_TYPES)[number];
@@ -17,6 +18,7 @@ export const StructuredDataQuerySchema = z
       .trim()
       .min(1)
       .max(280)
+      .refine((value) => !hasControlChar(value), 'Slug contains control characters')
       .openapi({ param: { name: 'slug', in: 'query' }, example: 'genset-silent' }),
   })
   .openapi('StructuredDataQuery');

@@ -3,21 +3,42 @@ import { and, or, type SQL, sql } from 'drizzle-orm';
 
 export const DEFAULT_FUZZY_SIMILARITY = 0.35;
 const MAX_SEARCH_TERMS = 6;
+// PostgreSQL text parameters reject NUL and most C0 controls with 22P05, which
+// would otherwise turn a malformed query string into a 500. Newlines/tabs are
+// collapsed to spaces by the transform below before this check runs.
+export function hasControlChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code === 0 || (code >= 1 && code <= 31) || code === 127) return true;
+  }
+  return false;
+}
+
+export const RequiredSearchQueryParamSchema = z
+  .string()
+  .trim()
+  .transform((val) => val.replace(/\s+/g, ' '))
+  .pipe(
+    z
+      .string()
+      .min(1)
+      .max(120)
+      .refine((value) => !hasControlChar(value), 'Search query contains control characters'),
+  )
+  .openapi({
+    param: { name: 'q', in: 'query' },
+    description: 'Search query text',
+    example: 'jakarta',
+  });
 
 /**
  * Shared Zod query parameter for `?q=` fuzzy text search across all list endpoints.
  */
-export const SearchQueryParamSchema = z
-  .string()
-  .trim()
-  .transform((val) => val.replace(/\s+/g, ' '))
-  .pipe(z.string().min(1).max(120))
-  .optional()
-  .openapi({
-    param: { name: 'q', in: 'query' },
-    description: 'Fuzzy text search query (supports typos and partial substring matches)',
-    example: 'genset perkins',
-  });
+export const SearchQueryParamSchema = RequiredSearchQueryParamSchema.optional().openapi({
+  param: { name: 'q', in: 'query' },
+  description: 'Fuzzy text search query (supports typos and partial substring matches)',
+  example: 'genset perkins',
+});
 
 /**
  * Escapes `%`, `_`, and `\` for safe parameterized `ILIKE` queries.
@@ -49,28 +70,27 @@ function isFuzzyEligibleTerm(term: string): boolean {
 /**
  * Builds a parameterized PostgreSQL fuzzy search predicate combining:
  * - Case-insensitive substring matching (`ILIKE`) for short codes / alphanumeric SKU fragments
- * - Trigram fuzzy word similarity (`extensions.word_similarity`) for typo-tolerant word search
+ * - Indexable trigram word similarity (`OPERATOR(extensions.<%)`, threshold controlled by
+ *   Postgres `pg_trgm.word_similarity_threshold`) so `gin_trgm_ops` and `BitmapOr` indexes stay active
  * - Optional `tsvector` full-text search (`websearch_to_tsquery('simple', ...)`)
  *
- * Multi-word queries require every token (up to 6) to match via `ILIKE` or `word_similarity`,
+ * Multi-word queries require every token (up to 6) to match via `ILIKE` or `<%`,
  * or the full query to match `searchVector`.
  */
 export function buildFuzzySearchCondition(options: {
   readonly targetSql: SQL;
   readonly query: string;
   readonly searchVector?: SQL;
-  readonly minSimilarity?: number;
 }): SQL {
   const normalized = options.query.trim().replace(/\s+/g, ' ');
   const terms = tokenizeSearchQuery(normalized);
-  const threshold = options.minSimilarity ?? DEFAULT_FUZZY_SIMILARITY;
 
   const termPredicates: SQL[] = terms.map((term) => {
-    const likeTerm = `%${escapeLikePattern(term)}%`;
     if (!isFuzzyEligibleTerm(term)) {
+      const likeTerm = `%${escapeLikePattern(term)}%`;
       return sql`(${options.targetSql}) ILIKE ${likeTerm}`;
     }
-    return sql`((${options.targetSql}) ILIKE ${likeTerm} OR extensions.word_similarity(${term}, ${options.targetSql}) >= ${threshold})`;
+    return sql`(${term} OPERATOR(extensions.<%) (${options.targetSql}))`;
   });
 
   const [firstPredicate, ...restPredicates] = termPredicates;
@@ -121,6 +141,34 @@ function trigramDiceSimilarity(a: string, b: string): number {
     }
   }
   return (2 * intersection) / (gramsA.size + gramsB.size);
+}
+
+/**
+ * In-memory approximation of the SQL `ts_rank_cd` + `word_similarity` score used by
+ * `sort=relevance`. Exact SQL ranking cannot be reproduced without Postgres, but this
+ * keeps ordering deterministic and monotonic for repository tests.
+ */
+export function computeRelevanceScore(
+  query: string,
+  fields: readonly (string | null | undefined)[],
+): number {
+  const normalized = query.trim().replace(/\s+/g, ' ').toLowerCase();
+  const terms = tokenizeSearchQuery(normalized);
+  if (terms.length === 0) return 0;
+
+  const haystack = fields
+    .filter((field): field is string => typeof field === 'string' && field.length > 0)
+    .join(' ')
+    .toLowerCase();
+  if (haystack.length === 0) return 0;
+
+  const words = haystack.split(/[^a-z0-9]+/).filter((word) => word.length > 0);
+  const exactBonus = haystack.includes(normalized) ? 1 : 0;
+  const bestPerTerm = terms.map((term) =>
+    words.reduce((best, word) => Math.max(best, trigramDiceSimilarity(term, word)), 0),
+  );
+  const average = bestPerTerm.reduce((sum, value) => sum + value, 0) / bestPerTerm.length;
+  return Number((exactBonus + average).toFixed(6));
 }
 
 /**

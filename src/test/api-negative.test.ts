@@ -64,19 +64,23 @@ function jsonHeaders(token: string): Record<string, string> {
 describe('API negative paths', () => {
   test('rejects non-admin callers on every admin-only route', async () => {
     const { testApp, userToken } = await setupFixture();
-    const cases: ReadonlyArray<readonly [string, string, unknown?]> = [
-      ['GET', '/v1/admin/products'],
-      ['GET', '/v1/admin/reviews'],
-      ['POST', '/v1/admin/media/cleanup-orphans', { olderThanHours: 24 }],
+    const cases: ReadonlyArray<readonly [string, string, ErrorCode, unknown?]> = [
+      ['GET', '/v1/users', 'USER_FORBIDDEN'],
+      ['GET', '/v1/admin/categories', 'ADMIN_REQUIRED'],
+      ['GET', '/v1/admin/products', 'ADMIN_REQUIRED'],
+      ['GET', '/v1/admin/reviews', 'ADMIN_REQUIRED'],
+      ['GET', '/v1/admin/articles', 'ADMIN_REQUIRED'],
+      ['GET', '/v1/admin/inquiries', 'ADMIN_REQUIRED'],
+      ['POST', '/v1/admin/media/cleanup-orphans', 'ADMIN_REQUIRED', { olderThanHours: 24 }],
     ];
 
-    for (const [method, path, body] of cases) {
+    for (const [method, path, expectedCode, body] of cases) {
       const response = await testApp.request(path, {
         method,
         headers: jsonHeaders(userToken),
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
-      await expectError(response, 403, 'ADMIN_REQUIRED');
+      await expectError(response, 403, expectedCode);
     }
   });
 
@@ -182,5 +186,60 @@ describe('API negative paths', () => {
       404,
       'PRODUCT_NOT_FOUND',
     );
+  });
+
+  test('rejects deeply nested JSON without NUL bytes while allowing brackets inside strings', async () => {
+    const { testApp } = await setupFixture();
+
+    const deepObj = `${'{"a":'.repeat(40)}1${'}'.repeat(40)}`;
+    await expectError(
+      await testApp.request('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: deepObj,
+      }),
+      422,
+      'VALIDATION_ERROR',
+    );
+
+    const deepArr = `${'['.repeat(40)}1${']'.repeat(40)}`;
+    await expectError(
+      await testApp.request('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: deepArr,
+      }),
+      422,
+      'VALIDATION_ERROR',
+    );
+
+    // Brackets inside a string literal do not count toward JSON nesting depth.
+    const bracketPassword = `${'['.repeat(50)}escaped"${']'.repeat(50)}`;
+    const bracketLogin = await testApp.request('/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'nobody@example.com', password: bracketPassword }),
+    });
+    expect(bracketLogin.status).toBe(401);
+  });
+
+  test('rejects empty PATCH bodies on admin category, product, and article routes', async () => {
+    const { testApp, adminToken } = await setupFixture();
+    const id = generateId();
+    for (const path of [
+      `/v1/admin/categories/${id}`,
+      `/v1/admin/products/${id}`,
+      `/v1/admin/articles/${id}`,
+    ]) {
+      await expectError(
+        await testApp.request(path, {
+          method: 'PATCH',
+          headers: jsonHeaders(adminToken),
+          body: '{}',
+        }),
+        422,
+        'VALIDATION_ERROR',
+      );
+    }
   });
 });

@@ -6,6 +6,18 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 
+# Standalone migration image: `docker build --target migrate .`
+# The runtime image intentionally omits drizzle-kit (a devDependency).
+FROM oven/bun:1.4.5-alpine AS migrate
+WORKDIR /app
+COPY --chown=bun:bun package.json bun.lock ./
+RUN bun install --frozen-lockfile
+COPY --chown=bun:bun drizzle.config.ts tsconfig.json ./
+COPY --chown=bun:bun src/db/schema ./src/db/schema
+COPY --chown=bun:bun src/db/migrations ./src/db/migrations
+USER bun
+CMD ["bun", "run", "db:migrate"]
+
 FROM oven/bun:1.4.5-alpine AS runtime
 WORKDIR /app
 
@@ -21,6 +33,6 @@ USER bun
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/health > /dev/null || exit 1
+  CMD sh -c 'wget -qO- "http://127.0.0.1:${PORT:-3000}/health" > /dev/null || exit 1'
 
 CMD ["bun", "run", "src/index.ts"]

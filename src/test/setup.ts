@@ -10,7 +10,10 @@ process.env['REQUEST_TIMEOUT_MS'] = '5000';
 process.env['RATE_LIMIT_WINDOW_MS'] = '60000';
 process.env['RATE_LIMIT_MAX'] = '100';
 process.env['AUTH_RATE_LIMIT_MAX'] = '10';
+const runningOfflineDocScript = Bun.argv.some((arg) => arg.includes('export-openapi.ts'));
+
 if (
+  !runningOfflineDocScript &&
   process.env['CI'] === 'true' &&
   (!process.env['TEST_DATABASE_URL'] || !process.env['TEST_REDIS_URL'])
 ) {
@@ -40,12 +43,23 @@ process.env['REFRESH_TOKEN_TTL_SEC'] = '604800';
 // Never inherit external service credentials or Redis connections from a developer's .env.
 for (const name of [
   'REDIS_URL',
+  'MAIL_PROVIDER',
   'RESEND_API_KEY',
+  'GMAIL_CLIENT_ID',
+  'GMAIL_CLIENT_SECRET',
+  'GMAIL_REFRESH_TOKEN',
   'SUPABASE_SERVICE_ROLE_KEY',
   'GOOGLE_OAUTH_CLIENT_ID',
   'NEXTJS_REVALIDATE_URL',
   'NEXTJS_REVALIDATE_SECRET',
   'MAIL_OUTBOX_ENCRYPTION_KEY',
+  'INQUIRY_NOTIFICATION_EMAIL',
+  'INQUIRY_RATE_LIMIT_MAX',
+  'CLIENT_IP_SOURCE',
+  'PUBLIC_SITE_URL',
+  'PUBLIC_SITE_NAME',
+  'APP_PUBLIC_URL',
+  'MEDIA_CLEANUP_ENABLED',
 ])
   Reflect.deleteProperty(process.env, name);
 process.env['SUPABASE_URL'] = 'https://example.supabase.co';

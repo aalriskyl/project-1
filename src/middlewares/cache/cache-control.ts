@@ -38,12 +38,44 @@ function matchesIfNoneMatch(headerValue: string, etag: string): boolean {
     .some((candidate) => stripWeakPrefix(candidate.trim()) === normalizedTarget);
 }
 
+async function readBoundedBytes(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const body = response.body;
+  if (body === null) {
+    return new Uint8Array(0);
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 /**
  * Sets `Cache-Control` and weak `ETag` headers on successful GET/HEAD responses,
  * returning `304 Not Modified` when `If-None-Match` matches.
  */
 export function publicCache(options: PublicCacheOptions) {
   const cacheControlValue = buildCacheControlDirective(options);
+  const maxEtagBodyBytes = options.maxEtagBodyBytes ?? DEFAULT_MAX_ETAG_BODY_BYTES;
 
   return createMiddleware<AppEnv>(async (c, next) => {
     await next();
@@ -56,19 +88,25 @@ export function publicCache(options: PublicCacheOptions) {
     c.res.headers.set('Cache-Control', cacheControlValue);
 
     const contentLength = Number(c.res.headers.get('Content-Length') ?? '0');
-    if (contentLength > (options.maxEtagBodyBytes ?? DEFAULT_MAX_ETAG_BODY_BYTES)) {
+    if (contentLength > maxEtagBodyBytes) {
       return;
     }
 
-    const cloned = c.res.clone();
-    const bodyText = await cloned.text();
-    const etag = computeWeakEtag(bodyText);
+    // Hono's `c.json()` omits Content-Length, so bound the stream read explicitly
+    // to prevent large responses from buffering unboundedly in memory.
+    const bodyBytes = await readBoundedBytes(c.res.clone(), maxEtagBodyBytes);
+    if (bodyBytes === null) {
+      return;
+    }
+
+    const etag = computeWeakEtag(bodyBytes);
     c.res.headers.set('ETag', etag);
 
     const ifNoneMatch = c.req.header('if-none-match');
     if (ifNoneMatch !== undefined && matchesIfNoneMatch(ifNoneMatch, etag)) {
+      c.res.headers.delete('Content-Length');
       const headers = new Headers(c.res.headers);
-      headers.delete('Content-Length');
+      await c.res.body?.cancel();
       c.res = new Response(null, {
         status: 304,
         headers,

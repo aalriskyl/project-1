@@ -24,65 +24,8 @@
   ],
   "item": [
     {
-      "name": "Inquiries",
-      "item": [
-        {
-          "name": "Submit RFQ (Pre Order)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status code is 201', () => {",
-                  "  pm.response.to.have.status(201);",
-                  "});",
-                  "pm.test('Returns an inquiry receipt', () => {",
-                  "  const json = pm.response.json();",
-                  "  pm.expect(json.data.status).to.eql('new');",
-                  "  pm.expect(json.data.id).to.be.a('string');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Idempotency-Key",
-                "value": "{{$guid}}",
-                "type": "text",
-                "description": "Unique retry key; repeat requests with the same value return the original receipt"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"productId\": null,\n  \"name\": \"Andi Saputra\",\n  \"email\": \"andi@example.com\",\n  \"phone\": \"+628123456789\",\n  \"message\": \"Saya ingin penawaran harga genset 30 kVA untuk proyek industri.\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/v1/inquiries",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "v1",
-                "inquiries"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
       "name": "System",
-      "description": "Liveness, database readiness, and OpenAPI specification endpoints.",
+      "description": "Liveness, database-and-cache readiness, and OpenAPI specification endpoints.",
       "auth": {
         "type": "noauth"
       },
@@ -130,7 +73,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200 (Supabase pooler reachable)', () => {",
+                  "pm.test('Status code is 200 (PostgreSQL and Redis reachable)', () => {",
                   "  pm.response.to.have.status(200);",
                   "});",
                   "pm.test('Readiness status is ready', () => {",
@@ -257,7 +200,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"new.customer@tsuzumi.test\",\n  \"password\": \"correct-horse-battery-staple\",\n  \"name\": \"Ada Lovelace\",\n  \"phone\": \"+6281234567890\",\n  \"address\": \"Jl. Pangeran Jayakarta No. 129, Jakarta Pusat\"\n}",
+              "raw": "{\n  \"email\": \"new.customer@tsuzumi.test\",\n  \"password\": \"correct-horse-battery-staple\",\n  \"displayName\": \"Ada Lovelace\",\n  \"phone\": \"+6281234567890\",\n  \"address\": \"Jl. Pangeran Jayakarta No. 129, Jakarta Pusat\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -310,7 +253,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"admin@tsuzumi.test\",\n  \"password\": \"TsuzumiAdmin2026!\"\n}",
+              "raw": "{\n  \"email\": \"admin@tsuzumi.test\",\n  \"password\": \"dev-admin-password\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1223,7 +1166,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/v1/seo/structured-data?type=product&slug=genset-30-kva-silent-perkins",
+                  "raw": "{{baseUrl}}/v1/seo/structured-data?type=product&slug=genset-30-kva-silent-diesel-tsuzumi-tpg30",
                   "host": [
                     "{{baseUrl}}"
                   ],
@@ -1240,7 +1183,7 @@
                     },
                     {
                       "key": "slug",
-                      "value": "genset-30-kva-silent-perkins",
+                      "value": "genset-30-kva-silent-diesel-tsuzumi-tpg30",
                       "description": "Slug of the published entity"
                     }
                   ]
@@ -1357,7 +1300,7 @@
                 {
                   "key": "sort",
                   "value": "price_asc",
-                  "description": "Sort order (newest, price_asc, price_desc, rating_desc)",
+                  "description": "Sort order (newest, price_asc, price_desc, rating_desc, relevance). relevance requires q and ranks by full-text/trigram score; it is the default when q is present.",
                   "disabled": true
                 },
                 {
@@ -2048,116 +1991,300 @@
       ]
     },
     {
+      "name": "Inquiries",
+      "description": "Public RFQ and pre-order request submission with idempotency protection.",
+      "auth": {
+        "type": "noauth"
+      },
+      "item": [
+        {
+          "name": "Submit RFQ (Pre Order)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns an inquiry receipt', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.status).to.eql('new');",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "  pm.environment.set('inquiryId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text",
+                "description": "Unique retry key; repeat requests with the same value return the original receipt"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": null,\n  \"name\": \"Andi Saputra\",\n  \"email\": \"andi@example.com\",\n  \"phone\": \"+628123456789\",\n  \"message\": \"Saya ingin penawaran harga genset 30 kVA untuk proyek industri.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/inquiries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "inquiries"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Regions",
+      "description": "Read-only Indonesian administrative regions (provinces, regencies/cities, districts, villages) seeded from Kepmendagri.",
+      "auth": {
+        "type": "noauth"
+      },
+      "item": [
+        {
+          "name": "List Provinces",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns cursor-paginated provinces', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta.mode).to.eql('cursor');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Items per page (1-100)"
+                },
+                {
+                  "key": "q",
+                  "value": "jawa",
+                  "description": "Optional substring filter on province name",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "31",
+                  "description": "Province code returned as nextCursor from the previous page",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Search Regions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns matching regions', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions/search?q=kuta&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "kuta",
+                  "description": "Required search query across all four administrative levels"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Maximum number of matches (1-100)"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Region By Code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns region with ancestor chain', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.code).to.be.a('string');",
+                  "  pm.expect(json.data.ancestors).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions/:code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions",
+                ":code"
+              ],
+              "variable": [
+                {
+                  "key": "code",
+                  "value": "31.71.01.1001",
+                  "description": "Dotted Kepmendagri region code (e.g. 31, 31.71, 31.71.01, or 31.71.01.1001)"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Region Children",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns cursor-paginated child regions', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta.mode).to.eql('cursor');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions/:code/children?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions",
+                ":code",
+                "children"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Items per page (1-100)"
+                },
+                {
+                  "key": "q",
+                  "value": "jakarta",
+                  "description": "Optional substring filter on child region name",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "31.71",
+                  "description": "Region code returned as nextCursor from the previous page",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "code",
+                  "value": "31",
+                  "description": "Parent region code (e.g. 31 to list DKI Jakarta regencies/cities)"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Admin",
       "description": "Backoffice CRUD endpoints requiring BearerAuth with role === 'admin'.",
       "item": [
-        {
-          "name": "Inquiries",
-          "item": [
-            {
-              "name": "List Inquiries",
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('Status code is 200', () => {",
-                      "  pm.response.to.have.status(200);",
-                      "});",
-                      "pm.test('Returns a paginated queue', () => {",
-                      "  const json = pm.response.json();",
-                      "  pm.expect(json.data).to.be.an('array');",
-                      "  pm.expect(json.meta.mode).to.be.a('string');",
-                      "});"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "GET",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/v1/admin/inquiries?limit=20",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "v1",
-                    "admin",
-                    "inquiries"
-                  ],
-                  "query": [
-                    {
-                      "key": "limit",
-                      "value": "20",
-                      "description": "Page size (1-100)"
-                    },
-                    {
-                      "key": "status",
-                      "value": "new",
-                      "description": "Filter by new, contacted or closed",
-                      "disabled": true
-                    }
-                  ]
-                }
-              },
-              "response": []
-            },
-            {
-              "name": "Update Inquiry Status",
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('Status code is 200', () => {",
-                      "  pm.response.to.have.status(200);",
-                      "});",
-                      "pm.test('Returns the updated status', () => {",
-                      "  pm.expect(pm.response.json().data.status).to.eql('contacted');",
-                      "});"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "PATCH",
-                "header": [],
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"status\": \"contacted\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                },
-                "url": {
-                  "raw": "{{baseUrl}}/v1/admin/inquiries/:id",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "v1",
-                    "admin",
-                    "inquiries",
-                    ":id"
-                  ],
-                  "variable": [
-                    {
-                      "key": "id",
-                      "value": "01936c8e-7f2a-7000-8000-000000000401",
-                      "description": "Inquiry UUID from the Submit RFQ response or list"
-                    }
-                  ]
-                }
-              },
-              "response": []
-            }
-          ]
-        },
         {
           "name": "Categories",
           "description": "Admin category and taxonomy CRUD endpoints.",
@@ -3140,7 +3267,7 @@
         },
         {
           "name": "Media",
-          "description": "Request a signed URL, PUT the binary image to Storage, complete verification, then attach the verified public URL. Cleanup deletes only unreferenced assets older than the grace window.",
+          "description": "Request a signed URL, PUT the binary image to Storage, complete verification, then attach the verified public URL. Images are capped at 5 MiB; frontends should convert to WebP before requesting the URL (see client/image-uploader.ts). Cleanup deletes only unreferenced assets older than the grace window.",
           "item": [
             {
               "name": "Create Presigned Media Upload URL",
@@ -3192,7 +3319,8 @@
                     "media",
                     "upload-url"
                   ]
-                }
+                },
+                "description": "Maximum 5 MiB (5,242,880 bytes). contentLengthBytes must be the exact size of the WebP blob that will be PUT to the signed URL."
               },
               "response": []
             },
@@ -3532,6 +3660,123 @@
                       "key": "id",
                       "value": "{{reviewId}}",
                       "description": "Product review UUIDv7 (soft-deletes to status=inactive and recalculates rating; restorable via PATCH)"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Inquiries",
+          "description": "Admin workflow queue for reviewing and updating RFQ / pre-order statuses.",
+          "item": [
+            {
+              "name": "List Inquiries",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns a paginated queue', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.data).to.be.an('array');",
+                      "  pm.expect(json.meta.mode).to.be.a('string');",
+                      "  if (json.data.length > 0) {",
+                      "    pm.environment.set('inquiryId', json.data[0].id);",
+                      "  }",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/inquiries?limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "inquiries"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20",
+                      "description": "Page size (1-100)"
+                    },
+                    {
+                      "key": "status",
+                      "value": "new",
+                      "description": "Filter by new, contacted or closed",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Update Inquiry Status",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns the updated status', () => {",
+                      "  pm.expect(pm.response.json().data.status).to.eql('contacted');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"contacted\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/inquiries/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "inquiries",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{inquiryId}}",
+                      "description": "Inquiry UUID from Submit RFQ or List Inquiries"
                     }
                   ]
                 }

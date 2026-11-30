@@ -5,6 +5,7 @@ export * from '@/db/schema/media-uploads.ts';
 export * from '@/db/schema/password-reset-tokens.ts';
 export * from '@/db/schema/product-reviews.ts';
 export * from '@/db/schema/products.ts';
+export * from '@/db/schema/regions.ts';
 export * from '@/db/schema/redirects.ts';
 export * from '@/db/schema/refresh-tokens.ts';
 export * from '@/db/schema/users.ts';
