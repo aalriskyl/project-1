@@ -102,9 +102,15 @@ Cross-layer types live in `src/types/<feature>.types.ts`: repository row shapes,
 - **CORS:** add your frontend origin to `CORS_ORIGINS` in `.env.dev` (defaults allow `http://localhost:3000` and `http://localhost:5173`).
 - **Auth:** `POST /v1/auth/register` / `login` return an access token; send it as `Authorization: Bearer <token>`. Admin routes additionally require the seeded admin account. Access tokens are short-lived; use `/v1/auth/refresh` with the refresh token.
 - **Public reads:** `/v1/categories`, `/v1/products`, `/v1/products/by-id/{id}`, `/v1/products/{slug}`, `/v1/articles`, `/v1/regions`, `/v1/seo/*`.
-- **Product search:** `GET /v1/products?q=<text>` uses weighted full-text (`tsvector` + `pg_trgm`). When `?q=` is present, results default to `sort=relevance` (ranked by `ts_rank_cd` + word similarity) with a score-bearing keyset cursor; explicit `sort=newest|price_asc|price_desc|rating_desc` still works. `sort=relevance` without `?q=` returns `422`.
+- **Product search:** `GET /v1/products?q=<text>` uses full-text (`tsvector`) plus indexable trigram word matching. The trigram threshold comes from `pg_trgm.word_similarity_threshold` on the database role (0.45 in `docs/supabase-role-hardening.sql`, PostgreSQL default 0.6 otherwise) — in-memory tests use 0.45 to match the runbook (a drift test enforces this); without the role setting, PostgreSQL's default 0.6 is stricter. When `?q=` is present, results default to `sort=relevance` (ranked by `ts_rank_cd` + word similarity) with a score-bearing keyset cursor; explicit `sort=newest|price_asc|price_desc|rating_desc` still works. `sort=relevance` without `?q=` returns `422`. Cursor pages are never response-cached; bounded `?page=` search/filter results are cached for 30s with tag invalidation.
 - **RFQ form:** `POST /v1/inquiries` requires an `Idempotency-Key` header. Retries with the same key return the original receipt; reusing a key with a different body returns `409`.
 - **Generated clients:** the Postman collection is exported to `postman/exports/project-1-api.postman_collection.json` (66 requests).
+
+### Regions (Indonesia)
+
+Public endpoints under `/v1/regions` expose the official Kepmendagri hierarchy (2025 decree): `GET /` (provinces), `GET /search?q=`, `GET /:code`, and `GET /:code/children`. Codes are dotted (`31.71.01.1001`) and the cursor is the last code.
+
+Data is stored locally in the `regions` table and seeded from the MIT dataset that powers [wilayah.id](https://wilayah.id/) (`cahyadsn/wilayah`), covering 38 provinces, 514 regencies/cities, 7,285 districts and 83,762 kelurahan/desa. `bun run db:seed:regions` loads the checked-in snapshot; `bun run db:seed:regions:remote` fetches the same data live from `https://wilayah.id/api`; add `--refresh` to update the snapshot. The seeder is idempotent. See `src/db/data/README.md` for attribution. Official coding stops at village level — lower units (dusun/banjar/linkungan, RW, RT) have no authoritative national dataset.
 
 ### Deprecations
 
@@ -112,11 +118,13 @@ Cross-layer types live in `src/types/<feature>.types.ts`: repository row shapes,
 
 ### SEO endpoints
 
-- `GET /v1/seo/sitemap` — indexable slugs + `updatedAt` for `app/sitemap.ts`
-- `GET /v1/seo/structured-data?type=product|category|article&slug=...` — schema.org `@graph` to inject into `<script type="application/ld+json">`
-- `GET /v1/seo/redirect?type=product|category|article&slug=<old>` — permanent redirect target after a slug rename (404 when none)
+- `GET /v1/seo/sitemap` — indexable slugs + `updatedAt` for `app/sitemap.ts`; capped at 50,000 per group.
+- `GET /v1/seo/structured-data?type=product|category|article&slug=...` — schema.org `@graph` to inject into `<script type="application/ld+json">`; returns 404 for entities marked `noIndex`.
+- `GET /v1/seo/redirect?type=product|category|article&slug=<old>` — permanent redirect target after a slug rename (404 when none).
 
 `PUBLIC_SITE_URL` / `PUBLIC_SITE_NAME` control the absolute URLs in JSON-LD. When `PUBLIC_SITE_URL` is omitted, the first `CORS_ORIGINS` entry is used. Slug renames are recorded in `slug_redirects` by the admin update endpoints; the frontend should issue a 301 using the redirect lookup above.
+
+Sitemap and structured-data responses use `Cache-Control: max-age=300, s-maxage=600, stale-while-revalidate=600`, matching the sitemap's 600s cache TTL. Redirect lookups have no tag invalidation, so they use a shorter `max-age=60, s-maxage=60`; the frontend should fetch them with `cache: 'no-store'` to guarantee immediate correctness after a rename.
 
 ### RFQ workflow
 
@@ -124,7 +132,11 @@ Cross-layer types live in `src/types/<feature>.types.ts`: repository row shapes,
 - `GET /v1/admin/inquiries` — paginated queue with `status` / `productId` filters (admin only).
 - `PATCH /v1/admin/inquiries/{id}` — move a request to `new` / `contacted` / `closed`.
 
-Set `INQUIRY_NOTIFICATION_EMAIL` to email new requests through the existing encrypted mail outbox; without it, requests are still stored. Run migrations through `0020_living_gamma_corps.sql` before deploying. Reusing an idempotency key with a different body returns `409`.
+Set `INQUIRY_NOTIFICATION_EMAIL` to email new requests through the existing encrypted mail outbox; without it, requests are still stored. Apply all pending migrations (`bun run db:migrate`) before deploying. Reusing an idempotency key with a different body returns `409`.
+
+## Benchmarking
+
+`bun run bench` issues real read requests through `createApp()` against the configured database (and Redis, when configured), reporting cold, average, p95, min and max latency per endpoint. Set `BENCH_ITERATIONS` to change the sample size (default 20). It raises the in-process rate limits so benchmarking does not produce 429s; all requests are GETs. Bulk seeders run `ANALYZE` on the tables they load — if the connected role lacks `MAINTAIN`, they print a warning and you should run `ANALYZE` manually before trusting query plans.
 
 ## Scripts
 
@@ -137,6 +149,7 @@ Set `INQUIRY_NOTIFICATION_EMAIL` to email new requests through the existing encr
 | `bun run lint`               | Run ESLint + Prettier check                                                              |
 | `bun run format`             | Format codebase with Prettier                                                            |
 | `bun run audit`              | Audit dependencies for known vulnerabilities                                             |
+| `bun run bench`              | Measure cold/warm latency of the main storefront and regions read paths                  |
 | `bun run db:generate`        | Generate SQL migrations from `src/db/schema`                                             |
 | `bun run db:migrate`         | Apply pending migrations via `DIRECT_URL`                                                |
 | `db:seed`                    | Seed development data (including the admin user)                                         |
@@ -157,8 +170,8 @@ Toolchain versions are pinned in `bun.lock` and CI (`bun 1.4.5`). The `esbuild` 
 - **RLS everywhere:** Every table in `public` calls `.enableRLS()` in Drizzle so Supabase's auto-exposed PostgREST Data API denies `anon` access by default.
 - **Custom Auth (Option B):** Passwords hashed with `Bun.password` (`argon2id`). Access tokens are short-lived `HS256` JWTs verified with pinned `alg`, `iss`, `aud`, and `exp`. Refresh tokens are stored as SHA-256 hashes and rotated atomically; replaying an already-rotated token revokes the entire token family.
 - **Authorization:** Ownership and role checks are enforced server-side in services (`UsersService.getUserById`, `UsersService.listUsers`) to prevent IDOR.
-- **Rate limiting:** Production requires `REDIS_URL` and an explicit `CLIENT_IP_SOURCE`. `socket` uses Bun's connection address and ignores all forwarded headers. `trusted-proxy` requires non-empty `TRUSTED_PROXY_IPS` and resolves the client from `X-Forwarded-For` only (skipping trusted hops); the `Forwarded` and `X-Real-IP` headers are deliberately ignored because common proxies pass them through unchanged, letting a client choose its own rate-limit bucket. Configure ingress to append or overwrite `X-Forwarded-For` — never pass through client-supplied values. Redis failures are **fail-closed** by design: the API returns 503 rather than serving unmetered traffic. Monitor `RATE_LIMIT_UNAVAILABLE` and Redis health.
-- **Database timeouts & role hardening:** Postgres `statement_timeout` and `lock_timeout` (capped at 5s) are set on direct/session connections; because Supabase Supavisor transaction mode (`:6543`) drops startup parameters, run [docs/supabase-role-hardening.sql](docs/supabase-role-hardening.sql) in the Supabase SQL Editor to enforce `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `pg_trgm.word_similarity_threshold`, and a least-privilege `api_service` role. Keep `DB_POOL_MAX * EXPECTED_MAX_REPLICAS <= 50` for Supabase transaction-pooler limits.
+- **Rate limiting:** Production requires `REDIS_URL` and an explicit `CLIENT_IP_SOURCE`. `socket` uses Bun's connection address and ignores all forwarded headers. `trusted-proxy` requires non-empty `TRUSTED_PROXY_IPS` and resolves the client from `X-Forwarded-For` only (skipping trusted hops); the `Forwarded` and `X-Real-IP` headers are deliberately ignored because common proxies pass them through unchanged, letting a client choose its own rate-limit bucket. Configure ingress to append or overwrite `X-Forwarded-For` — never pass through client-supplied values. Redis failures degrade to a bounded per-instance in-memory limiter rather than returning 503: requests stay metered, but the effective limit becomes `max × replicas` until Redis recovers. Monitor the `Redis rate limit store degraded` warning and Redis health.
+- **Database timeouts & role hardening:** Postgres `statement_timeout` and `lock_timeout` (capped at 5s) are set on direct/session connections; because Supabase Supavisor transaction mode (`:6543`) drops startup parameters, run [docs/supabase-role-hardening.sql](docs/supabase-role-hardening.sql) in the Supabase SQL Editor to enforce `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `pg_trgm.word_similarity_threshold`, and a least-privilege `api_service` role. That role needs RLS bypass (or explicit per-table policies) before switching `DATABASE_URL` to it, because RLS applies to it too; it also cannot run `ANALYZE`, so seeders warn and you should run `ANALYZE` as the migration owner. Keep `DB_POOL_MAX * EXPECTED_MAX_REPLICAS <= 50` for Supabase transaction-pooler limits.
 - **Markdown:** raw HTML and `javascript:`/`data:` links are stripped on write for article bodies, product descriptions and review comments. The frontend must still use a real Markdown sanitizer when rendering.
 - **JSON-LD:** escape `<`, `>` and `&` as `\u003c`, `\u003e`, `\u0026` when interpolating API strings into `<script type="application/ld+json">`.
 - **Sessions:** a concurrent refresh retry with the same token returns 401 without revoking the winning session family; true replay of an already-rotated token still revokes the family.
@@ -190,7 +203,7 @@ Migration `0013_purple_silver_fox.sql` changes timestamp precision with `ALTER C
 
 Index `CREATE`/`DROP` statements in the migrations are not `CONCURRENTLY` because drizzle-kit's migrator wraps each migration in a transaction. On large populated tables, schedule those steps separately outside the migrator.
 
-Migration `0017_premium_reaper.sql` replaces `products.search_vector` with a weighted version (name `A`, SKU/brand `B`, description `D`). It drops and re-adds the generated column, which rewrites the table under an `ACCESS EXCLUSIVE` lock and drops `products_search_vector_gin_idx`; the migration recreates that index. Fresh installs are unaffected by data volume, but apply it during a maintenance window on populated environments.
+`products.search_vector` is a stored generated `tsvector` backed by `products_search_vector_gin_idx`. Migration `0017_premium_reaper.sql` added weighted columns (name `A`, SKU/brand `B`, description `D`); `0023_strange_bucky.sql` rewrote it again to **name `A`, SKU/brand `B` only** — description text is no longer full-text indexed. Both migrations drop and re-add the generated column under an `ACCESS EXCLUSIVE` lock and recreate the GIN index. Fresh installs are unaffected by data volume, but apply each rewrite during a maintenance window on populated environments.
 
 Media lifecycle writes use per-record advisory locks derived from `(owner type, row id)`, so concurrent edits to different products/categories/articles run in parallel. `claimOrphans` takes a distinct sweep lock that is held only for its short claim transaction (no Storage calls inside it). A cleanup run can still race a just-created reference; keep `MEDIA_CLEANUP_ENABLED=false` until all old replicas that could write unreferenced attachments are drained.
 

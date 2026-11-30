@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased] — 2026-11-30
+
+### Added
+
+- `bun run bench` (`scripts/benchmark-products.ts`) measures cold/avg/p95/min/max latency for storefront and regions read paths via `app.request()`; `BENCH_ITERATIONS` controls sample size.
+- `analyzeTables()` runs `ANALYZE` after the region and Tsuzumi bulk seeders, failing soft with a warning for roles without `MAINTAIN`.
+- Page-mode storefront searches (`?q=`, `specs`, price, rating) are Redis-cached with order-independent spec keys, normalized query text, and the effective sort; cursor pages stay uncached.
+- Shared `createWarnThrottler()` utility replaces duplicated warning-throttle logic in the Redis cache and rate-limit store.
+- Generated `api_service` Postgres role on the dev project with `BYPASSRLS`, `MAINTAIN`, bounded timeouts, and `pg_trgm.word_similarity_threshold = 0.45`; runbook updated with the extension-preload requirement.
+- Regression tests for cache keys, fuzzy-threshold parity, the `/v1/products/by-id/{id}` route, and SEO cache/no-index behavior.
+
+### Changed
+
+- Redis rate-limit failures now degrade to a bounded per-instance in-memory limiter instead of returning 503; effective limit becomes `max × replicas` while degraded. Removed the dead `RATE_LIMIT_UNAVAILABLE` error code and regenerated OpenAPI/Postman.
+- In-memory fuzzy threshold raised from 0.35 to 0.45 to match the hardened role setting; a drift test compares the code constant with the runbook.
+- Admin routers now enforce the role once via `requireAdmin` middleware; handlers use the non-checking `getRequiredUser()`.
+- `rejectControlChars` uses Hono's cached `c.req.text()` instead of cloning the raw request body.
+- SEO HTTP cache windows: sitemap/structured-data `s-maxage` and `stale-while-revalidate` are 600s (matching the Redis TTL); redirect lookups use a short 60s window because they have no tag invalidation.
+- `Token Admin` Postman environment now mirrors all variables used by the collection.
+
+### Fixed
+
+- Product cache keys can no longer be forged with `:`/`=` in `q` or spec values; keys are canonical JSON with a v2 prefix.
+- A latent cache-collision bug where `?q=` without `sort` keyed as `newest` while the query ran `relevance`.
+- `/v1/seo/structured-data` now returns 404 for entities marked `noIndex`, consistent with the sitemap.
+- README drift: stale `0020` migration guidance, product `search_vector` shape, trigram threshold, and caching/rate-limit descriptions.
+- Restored the full regions test coverage (ETag/304, NUL injection, multi-word search, no-write-endpoint checks) and stronger Postman assertions.
+- Removed fixed-duration sleeps from cache/reconnect tests in favor of condition-based polling and zero-length windows.
+- Fixed the Supabase runbook failing with `42501` because `pg_trgm` GUCs require the extension to be loaded in the session first.

@@ -7357,8 +7357,7 @@
               "STORAGE_DELETE_FAILED",
               "STORAGE_BUCKET_UNSAFE",
               "FILE_TOO_LARGE",
-              "MAIL_DELIVERY_FAILED",
-              "RATE_LIMIT_UNAVAILABLE"
+              "MAIL_DELIVERY_FAILED"
             ],
             "example": "VALIDATION_ERROR"
           },
