@@ -119,6 +119,7 @@ Data is stored locally in the `regions` table and seeded from the MIT dataset th
 ### SEO endpoints
 
 - `GET /v1/seo/sitemap` — indexable slugs + `updatedAt` for `app/sitemap.ts`; capped at 50,000 per group.
+- `GET /v1/seo/sitemap/page?type=category|product|article&limit=&cursor=` — cursor-paged entries for one group (ascending by slug), for sitemap files that outgrow the 50,000 cap.
 - `GET /v1/seo/structured-data?type=product|category|article&slug=...` — schema.org `@graph` to inject into `<script type="application/ld+json">`; returns 404 for entities marked `noIndex`.
 - `GET /v1/seo/redirect?type=product|category|article&slug=<old>` — permanent redirect target after a slug rename (404 when none).
 

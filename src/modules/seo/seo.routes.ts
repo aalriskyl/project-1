@@ -5,7 +5,11 @@ const createRoute = createNamedRoute('seo');
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok } from '@/lib/api/response.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
-import { SitemapResponseSchema } from '@/modules/catalog/catalog.schema.ts';
+import {
+  SitemapPageEnvelopeSchema,
+  SitemapPageQuerySchema,
+  SitemapResponseSchema,
+} from '@/modules/catalog/catalog.schema.ts';
 import type { CatalogService } from '@/modules/catalog/catalog.service.ts';
 import {
   RedirectEnvelopeSchema,
@@ -15,9 +19,19 @@ import {
 import type { SeoService } from '@/modules/seo/seo.service.ts';
 import type { AppEnv } from '@/types/app.ts';
 
+// Shared-cache windows are attached per route so the /sitemap prefix middleware
+// cannot also match /sitemap/page and apply a second Cache-Control policy.
+const indexableCache = publicCache({
+  maxAgeSec: 300,
+  sMaxAgeSec: 600,
+  staleWhileRevalidateSec: 600,
+});
+const redirectCache = publicCache({ maxAgeSec: 60, sMaxAgeSec: 60 });
+
 const getSitemapRoute = createRoute({
   method: 'get',
   path: '/sitemap',
+  middleware: [indexableCache] as const,
   tags: ['SEO'],
   summary: 'Get SEO Sitemap Feed',
   description:
@@ -30,9 +44,33 @@ const getSitemapRoute = createRoute({
   },
 });
 
+const getSitemapPageRoute = createRoute({
+  method: 'get',
+  path: '/sitemap/page',
+  middleware: [indexableCache] as const,
+  tags: ['SEO'],
+  summary: 'Get Paginated SEO Sitemap Entries',
+  description:
+    'Cursor-paged indexable slugs for one entity type, for sitemap files that exceed the 50,000-entry cap of /sitemap. Cursor is the last slug, ascending.',
+  request: {
+    query: SitemapPageQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'One page of sitemap entries plus a next cursor',
+      content: { 'application/json': { schema: SitemapPageEnvelopeSchema } },
+    },
+    422: {
+      description: 'Invalid type, limit, or cursor',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 const getStructuredDataRoute = createRoute({
   method: 'get',
   path: '/structured-data',
+  middleware: [indexableCache] as const,
   tags: ['SEO'],
   summary: 'Get JSON-LD Structured Data',
   description:
@@ -59,6 +97,7 @@ const getStructuredDataRoute = createRoute({
 const getRedirectRoute = createRoute({
   method: 'get',
   path: '/redirect',
+  middleware: [redirectCache] as const,
   tags: ['SEO'],
   summary: 'Resolve a Permanent Slug Redirect',
   description:
@@ -85,21 +124,14 @@ const getRedirectRoute = createRoute({
 export function createSeoRoutes(catalogService: CatalogService, seoService: SeoService) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
-  // Keep the CDN/stale window aligned with the sitemap's 600s Redis TTL. Redirects
-  // have no tag invalidation, so their shared cache window must stay short.
-  const indexableCache = {
-    maxAgeSec: 300,
-    sMaxAgeSec: 600,
-    staleWhileRevalidateSec: 600,
-  } as const;
-  router.use('/sitemap', publicCache(indexableCache));
-  router.use('/structured-data', publicCache(indexableCache));
-  router.use('/redirect', publicCache({ maxAgeSec: 60, sMaxAgeSec: 60 }));
-
   return router
     .openapi(getSitemapRoute, async (c) => {
       const data = await catalogService.getSitemap();
       return c.json(ok(data, 'Sitemap feed retrieved successfully'), 200);
+    })
+    .openapi(getSitemapPageRoute, async (c) => {
+      const data = await catalogService.getSitemapPage(c.req.valid('query'));
+      return c.json(ok(data, 'Sitemap page retrieved successfully'), 200);
     })
     .openapi(getStructuredDataRoute, async (c) => {
       const data = await seoService.getStructuredData(c.req.valid('query'));

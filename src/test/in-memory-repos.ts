@@ -25,7 +25,11 @@ import type {
   RefreshTokenEntity,
   RefreshTokenWithUser,
 } from '@/types/auth.types.ts';
-import type { CatalogRepository, CategoryWithParentRow } from '@/types/catalog.types.ts';
+import type {
+  CatalogRepository,
+  CategoryWithParentRow,
+  SitemapType,
+} from '@/types/catalog.types.ts';
 import type { MediaRepository } from '@/types/media.types.ts';
 import type {
   ProductCardRow,
@@ -976,6 +980,28 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         .filter((r) => isRecordActive(r) && r.isPublished && !r.noIndex)
         .map((r) => ({ slug: r.slug, updatedAt: r.updatedAt }));
       return Promise.resolve({ categories: cats, products: prods, articles: arts });
+    },
+
+    listSitemapPage(type: SitemapType, cursor, limit) {
+      const source =
+        type === 'category'
+          ? [...categoriesById.values()].filter((r) => isRecordActive(r) && !r.noIndex)
+          : type === 'product'
+            ? [...productsById.values()].filter((r) => isRecordActive(r) && !r.noIndex)
+            : [...articlesById.values()].filter(
+                (r) => isRecordActive(r) && r.isPublished && !r.noIndex,
+              );
+      const sorted = source
+        .filter((r) => cursor === undefined || r.slug > cursor)
+        .sort((a, b) => a.slug.localeCompare(b.slug))
+        .slice(0, limit + 1);
+      const hasMore = sorted.length > limit;
+      const entries = hasMore ? sorted.slice(0, limit) : sorted;
+      return Promise.resolve({
+        type,
+        entries: entries.map((r) => ({ slug: r.slug, updatedAt: r.updatedAt })),
+        nextCursor: hasMore ? (entries.at(-1)?.slug ?? null) : null,
+      });
     },
   };
 

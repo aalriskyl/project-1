@@ -11,7 +11,8 @@ All notable changes to this project are documented here. Format follows [Keep a 
 - Page-mode storefront searches (`?q=`, `specs`, price, rating) are Redis-cached with order-independent spec keys, normalized query text, and the effective sort; cursor pages stay uncached.
 - Shared `createWarnThrottler()` utility replaces duplicated warning-throttle logic in the Redis cache and rate-limit store.
 - Generated `api_service` Postgres role on the dev project with `BYPASSRLS`, `MAINTAIN`, bounded timeouts, and `pg_trgm.word_similarity_threshold = 0.45`; runbook updated with the extension-preload requirement.
-- Regression tests for cache keys, fuzzy-threshold parity, the `/v1/products/by-id/{id}` route, and SEO cache/no-index behavior.
+- `GET /v1/seo/sitemap/page` — cursor-paged sitemap entries for one entity type (`type`, `limit`, `cursor`), while `/v1/seo/sitemap` keeps its existing all-groups response.
+- Regression tests for cache keys, fuzzy-threshold parity, the `/v1/products/by-id/{id}` route, and SEO cache/no-index/paging behavior.
 
 ### Changed
 

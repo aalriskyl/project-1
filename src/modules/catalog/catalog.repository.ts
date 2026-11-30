@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@/db/client.ts';
 import { articles } from '@/db/schema/articles.ts';
@@ -449,6 +449,56 @@ export function createCatalogRepository(db: Database): CatalogRepository {
         products: productRows,
         articles: articleRows,
       };
+    },
+
+    async listSitemapPage(type, cursor, limit) {
+      const rows =
+        type === 'category'
+          ? await db
+              .select({ slug: categories.slug, updatedAt: categories.updatedAt })
+              .from(categories)
+              .where(
+                and(
+                  isNull(categories.deletedAt),
+                  eq(categories.isActive, true),
+                  eq(categories.noIndex, false),
+                  cursor === undefined ? undefined : gt(categories.slug, cursor),
+                ),
+              )
+              .orderBy(asc(categories.slug))
+              .limit(limit + 1)
+          : type === 'product'
+            ? await db
+                .select({ slug: products.slug, updatedAt: products.updatedAt })
+                .from(products)
+                .where(
+                  and(
+                    isNull(products.deletedAt),
+                    eq(products.isActive, true),
+                    eq(products.noIndex, false),
+                    cursor === undefined ? undefined : gt(products.slug, cursor),
+                  ),
+                )
+                .orderBy(asc(products.slug))
+                .limit(limit + 1)
+            : await db
+                .select({ slug: articles.slug, updatedAt: articles.updatedAt })
+                .from(articles)
+                .where(
+                  and(
+                    isNull(articles.deletedAt),
+                    eq(articles.isActive, true),
+                    eq(articles.isPublished, true),
+                    eq(articles.noIndex, false),
+                    cursor === undefined ? undefined : gt(articles.slug, cursor),
+                  ),
+                )
+                .orderBy(asc(articles.slug))
+                .limit(limit + 1);
+
+      const hasMore = rows.length > limit;
+      const entries = hasMore ? rows.slice(0, limit) : rows;
+      return { type, entries, nextCursor: hasMore ? (entries.at(-1)?.slug ?? null) : null };
     },
   };
 }

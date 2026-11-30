@@ -3,7 +3,10 @@ import { createApp } from '@/app.ts';
 import { CreateArticleBodySchema } from '@/modules/articles/articles.schema.ts';
 import { createArticlesService } from '@/modules/articles/articles.service.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
-import { CreateCategoryBodySchema } from '@/modules/catalog/catalog.schema.ts';
+import {
+  CreateCategoryBodySchema,
+  SitemapPageEnvelopeSchema,
+} from '@/modules/catalog/catalog.schema.ts';
 import { createCatalogService } from '@/modules/catalog/catalog.service.ts';
 import { CreateProductBodySchema } from '@/modules/products/products.schema.ts';
 import { createProductsService } from '@/modules/products/products.service.ts';
@@ -250,6 +253,36 @@ describe('SEO HTTP cache headers', () => {
     );
     expect(structured.status).toBe(200);
     expect(structured.headers.get('Cache-Control')).toContain('s-maxage=600');
+  });
+});
+
+describe('SEO paginated sitemap HTTP route', () => {
+  test('pages indexable slugs by cursor and validates the type', async () => {
+    const { testApp, catalogService } = await setup();
+    await catalogService.createCategory(
+      adminActor,
+      CreateCategoryBodySchema.parse({ name: 'Audit Extra Category' }),
+    );
+
+    const first = await testApp.request('/v1/seo/sitemap/page?type=category&limit=1');
+    expect(first.status).toBe(200);
+    expect(first.headers.get('Cache-Control')).toContain('s-maxage=600');
+    const firstBody = SitemapPageEnvelopeSchema.parse(await first.json());
+    expect(firstBody.data.entries).toHaveLength(1);
+    expect(firstBody.data.nextCursor).toBe(firstBody.data.entries[0]?.slug ?? null);
+
+    const cursor = firstBody.data.nextCursor;
+    expect(cursor).not.toBeNull();
+    const second = await testApp.request(
+      `/v1/seo/sitemap/page?type=category&limit=1&cursor=${encodeURIComponent(cursor ?? '')}`,
+    );
+    expect(second.status).toBe(200);
+    const secondBody = SitemapPageEnvelopeSchema.parse(await second.json());
+    expect(secondBody.data.entries).toHaveLength(1);
+    expect(secondBody.data.entries[0]?.slug).not.toBe(firstBody.data.entries[0]?.slug);
+    expect(secondBody.data.nextCursor).toBeNull();
+
+    expect((await testApp.request('/v1/seo/sitemap/page?type=invalid')).status).toBe(422);
   });
 });
 

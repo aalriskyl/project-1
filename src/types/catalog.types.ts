@@ -39,9 +39,18 @@ export interface AdminCategoriesFilter extends AdminListFilter {
   readonly rootOnly?: boolean;
 }
 
+export const SITEMAP_TYPES = ['category', 'product', 'article'] as const;
+export type SitemapType = (typeof SITEMAP_TYPES)[number];
+
 export interface SitemapRow {
   readonly slug: string;
   readonly updatedAt: Date;
+}
+
+export interface SitemapPage {
+  readonly type: SitemapType;
+  readonly entries: readonly SitemapRow[];
+  readonly nextCursor: string | null;
 }
 
 export interface CategoryWithParentRow extends CategoryRow {
@@ -79,4 +88,9 @@ export interface CatalogRepository {
     readonly products: readonly SitemapRow[];
     readonly articles: readonly SitemapRow[];
   }>;
+  listSitemapPage(
+    type: SitemapType,
+    cursor: string | undefined,
+    limit: number,
+  ): Promise<SitemapPage>;
 }

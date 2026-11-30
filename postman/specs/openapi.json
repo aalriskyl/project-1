@@ -3478,6 +3478,103 @@
         "operationId": "seoGetSitemap"
       }
     },
+    "/v1/seo/sitemap/page": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "One page of sitemap entries plus a next cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitemapPageEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid type, limit, or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "SEO"
+        ],
+        "summary": "Get Paginated SEO Sitemap Entries",
+        "description": "Cursor-paged indexable slugs for one entity type, for sitemap files that exceed the 50,000-entry cap of /sitemap. Cursor is the last slug, ascending.",
+        "operationId": "seoGetSitemapPage",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/SitemapType"
+            },
+            "required": true,
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000,
+              "default": 5000,
+              "description": "Maximum entries per page (1..20000, default 5000)"
+            },
+            "required": false,
+            "description": "Maximum entries per page (1..20000, default 5000)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280,
+              "description": "Last slug from the previous page; paging is ascending by slug"
+            },
+            "required": false,
+            "description": "Last slug from the previous page; paging is ascending by slug",
+            "name": "cursor",
+            "in": "query"
+          }
+        ]
+      }
+    },
     "/v1/seo/structured-data": {
       "get": {
         "responses": {
@@ -9709,6 +9806,62 @@
         "required": [
           "slug",
           "updatedAt"
+        ]
+      },
+      "SitemapPageEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SitemapPage"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "SitemapPage": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/SitemapType"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SitemapEntry"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "entries",
+          "nextCursor"
+        ]
+      },
+      "SitemapType": {
+        "type": "string",
+        "enum": [
+          "category",
+          "product",
+          "article"
         ]
       },
       "StructuredDataEnvelope": {

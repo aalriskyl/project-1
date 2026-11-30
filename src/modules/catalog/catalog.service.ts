@@ -22,6 +22,8 @@ import {
   type ListCategoriesQuery,
   type PublicCategory,
   type SitemapData,
+  type SitemapPageData,
+  type SitemapPageQuery,
   SitemapEntrySchema,
   type SpecFieldDef,
   type UpdateCategoryBody,
@@ -52,6 +54,7 @@ export interface CatalogService {
   ): Promise<readonly (PublicCategory | CategoryTreeNode)[]>;
   getPublicCategoryBySlug(slug: string): Promise<CategoryDetail>;
   getSitemap(): Promise<SitemapData>;
+  getSitemapPage(query: SitemapPageQuery): Promise<SitemapPageData>;
   listAdminCategories(
     actor: AuthUser,
     query: ListAdminCategoriesQuery,
@@ -309,6 +312,18 @@ export function createCatalogService(
       };
       await cache.setJson('seo:sitemap', data, SITEMAP_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       return data;
+    },
+
+    async getSitemapPage(query: SitemapPageQuery): Promise<SitemapPageData> {
+      const page = await catalogRepo.listSitemapPage(query.type, query.cursor, query.limit);
+      return {
+        type: page.type,
+        entries: page.entries.map((row) => ({
+          slug: row.slug,
+          updatedAt: row.updatedAt.toISOString(),
+        })),
+        nextCursor: page.nextCursor,
+      };
     },
 
     async listAdminCategories(

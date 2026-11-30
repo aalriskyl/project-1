@@ -14,6 +14,7 @@ import {
 } from '@/lib/shared/seo.ts';
 import { createSlugSchema } from '@/lib/shared/slug.ts';
 import { RecordStatusSchema, StatusFilterQueryParamSchema } from '@/lib/api/status.ts';
+import { SITEMAP_TYPES, type SitemapType } from '@/types/catalog.types.ts';
 
 export const SpecFieldTypeSchema = z.enum(['number', 'text', 'boolean']);
 
@@ -238,3 +239,49 @@ export const SitemapResponseSchema = createSuccessEnvelopeSchema(
 );
 
 export type SitemapData = z.infer<typeof SitemapResponseSchema>['data'];
+
+export const SitemapTypeSchema = z.enum(SITEMAP_TYPES).openapi('SitemapType');
+
+export const SitemapPageQuerySchema = z
+  .object({
+    type: SitemapTypeSchema.openapi({ param: { name: 'type', in: 'query' } }),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(20_000)
+      .default(5_000)
+      .openapi({
+        param: { name: 'limit', in: 'query' },
+        description: 'Maximum entries per page (1..20000, default 5000)',
+      }),
+    cursor: z
+      .string()
+      .trim()
+      .min(1)
+      .max(280)
+      .optional()
+      .openapi({
+        param: { name: 'cursor', in: 'query' },
+        description: 'Last slug from the previous page; paging is ascending by slug',
+      }),
+  })
+  .openapi('SitemapPageQuery');
+
+export type SitemapPageQuery = z.infer<typeof SitemapPageQuerySchema>;
+export type { SitemapType };
+
+export const SitemapPageSchema = z
+  .object({
+    type: SitemapTypeSchema,
+    entries: z.array(SitemapEntrySchema),
+    nextCursor: z.string().nullable(),
+  })
+  .openapi('SitemapPage');
+
+export const SitemapPageEnvelopeSchema = createSuccessEnvelopeSchema(
+  SitemapPageSchema,
+  'SitemapPageEnvelope',
+);
+
+export type SitemapPageData = z.infer<typeof SitemapPageSchema>;
