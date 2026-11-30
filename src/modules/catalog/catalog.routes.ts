@@ -5,8 +5,8 @@ const createRoute = createNamedRoute('catalog');
 import type { MiddlewareHandler } from 'hono';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
-import { requireAuth } from '@/middlewares/auth/auth.ts';
-import { getRequiredAdmin, requireAdmin } from '@/middlewares/auth/authorize.ts';
+import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
+import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import {
   CategoryCursorPageSchema,
@@ -291,32 +291,32 @@ export function createAdminCatalogRoutes(
 
   return router
     .openapi(listAdminCategoriesRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await catalogService.listAdminCategories(actor, query);
       return c.json(okPage(page, 'Categories retrieved successfully'), 200);
     })
     .openapi(getAdminCategoryByIdRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const data = await catalogService.getAdminCategoryById(actor, id);
       return c.json(ok(data, 'Category retrieved successfully'), 200);
     })
     .openapi(createCategoryRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const body = c.req.valid('json');
       const data = await catalogService.createCategory(actor, body);
       return c.json(ok(data, 'Category created successfully'), 201);
     })
     .openapi(updateCategoryRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const body = c.req.valid('json');
       const data = await catalogService.updateCategory(actor, id, body);
       return c.json(ok(data, 'Category updated successfully'), 200);
     })
     .openapi(deleteCategoryRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       await catalogService.deleteCategory(actor, id);
       return c.body(null, 204);

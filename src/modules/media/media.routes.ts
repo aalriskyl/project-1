@@ -5,8 +5,8 @@ const createRoute = createNamedRoute('media');
 import type { MiddlewareHandler } from 'hono';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok } from '@/lib/api/response.ts';
-import { requireAuth } from '@/middlewares/auth/auth.ts';
-import { getRequiredAdmin, requireAdmin } from '@/middlewares/auth/authorize.ts';
+import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
+import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import {
   CleanupOrphansBodySchema,
   CleanupOrphansEnvelopeSchema,
@@ -142,17 +142,17 @@ export function createAdminMediaRoutes(
 
   return router
     .openapi(completeUploadRoute, async (c) => {
-      const data = await mediaService.completeUpload(getRequiredAdmin(c), c.req.valid('param').id);
+      const data = await mediaService.completeUpload(getRequiredUser(c), c.req.valid('param').id);
       return c.json(ok(data, 'Media upload verified'), 200);
     })
     .openapi(createUploadUrlRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const body = c.req.valid('json');
       const data = await mediaService.createUploadUrl(actor, body);
       return c.json(ok(data, 'Presigned upload URL generated successfully'), 201);
     })
     .openapi(cleanupOrphansRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const rawBody = c.req.valid('json');
       const body = CleanupOrphansBodySchema.parse(rawBody ?? {});
       const data = await mediaService.cleanupOrphans(actor, body);

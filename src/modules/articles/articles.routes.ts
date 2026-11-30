@@ -5,8 +5,8 @@ const createRoute = createNamedRoute('articles');
 import type { MiddlewareHandler } from 'hono';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
-import { requireAuth } from '@/middlewares/auth/auth.ts';
-import { getRequiredAdmin, requireAdmin } from '@/middlewares/auth/authorize.ts';
+import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
+import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import {
   ArticleCursorPageSchema,
@@ -278,32 +278,32 @@ export function createAdminArticlesRoutes(
 
   return router
     .openapi(listAdminArticlesRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await articlesService.listAdminArticles(actor, query);
       return c.json(okPage(page, 'Articles retrieved successfully'), 200);
     })
     .openapi(getAdminArticleByIdRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const data = await articlesService.getAdminArticleById(actor, id);
       return c.json(ok(data, 'Article retrieved successfully'), 200);
     })
     .openapi(createArticleRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const body = c.req.valid('json');
       const data = await articlesService.createArticle(actor, body);
       return c.json(ok(data, 'Article created successfully'), 201);
     })
     .openapi(updateArticleRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const body = c.req.valid('json');
       const data = await articlesService.updateArticle(actor, id, body);
       return c.json(ok(data, 'Article updated successfully'), 200);
     })
     .openapi(deleteArticleRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       await articlesService.deleteArticle(actor, id);
       return c.body(null, 204);

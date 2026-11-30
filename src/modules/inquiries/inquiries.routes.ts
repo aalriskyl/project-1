@@ -4,8 +4,8 @@ import { createNamedRoute } from '@/lib/api/openapi.ts';
 const createRoute = createNamedRoute('inquiries');
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
-import { requireAuth } from '@/middlewares/auth/auth.ts';
-import { getRequiredAdmin, requireAdmin } from '@/middlewares/auth/authorize.ts';
+import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
+import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import type { MiddlewareHandler } from 'hono';
 import {
   CreateInquiryBodySchema,
@@ -151,12 +151,12 @@ export function createAdminInquiriesRoutes(
 
   return router
     .openapi(listAdminInquiriesRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const page = await inquiriesService.listAdmin(actor, c.req.valid('query'));
       return c.json(okPage(page, 'Inquiries retrieved successfully'), 200);
     })
     .openapi(updateInquiryStatusRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const data = await inquiriesService.updateStatus(
         actor,
         c.req.valid('param').id,

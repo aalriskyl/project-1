@@ -84,7 +84,9 @@ export const rejectControlChars: MiddlewareHandler<AppEnv> = async (
 
   let rawText: string;
   try {
-    rawText = await c.req.raw.clone().text();
+    // Hono caches this read and reuses it for c.req.json(), avoiding a second
+    // full-body clone/buffer allocation on every JSON request.
+    rawText = await c.req.text();
   } catch {
     return next();
   }

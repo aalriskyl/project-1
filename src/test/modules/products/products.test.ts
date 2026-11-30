@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { createApp } from '@/app.ts';
+import { generateId } from '@/lib/auth/id.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { ArticleDetailEnvelopeSchema } from '@/modules/articles/articles.schema.ts';
 import { createArticlesService } from '@/modules/articles/articles.service.ts';
@@ -430,6 +431,15 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
     expect(detail.spareparts?.[0]?.note).toBe('Replace every 250 hours');
     expect(detail.related).toHaveLength(1);
     expect(detail.related?.[0]?.id).toBe(prod2.id);
+
+    // Public UUID lookup used by clients that already have an id from lists or RFQs.
+    const byIdRes = await testApp.request(`/v1/products/by-id/${prod1.id}`);
+    expect(byIdRes.status).toBe(200);
+    const byId = ProductDetailEnvelopeSchema.parse(await byIdRes.json()).data;
+    expect(byId.id).toBe(prod1.id);
+    expect(byId.slug).toBe(prod1.slug);
+    expect((await testApp.request(`/v1/products/by-id/${generateId()}`)).status).toBe(404);
+    expect((await testApp.request('/v1/products/by-id/not-a-uuid')).status).toBe(422);
 
     // 8. Batched /v1/products/compare aligns specSchema + preserves requested order for both ?ids= and ?slugs=
     const compareByIdsRes = await testApp.request(

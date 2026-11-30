@@ -5,8 +5,8 @@ const createRoute = createNamedRoute('products');
 import type { MiddlewareHandler } from 'hono';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
-import { requireAuth } from '@/middlewares/auth/auth.ts';
-import { getRequiredAdmin, requireAdmin } from '@/middlewares/auth/authorize.ts';
+import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
+import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import {
   COMPARE_SLUGS_REMOVAL_DATE,
@@ -467,38 +467,38 @@ export function createAdminProductsRoutes(
 
   return router
     .openapi(listAdminProductsRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await productsService.listAdminProducts(actor, query);
       return c.json(okPage(page, 'Products retrieved successfully'), 200);
     })
     .openapi(getAdminProductRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const data = await productsService.getAdminProductById(actor, id);
       return c.json(ok(data, 'Product retrieved successfully'), 200);
     })
     .openapi(createProductRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const body = c.req.valid('json');
       const data = await productsService.createProduct(actor, body);
       return c.json(ok(data, 'Product created successfully'), 201);
     })
     .openapi(updateProductRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const body = c.req.valid('json');
       const data = await productsService.updateProduct(actor, id, body);
       return c.json(ok(data, 'Product updated successfully'), 200);
     })
     .openapi(deleteProductRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       await productsService.deleteProduct(actor, id);
       return c.body(null, 204);
     })
     .openapi(replaceSparepartsRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const body = c.req.valid('json');
       const data = await productsService.replaceProductSpareparts(actor, id, body);

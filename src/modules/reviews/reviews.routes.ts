@@ -6,7 +6,7 @@ import type { MiddlewareHandler } from 'hono';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
-import { getRequiredAdmin, requireAdmin } from '@/middlewares/auth/authorize.ts';
+import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import { ProductIdParamSchema } from '@/modules/products/products.schema.ts';
 import {
@@ -310,20 +310,20 @@ export function createAdminReviewsRoutes(
 
   return router
     .openapi(listAdminReviewsRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await reviewsService.listAdminReviews(actor, query);
       return c.json(okPage(page, 'Product reviews retrieved successfully'), 200);
     })
     .openapi(moderateReviewRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const body = c.req.valid('json');
       const data = await reviewsService.moderateReview(actor, id, body);
       return c.json(ok(data, 'Product review updated successfully'), 200);
     })
     .openapi(deleteReviewRoute, async (c) => {
-      const actor = getRequiredAdmin(c);
+      const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       await reviewsService.deleteReview(actor, id);
       return c.body(null, 204);
