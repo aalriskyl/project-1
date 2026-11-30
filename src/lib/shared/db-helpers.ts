@@ -1,6 +1,7 @@
-import { and, eq, gte, isNotNull, isNull, lt, lte, or, type SQL } from 'drizzle-orm';
-import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { and, eq, gte, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import postgres from 'postgres';
+import type { Database } from '@/db/client.ts';
 import type { DateRangeFilter, DecodedCursor } from '@/lib/api/pagination.ts';
 import type { RecordStatus } from '@/lib/api/status.ts';
 
@@ -66,6 +67,23 @@ export function buildDateRangeConditions(createdAtCol: AnyPgColumn, range: DateR
     conditions.push(lte(createdAtCol, range.createdTo));
   }
   return conditions;
+}
+
+/**
+ * Refreshes planner statistics after bulk loads so the first queries do not plan
+ * against default estimates. Returns false when the connected role cannot ANALYZE
+ * (some least-privilege Supabase roles lack MAINTAIN); seeding still succeeds.
+ */
+export async function analyzeTables(db: Database, tables: readonly PgTable[]): Promise<boolean> {
+  try {
+    for (const table of tables) {
+      await db.execute(sql`ANALYZE ${table}`);
+    }
+    return true;
+  } catch {
+    // Caller reports the failure; do not abort a completed seed over statistics.
+    return false;
+  }
 }
 
 /**

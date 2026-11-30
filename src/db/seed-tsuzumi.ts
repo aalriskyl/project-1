@@ -13,6 +13,7 @@ import {
 import { users } from '@/db/schema/users.ts';
 import { createConcurrencySemaphore } from '@/lib/auth/password.ts';
 import { isAllowedAssetImageUrl, isAllowedAssetVideoUrl } from '@/lib/shared/asset-url.ts';
+import { analyzeTables } from '@/lib/shared/db-helpers.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { slugify } from '@/lib/shared/slug.ts';
 
@@ -1112,6 +1113,10 @@ if (import.meta.main) {
   try {
     const summary = await seedTsuzumiCatalog(db, transformed, { replace });
     console.log('Tsuzumi catalog seed completed:', JSON.stringify(summary));
+    const analyzed = await analyzeTables(db, [categories, products, productSpareparts, articles]);
+    if (!analyzed) {
+      console.warn('ANALYZE after seeding failed; run ANALYZE manually for planner statistics');
+    }
   } finally {
     await closeDb();
   }

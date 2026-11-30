@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { generateId } from '@/lib/auth/id.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import { type RedisCommandClient, redisClient } from '@/lib/integrations/redis.ts';
+import { createWarnThrottler } from '@/lib/shared/warn-throttle.ts';
 
 export type TagVersionSnapshot = Readonly<Record<string, string>>;
 
@@ -24,8 +25,7 @@ const TAG_VERSION_KEY_PREFIX = 'cache:v2:tagver:';
 // tag never expires back to the default empty version while an older entry is live.
 const MAX_CACHE_ENTRY_TTL_SEC = 3_600;
 const TAG_VERSION_TTL_SEC = 86_400;
-const WARNING_THROTTLE_MS = 60_000;
-const lastWarningAt = new Map<string, number>();
+const warnOnce = createWarnThrottler();
 
 const CachedEnvelopeSchema = z.object({
   v: z.record(z.string(), z.string()),
@@ -33,11 +33,7 @@ const CachedEnvelopeSchema = z.object({
 });
 
 function warnThrottled(key: string, err: unknown, message: string): void {
-  const now = Date.now();
-  if (now - (lastWarningAt.get(key) ?? 0) < WARNING_THROTTLE_MS) return;
-  if (lastWarningAt.size > 200) lastWarningAt.clear();
-  lastWarningAt.set(key, now);
-  logger.warn({ err, cacheKey: key }, message);
+  warnOnce(key, () => logger.warn({ err, cacheKey: key }, message));
 }
 
 function normalizeTagVersion(raw: unknown): string {

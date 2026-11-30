@@ -69,7 +69,6 @@ export const ERROR_CODES = [
   'STORAGE_BUCKET_UNSAFE',
   'FILE_TOO_LARGE',
   'MAIL_DELIVERY_FAILED',
-  'RATE_LIMIT_UNAVAILABLE',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

@@ -10,6 +10,15 @@ import { createCacheInvalidatingNotifier } from '@/lib/integrations/revalidate.t
 import { createCatalogService } from '@/modules/catalog/catalog.service.ts';
 import { createInMemoryDatastore } from '@/test/in-memory-repos.ts';
 
+async function waitFor(predicate: () => Promise<boolean>, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await predicate()) return;
+    if (Date.now() >= deadline) throw new Error('Condition was not met before the timeout');
+    await Bun.sleep(10);
+  }
+}
+
 function createFakeRedis(): {
   readonly client: RedisCommandClient;
   readonly kv: Map<string, string>;
@@ -116,14 +125,25 @@ describe('Redis readiness & response cache', () => {
     try {
       expect(await client.send('PING', [])).toBe('PONG');
       await server1.stop(true);
-      // Allow socket close + initial reconnect attempt to complete while server is down.
-      await Bun.sleep(150);
-      await expect(client.send('PING', [])).rejects.toThrow();
+      // Wait for the socket to actually close instead of assuming a fixed delay.
+      await waitFor(async () => {
+        try {
+          await client.send('PING', []);
+          return false;
+        } catch {
+          return true;
+        }
+      });
 
-      // Restart mock Redis on the same port and wait past the reconnect throttle window.
+      // Restart mock Redis on the same port; poll through the reconnect backoff.
       server1 = startMockRespServer(port);
-      await Bun.sleep(1_100);
-      expect(await client.send('PING', [])).toBe('PONG');
+      await waitFor(async () => {
+        try {
+          return (await client.send('PING', [])) === 'PONG';
+        } catch {
+          return false;
+        }
+      });
     } finally {
       await client.close();
       await server1.stop(true);

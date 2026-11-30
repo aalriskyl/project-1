@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { createConcurrencySemaphore } from '@/lib/auth/password.ts';
 import { regions } from '@/db/schema/regions.ts';
+import { createConcurrencySemaphore } from '@/lib/auth/password.ts';
+import { analyzeTables } from '@/lib/shared/db-helpers.ts';
 
 const BATCH_SIZE = 500;
 const API_BASE = 'https://wilayah.id/api';
@@ -126,6 +127,12 @@ if (import.meta.main) {
       inserted += written.length;
     }
     console.log(`Regions: ${inserted} inserted, ${parsed.length - inserted} already present`);
+    const analyzed = await analyzeTables(db, [regions]);
+    if (!analyzed) {
+      console.warn(
+        'ANALYZE regions failed; run ANALYZE manually for up-to-date planner statistics',
+      );
+    }
   } finally {
     await closeDb();
   }

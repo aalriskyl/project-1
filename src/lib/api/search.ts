@@ -1,7 +1,9 @@
 import { z } from '@hono/zod-openapi';
 import { and, or, type SQL, sql } from 'drizzle-orm';
 
-export const DEFAULT_FUZZY_SIMILARITY = 0.35;
+// Must match `pg_trgm.word_similarity_threshold` set by docs/supabase-role-hardening.sql;
+// a drift test asserts the two values stay equal.
+export const DEFAULT_FUZZY_SIMILARITY = 0.45;
 const MAX_SEARCH_TERMS = 6;
 // PostgreSQL text parameters reject NUL and most C0 controls with 22P05, which
 // would otherwise turn a malformed query string into a 500. Newlines/tabs are
@@ -17,7 +19,7 @@ export function hasControlChar(value: string): boolean {
 export const RequiredSearchQueryParamSchema = z
   .string()
   .trim()
-  .transform((val) => val.replace(/\s+/g, ' '))
+  .transform(normalizeSearchText)
   .pipe(
     z
       .string()
@@ -47,13 +49,16 @@ export function escapeLikePattern(raw: string): string {
   return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
+/** Collapses surrounding and repeated whitespace so predicates, scores and cache keys agree. */
+export function normalizeSearchText(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ');
+}
+
 /**
  * Normalizes a raw user search query into bounded lowercase tokens (max 6 terms).
  */
 export function tokenizeSearchQuery(rawQuery: string): string[] {
-  return rawQuery
-    .trim()
-    .replace(/\s+/g, ' ')
+  return normalizeSearchText(rawQuery)
     .split(' ')
     .filter((token) => token.length > 0)
     .slice(0, MAX_SEARCH_TERMS);
@@ -82,7 +87,7 @@ export function buildFuzzySearchCondition(options: {
   readonly query: string;
   readonly searchVector?: SQL;
 }): SQL {
-  const normalized = options.query.trim().replace(/\s+/g, ' ');
+  const normalized = normalizeSearchText(options.query);
   const terms = tokenizeSearchQuery(normalized);
 
   const termPredicates: SQL[] = terms.map((term) => {
@@ -116,7 +121,7 @@ export function buildFuzzySearchCondition(options: {
  * Best used on bounded non-cursor lists (e.g., categories).
  */
 export function buildFuzzyRelevanceScoreSql(targetSql: SQL, query: string): SQL {
-  const normalized = query.trim().replace(/\s+/g, ' ');
+  const normalized = normalizeSearchText(query);
   return sql`extensions.word_similarity(${normalized}, ${targetSql})`;
 }
 
@@ -152,7 +157,7 @@ export function computeRelevanceScore(
   query: string,
   fields: readonly (string | null | undefined)[],
 ): number {
-  const normalized = query.trim().replace(/\s+/g, ' ').toLowerCase();
+  const normalized = normalizeSearchText(query).toLowerCase();
   const terms = tokenizeSearchQuery(normalized);
   if (terms.length === 0) return 0;
 

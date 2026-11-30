@@ -22,6 +22,7 @@ import {
 } from '@/lib/api/pagination.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
 import { slugify } from '@/lib/shared/slug.ts';
+import { normalizeSearchText } from '@/lib/api/search.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { noopRedirectRepository } from '@/modules/seo/redirects.repository.ts';
 import type { RedirectRepository } from '@/types/redirects.types.ts';
@@ -76,30 +77,61 @@ const CachedProductListSchema = z.object({
   }),
 });
 
+type ProductSpecFilters = NonNullable<ListProductsQuery['specs']>;
+
+/** Order-independent projection for repeatable spec-filter cache keys. */
+function normalizeSpecFilters(filters: ProductSpecFilters) {
+  return [...filters]
+    .map((filter) => ({ key: filter.key, op: filter.op, value: filter.value }))
+    .sort(
+      (a, b) =>
+        a.key.localeCompare(b.key) ||
+        a.op.localeCompare(b.op) ||
+        String(a.value).localeCompare(String(b.value)),
+    );
+}
+
 function buildPublicProductsCacheKey(query: ListProductsQuery): string | null {
-  if (
-    query.cursor !== undefined ||
+  // Cursor pages depend on the decoded cursor and would fragment the key space.
+  if (query.cursor !== undefined) {
+    return null;
+  }
+  // Dynamic filters are only cached in bounded `page` mode. Their SQL is the
+  // expensive path (fuzzy predicate, relevance score, repeated count), and page
+  // numbers give a small, predictable key space.
+  const hasDynamicFilters =
     query.q !== undefined ||
     query.specs !== undefined ||
     query.minPrice !== undefined ||
     query.maxPrice !== undefined ||
-    query.minRating !== undefined
-  ) {
+    query.minRating !== undefined;
+  if (hasDynamicFilters && query.page === undefined) {
     return null;
   }
-  const parts = [
-    `catSlug=${query.categorySlug ?? ''}`,
-    `catId=${query.categoryId ?? ''}`,
-    `brands=${query.brandSlug !== undefined ? [...query.brandSlug].sort().join(',') : ''}`,
-    `featured=${query.isFeatured === undefined ? '' : String(query.isFeatured)}`,
-    `type=${query.type ?? ''}`,
-    `quote=${query.requiresQuote === undefined ? '' : String(query.requiresQuote)}`,
-    `stock=${query.inStock === undefined ? '' : String(query.inStock)}`,
-    `sort=${query.sort ?? 'newest'}`,
-    `page=${query.page === undefined ? '' : String(query.page)}`,
-    `limit=${query.limit}`,
-  ];
-  return `products:public:list:${parts.join(':')}`;
+
+  // Must match the effective sort used by the query itself, otherwise `?q=`
+  // without an explicit sort would collide with the `newest` cache entry.
+  const effectiveSort = query.sort ?? (query.q !== undefined ? 'relevance' : 'newest');
+  // A canonical JSON object cannot be forged by embedding delimiters in `q` or a spec
+  // value, which a colon-separated key could. Field order is fixed by construction.
+  const canonical = {
+    catSlug: query.categorySlug ?? '',
+    catId: query.categoryId ?? '',
+    brands: query.brandSlug !== undefined ? [...query.brandSlug].sort() : [],
+    featured: query.isFeatured ?? null,
+    type: query.type ?? '',
+    quote: query.requiresQuote ?? null,
+    stock: query.inStock ?? null,
+    sort: effectiveSort,
+    page: query.page ?? null,
+    limit: query.limit,
+    q: query.q === undefined ? '' : normalizeSearchText(query.q),
+    specs: query.specs === undefined ? [] : normalizeSpecFilters(query.specs),
+    minPrice: query.minPrice ?? null,
+    maxPrice: query.maxPrice ?? null,
+    minRating: query.minRating ?? null,
+  };
+  return `products:public:list:v2:${JSON.stringify(canonical)}`;
 }
 
 const UuidValidator = z.uuid();
@@ -362,10 +394,6 @@ export function createProductsService(
         category.specSchema,
       ),
     };
-  }
-
-  function isCategoryHierarchyActive(schemaInfo: { readonly isHierarchyActive: boolean }): boolean {
-    return schemaInfo.isHierarchyActive;
   }
 
   function serializeProductDetail(
@@ -824,7 +852,7 @@ export function createProductsService(
 
       const schemaInfo = await resolveCategoryWithSchema(input.categoryId);
       const resolvedActive = resolveActiveStateInput(input) ?? true;
-      if (resolvedActive && !isCategoryHierarchyActive(schemaInfo)) {
+      if (resolvedActive && !schemaInfo.isHierarchyActive) {
         throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
       }
       validateSpecsAgainstSchema(input.specs, schemaInfo.effectiveSpecSchema);
@@ -890,7 +918,7 @@ export function createProductsService(
       if (
         (willBeActive ||
           (input.categoryId !== undefined && input.categoryId !== existing.categoryId)) &&
-        !isCategoryHierarchyActive(schemaInfo)
+        !schemaInfo.isHierarchyActive
       ) {
         throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
       }

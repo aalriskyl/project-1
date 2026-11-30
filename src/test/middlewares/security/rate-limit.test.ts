@@ -89,16 +89,16 @@ describe('Rate-limit client identity', () => {
     expect((await request('203.0.113.21')).status).toBe(429);
   });
 
-  test('fails closed on Redis failures or malformed counters', async () => {
+  test('degrades to bounded in-memory buckets on Redis failures or malformed counters', async () => {
     const valid = createRedisRateLimitStore({ send: () => Promise.resolve([2, 500]) });
     expect((await valid.increment('ip:test', 1000)).count).toBe(2);
     for (const send of [
       () => Promise.resolve('invalid'),
       () => Promise.reject(new Error('connection lost')),
     ]) {
-      await expect(
-        createRedisRateLimitStore({ send }).increment('ip:test', 1000),
-      ).rejects.toMatchObject({ code: 'RATE_LIMIT_UNAVAILABLE' });
+      const degraded = createRedisRateLimitStore({ send });
+      expect((await degraded.increment('ip:test', 1000)).count).toBe(1);
+      expect((await degraded.increment('ip:test', 1000)).count).toBe(2);
     }
   });
 
@@ -159,8 +159,7 @@ describe('Rate-limit client identity', () => {
 
     // Expired bucket refresh moves key to tail so it is not evicted before older active keys.
     const lruStore = new InMemoryRateLimitStore(2);
-    await lruStore.increment('a', 1);
-    await Bun.sleep(10);
+    await lruStore.increment('a', 0); // zero-length window expires without a real-time sleep
     await lruStore.increment('b', 60_000);
     await lruStore.increment('a', 60_000); // Refreshes expired 'a' -> should move behind 'b'
     await lruStore.increment('c', 60_000); // Evicts oldest -> 'b', keeps 'a'

@@ -1,7 +1,12 @@
 import { z } from 'zod';
-import { ServiceUnavailableError } from '@/lib/shared/errors.ts';
 import { type RedisCommandClient, redisClient } from '@/lib/integrations/redis.ts';
-import type { RateLimitStore, RateLimitWindowState } from '@/middlewares/security/rate-limit.ts';
+import { logger } from '@/lib/logging/logger.ts';
+import { createWarnThrottler } from '@/lib/shared/warn-throttle.ts';
+import {
+  InMemoryRateLimitStore,
+  type RateLimitStore,
+  type RateLimitWindowState,
+} from '@/middlewares/security/rate-limit.ts';
 
 const INCREMENT_SCRIPT = `
 local count = redis.call('INCR', KEYS[1])
@@ -13,8 +18,19 @@ end
 return {count, ttl}
 `;
 const WindowSchema = z.tuple([z.number().int().positive(), z.number().int().nonnegative()]);
+const FALLBACK_MAX_BUCKETS = 10_000;
+const warnDegraded = createWarnThrottler();
 
-export function createRedisRateLimitStore(client: RedisCommandClient): RateLimitStore {
+/**
+ * Redis-backed fixed-window limiter. On Redis failure it degrades to a bounded
+ * in-memory limiter rather than returning 503 for every request: traffic stays
+ * metered, but the effective limit is `max * replicas` until Redis recovers.
+ * Bucket keys are namespaced so degraded state cannot be confused with Redis state.
+ */
+export function createRedisRateLimitStore(
+  client: RedisCommandClient,
+  fallback: RateLimitStore = new InMemoryRateLimitStore(FALLBACK_MAX_BUCKETS),
+): RateLimitStore {
   return {
     async increment(key: string, windowMs: number): Promise<RateLimitWindowState> {
       try {
@@ -22,11 +38,14 @@ export function createRedisRateLimitStore(client: RedisCommandClient): RateLimit
           await client.send('EVAL', [INCREMENT_SCRIPT, '1', `rate-limit:${key}`, String(windowMs)]),
         );
         return { count, resetAtMs: Date.now() + ttl };
-      } catch {
-        throw new ServiceUnavailableError(
-          'Rate limiting is temporarily unavailable',
-          'RATE_LIMIT_UNAVAILABLE',
+      } catch (err: unknown) {
+        warnDegraded('degraded', () =>
+          logger.warn(
+            { err },
+            'Redis rate limit store degraded; using bounded per-instance buckets',
+          ),
         );
+        return fallback.increment(`degraded:${key}`, windowMs);
       }
     },
   };
