@@ -108,15 +108,68 @@ export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
   );
 };
 
-export const notFoundHandler: NotFoundHandler<AppEnv> = (c) => {
-  const requestId = c.get('requestId');
-  return c.json(
-    {
-      success: false as const,
-      message: 'The requested endpoint does not exist',
-      errorCode: 'ROUTE_NOT_FOUND',
-      requestId,
-    },
-    404,
-  );
-};
+function compileRoutePattern(path: string): RegExp {
+  const segments = path.split('/').filter((segment) => segment.length > 0);
+  const source = segments
+    .map((segment) => {
+      if (segment.startsWith(':')) return '[^/]+';
+      if (segment === '*') return '.*';
+      return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    })
+    .join('/');
+  return new RegExp(`^/${source}/?$`);
+}
+
+interface RegisteredRoute {
+  readonly method: string;
+  readonly path: string;
+}
+
+/**
+ * Distinguishes an unknown path (404) from an unsupported method on a known
+ * path (405 + Allow). Hono's default router reports both as not-found.
+ */
+export function createNotFoundHandler(routes: readonly RegisteredRoute[]): NotFoundHandler<AppEnv> {
+  const routesByMethod = routes
+    .filter((route) => route.method !== 'ALL' && route.method !== 'all')
+    .map((route) => ({
+      method: route.method.toUpperCase(),
+      pattern: compileRoutePattern(route.path),
+    }));
+
+  return (c) => {
+    const requestId = c.get('requestId');
+    const allowed = [
+      ...new Set(
+        routesByMethod
+          .filter((route) => route.pattern.test(c.req.path))
+          .map((route) => route.method),
+      ),
+    ].sort();
+
+    if (allowed.length > 0) {
+      c.header('Allow', allowed.join(', '));
+      return c.json(
+        {
+          success: false as const,
+          message: 'Method not allowed for this endpoint',
+          errorCode: 'METHOD_NOT_ALLOWED',
+          requestId,
+        },
+        405,
+      );
+    }
+
+    return c.json(
+      {
+        success: false as const,
+        message: 'The requested endpoint does not exist',
+        errorCode: 'ROUTE_NOT_FOUND',
+        requestId,
+      },
+      404,
+    );
+  };
+}
+
+export const notFoundHandler = createNotFoundHandler([]);

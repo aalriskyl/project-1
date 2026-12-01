@@ -83,6 +83,12 @@ describe('Application core invariants', () => {
     const notFoundBody = ErrorResponseSchema.parse(await notFoundRes.json());
     expect(notFoundBody.success).toBe(false);
     expect(notFoundBody.errorCode).toBe('ROUTE_NOT_FOUND');
+
+    const methodRes = await testApp.request('/v1/products', { method: 'POST' });
+    expect(methodRes.status).toBe(405);
+    expect(methodRes.headers.get('Allow')).toContain('GET');
+    const methodBody = ErrorResponseSchema.parse(await methodRes.json());
+    expect(methodBody.errorCode).toBe('METHOD_NOT_ALLOWED');
   });
 
   test('enforces CORS allowlist, body size limit, and hides internal SQL/stack errors on 500', async () => {

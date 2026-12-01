@@ -25,7 +25,7 @@ import {
   createNextJsRevalidateNotifier,
 } from '@/lib/integrations/revalidate.ts';
 import { createAuthMiddleware } from '@/middlewares/auth/auth.ts';
-import { errorHandler, notFoundHandler } from '@/middlewares/error/error-handler.ts';
+import { createNotFoundHandler, errorHandler } from '@/middlewares/error/error-handler.ts';
 import { requestLoggerMiddleware } from '@/middlewares/observability/logger.ts';
 import { createRateLimiter, type RateLimitStore } from '@/middlewares/security/rate-limit.ts';
 import { requestIdMiddleware } from '@/middlewares/observability/request-id.ts';
@@ -53,6 +53,9 @@ import {
 } from '@/modules/products/products.service.ts';
 import { createReviewsRepository } from '@/modules/reviews/reviews.repository.ts';
 import { createReviewsService, type ReviewsService } from '@/modules/reviews/reviews.service.ts';
+import { createCommerceRepository } from '@/modules/commerce/commerce.repository.ts';
+import { createCommerceService, type CommerceService } from '@/modules/commerce/commerce.service.ts';
+import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import { createRegionsRepository } from '@/modules/regions/regions.repository.ts';
 import { createRegionsService, type RegionsService } from '@/modules/regions/regions.service.ts';
 import { createRedirectRepository } from '@/modules/seo/redirects.repository.ts';
@@ -113,6 +116,7 @@ export interface AppDependencies {
   readonly seoService?: SeoService;
   readonly redirectsRepo?: RedirectRepository;
   readonly mediaService?: MediaService;
+  readonly commerceService?: CommerceService;
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
   readonly checkReadiness?: () => Promise<boolean>;
   readonly responseCache?: ResponseCache;
@@ -169,6 +173,9 @@ export function createApp(deps: AppDependencies = {}) {
         : {}),
     });
   const mediaService = deps.mediaService ?? createMediaService(createMediaRepository(db));
+  const commerceService =
+    deps.commerceService ??
+    createCommerceService({ repo: createCommerceRepository(db), paymentProvider });
   const seoService =
     deps.seoService ??
     createSeoService({
@@ -301,6 +308,7 @@ export function createApp(deps: AppDependencies = {}) {
     articlesService,
     seoService,
     mediaService,
+    commerceService,
     globalRateLimiter,
     authRateLimiter,
     inquiryRateLimiter,
@@ -356,7 +364,7 @@ export function createApp(deps: AppDependencies = {}) {
     });
 
   application.onError(errorHandler);
-  application.notFound(notFoundHandler);
+  application.notFound(createNotFoundHandler(application.routes));
 
   return routes;
 }

@@ -10,3 +10,9 @@ variables:
   - key: baseUrl
     value: 'http://localhost:3000'
     description: Fallback API base URL when no environment is selected
+  - key: loginEmail
+    value: 'admin@tsuzumi.test'
+    description: Fallback email for the Auth/Login request when no environment is selected
+  - key: loginPassword
+    value: 'dev-admin-password'
+    description: Fallback password for the Auth/Login request; set per environment

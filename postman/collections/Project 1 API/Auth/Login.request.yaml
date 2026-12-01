@@ -9,8 +9,8 @@ body:
   type: json
   content: |-
     {
-      "email": "admin@tsuzumi.test",
-      "password": "dev-admin-password"
+      "email": "{{loginEmail}}",
+      "password": "{{loginPassword}}"
     }
 scripts:
   - type: afterResponse

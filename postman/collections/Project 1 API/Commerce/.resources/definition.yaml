@@ -1,0 +1,4 @@
+$kind: collection
+name: Commerce
+description: Authenticated shopping cart, idempotent checkout (instant or quote), customer orders, payment retry, and payment provider webhook endpoints.
+order: 5850

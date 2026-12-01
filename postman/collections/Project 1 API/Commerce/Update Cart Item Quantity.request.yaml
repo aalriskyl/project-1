@@ -1,0 +1,28 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/v1/cart/items/:productId'
+order: 3000
+headers:
+  - key: Content-Type
+    value: application/json
+pathVariables:
+  - key: productId
+    value: '{{productId}}'
+    description: Product UUIDv7 in the current user cart
+body:
+  type: json
+  content: |-
+    {
+      "quantity": 2
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns updated quantity', () => {
+        const json = pm.response.json();
+        pm.expect(json.data.quantity).to.eql(2);
+      });

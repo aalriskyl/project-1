@@ -5,6 +5,18 @@ resourceNameMappings:
   specs:
     - ../postman/specs/openapi.json: openapi.json
 
+# Each entry here maps a local resource to one or more corresponding objects in Postman Cloud
+cloudResources:
+  collections:
+    ../postman/collections/Project 1 API: 60389906-2968e10f-c4ad-4b1a-a95b-18066c7b3c46
+  environments:
+    ../postman/environments/Local.environment.yaml: 60389906-2559da5c-ca29-4613-88be-82a210b1bd73
+    ../postman/environments/Token Admin.environment.yaml: 60389906-88a1c3ba-da04-4726-87d3-11815a023df5
+  specs:
+    ../postman/specs/openapi.json: 54fb4e51-bfc8-4b24-a4c5-6bc846faeb33
+  globals:
+    ../postman/globals/workspace.globals.yaml: 47f1b03d-62f3-4a35-8344-65d6f3ade7e4
+
 # All resources in the `postman/` folder are automatically registered in Local View.
 # Point to additional files outside the `postman/` folder to register them individually. Example:
 #localResources:

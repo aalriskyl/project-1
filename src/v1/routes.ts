@@ -38,6 +38,13 @@ import { createSeoRoutes } from '@/modules/seo/seo.routes.ts';
 import type { SeoService } from '@/modules/seo/seo.service.ts';
 import { createUsersRoutes } from '@/modules/users/users.routes.ts';
 import type { UsersService } from '@/modules/users/users.service.ts';
+import {
+  createAdminCommerceRoutes,
+  createCommerceWebhookRoutes,
+  createPublicCommerceRoutes,
+} from '@/modules/commerce/commerce.routes.ts';
+import type { CommerceService } from '@/modules/commerce/commerce.service.ts';
+import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import type { AppEnv } from '@/types/app.ts';
 
 export interface V1RoutesDependencies {
@@ -50,6 +57,7 @@ export interface V1RoutesDependencies {
   readonly articlesService: ArticlesService;
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
+  readonly commerceService: CommerceService;
   readonly globalRateLimiter: MiddlewareHandler<AppEnv>;
   readonly authRateLimiter: MiddlewareHandler<AppEnv>;
   readonly inquiryRateLimiter: MiddlewareHandler<AppEnv>;
@@ -79,5 +87,8 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/reviews', createAdminReviewsRoutes(deps.reviewsService, authGuard))
     .route('/admin/articles', createAdminArticlesRoutes(deps.articlesService, authGuard))
     .route('/admin/inquiries', createAdminInquiriesRoutes(deps.inquiryService, authGuard))
-    .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard));
+    .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard))
+    .route('/', createPublicCommerceRoutes(deps.commerceService, paymentProvider, authGuard))
+    .route('/', createCommerceWebhookRoutes(deps.commerceService, paymentProvider))
+    .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard));
 }

@@ -1,0 +1,19 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/orders/:id'
+order: 8000
+pathVariables:
+  - key: id
+    value: '{{orderId}}'
+    description: Order UUIDv7 populated by Checkout Cart or List My Orders
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns matching order', () => {
+        const json = pm.response.json();
+        pm.expect(json.data.id).to.be.a('string');
+      });

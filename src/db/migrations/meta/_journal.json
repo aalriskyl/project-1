@@ -169,6 +169,13 @@
       "when": 1796021915943,
       "tag": "0023_strange_bucky",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796098042589,
+      "tag": "0024_nervous_whizzer",
+      "breakpoints": true
     }
   ]
 }

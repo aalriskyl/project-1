@@ -5,6 +5,16 @@ values:
     enabled: true
     type: default
     description: Local Hono API base URL
+  - key: loginEmail
+    value: 'admin@tsuzumi.test'
+    enabled: true
+    type: default
+    description: Email used by the Auth/Login request
+  - key: loginPassword
+    value: 'dev-admin-password'
+    enabled: true
+    type: secret
+    description: Password used by the Auth/Login request (set per environment)
   - key: accessToken
     value: ''
     enabled: true
@@ -75,3 +85,23 @@ values:
     enabled: true
     type: default
     description: Set to the exact byte size of the local image before requesting an upload URL
+  - key: orderId
+    value: ''
+    enabled: true
+    type: default
+    description: Order UUIDv7 auto-populated by Checkout Cart or List My Orders
+  - key: externalInvoiceId
+    value: ''
+    enabled: true
+    type: default
+    description: Payment provider external invoice ID populated by Checkout, Retry Payment, or Approve Quote
+  - key: paymentIdempotencyRef
+    value: ''
+    enabled: true
+    type: default
+    description: Payment transaction idempotency reference populated by Checkout, Retry Payment, or Approve Quote
+  - key: paymentWebhookToken
+    value: ''
+    enabled: true
+    type: secret
+    description: Shared secret for X-Payment-Webhook-Token (matches PAYMENT_MOCK_WEBHOOK_SECRET in local/dev)

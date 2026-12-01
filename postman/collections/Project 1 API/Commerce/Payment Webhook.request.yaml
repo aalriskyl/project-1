@@ -1,0 +1,28 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/webhooks/payments'
+order: 10000
+auth:
+  type: noauth
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: X-Payment-Webhook-Token
+    value: '{{paymentWebhookToken}}'
+    description: Shared secret header verified by the mock payment provider (PAYMENT_MOCK_WEBHOOK_SECRET)
+body:
+  type: json
+  content: |-
+    {
+      "eventId": "evt_{{$guid}}",
+      "type": "paid",
+      "externalInvoiceId": "{{externalInvoiceId}}",
+      "idempotencyReference": "{{paymentIdempotencyRef}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });

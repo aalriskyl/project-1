@@ -20,6 +20,18 @@
       "value": "http://localhost:3000",
       "type": "string",
       "description": "Fallback API base URL when no environment is selected"
+    },
+    {
+      "key": "loginEmail",
+      "value": "admin@tsuzumi.test",
+      "type": "string",
+      "description": "Fallback email for the Auth/Login request when no environment is selected"
+    },
+    {
+      "key": "loginPassword",
+      "value": "dev-admin-password",
+      "type": "string",
+      "description": "Fallback password for the Auth/Login request; set per environment"
     }
   ],
   "item": [
@@ -253,7 +265,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"admin@tsuzumi.test\",\n  \"password\": \"dev-admin-password\"\n}",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"password\": \"{{loginPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1168,7 +1180,7 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/v1/seo/sitemap/page",
+                  "raw": "{{baseUrl}}/v1/seo/sitemap/page?type=product&limit=5000",
                   "host": [
                     "{{baseUrl}}"
                   ],
@@ -2332,6 +2344,485 @@
                   "value": "31",
                   "description": "Parent region code (e.g. 31 to list DKI Jakarta regencies/cities)"
                 }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Commerce",
+      "description": "Authenticated shopping cart, idempotent checkout (instant or quote), customer orders, payment retry, and payment provider webhook endpoints.",
+      "item": [
+        {
+          "name": "Get Cart",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns cart lines and totals', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.lines).to.be.an('array');",
+                  "  pm.expect(json.data.subtotalIdr).to.be.a('number');",
+                  "  pm.expect(json.data.totalWeightKg).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cart",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cart"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add Cart Item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns updated cart line', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.productId).to.be.a('string');",
+                  "  pm.expect(json.data.quantity).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/cart/items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cart",
+                "items"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Cart Item Quantity",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns updated quantity', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.quantity).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/cart/items/:productId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cart",
+                "items",
+                ":productId"
+              ],
+              "variable": [
+                {
+                  "key": "productId",
+                  "value": "{{productId}}",
+                  "description": "Product UUIDv7 in the current user cart"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove Cart Item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cart/items/:productId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cart",
+                "items",
+                ":productId"
+              ],
+              "variable": [
+                {
+                  "key": "productId",
+                  "value": "{{productId}}",
+                  "description": "Product UUIDv7 to remove from the cart"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Clear Cart",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cart",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cart"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Checkout Cart",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns checkout order result', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.order.id).to.be.a('string');",
+                  "  pm.environment.set('orderId', json.data.order.id);",
+                  "  if (json.data.payment) {",
+                  "    if (json.data.payment.externalInvoiceId) {",
+                  "      pm.environment.set('externalInvoiceId', json.data.payment.externalInvoiceId);",
+                  "    }",
+                  "    if (json.data.payment.idempotencyReference) {",
+                  "      pm.environment.set('paymentIdempotencyRef', json.data.payment.idempotencyReference);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text",
+                "description": "Unique retry key (8-128 chars); repeated requests return the original order"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provinceCode\": \"31\",\n  \"shippingRecipient\": \"Budi Santoso\",\n  \"shippingPhone\": \"+6281234567890\",\n  \"shippingAddress\": \"Jl. Sudirman Kav. 52-53, Jakarta Selatan 12190\",\n  \"taxNpwp\": \"01.234.567.8-901.000\",\n  \"customerNotes\": \"Mohon hubungi sebelum pengiriman.\",\n  \"customerEmail\": \"customer@tsuzumi.test\",\n  \"customerName\": \"Budi Santoso\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/checkout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "checkout"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List My Orders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns customer orders array', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0 && json.data[0].id) {",
+                  "    pm.environment.set('orderId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "orders"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Order By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns matching order', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/orders/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "orders",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": "Order UUIDv7 populated by Checkout Cart or List My Orders"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Retry Order Payment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns payment retry result', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.order.id).to.be.a('string');",
+                  "  if (json.data.payment) {",
+                  "    if (json.data.payment.externalInvoiceId) {",
+                  "      pm.environment.set('externalInvoiceId', json.data.payment.externalInvoiceId);",
+                  "    }",
+                  "    if (json.data.payment.idempotencyReference) {",
+                  "      pm.environment.set('paymentIdempotencyRef', json.data.payment.idempotencyReference);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/orders/:id/retry-payment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "orders",
+                ":id",
+                "retry-payment"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": "Pending order UUIDv7 whose invoice creation can be retried"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Payment Webhook",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Payment-Webhook-Token",
+                "value": "{{paymentWebhookToken}}",
+                "type": "text",
+                "description": "Shared secret header verified by the mock payment provider (PAYMENT_MOCK_WEBHOOK_SECRET)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt_{{$guid}}\",\n  \"type\": \"paid\",\n  \"externalInvoiceId\": \"{{externalInvoiceId}}\",\n  \"idempotencyReference\": \"{{paymentIdempotencyRef}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks",
+                "payments"
               ]
             }
           },
@@ -3835,6 +4326,81 @@
                       "key": "id",
                       "value": "{{inquiryId}}",
                       "description": "Inquiry UUID from Submit RFQ or List Inquiries"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Commerce",
+          "description": "Admin quote approval and invoicing endpoints for B2B quote orders.",
+          "item": [
+            {
+              "name": "Approve Quote And Invoice",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns approved order and invoice info', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.data.order.id).to.be.a('string');",
+                      "  if (json.data.payment) {",
+                      "    if (json.data.payment.externalInvoiceId) {",
+                      "      pm.environment.set('externalInvoiceId', json.data.payment.externalInvoiceId);",
+                      "    }",
+                      "    if (json.data.payment.idempotencyReference) {",
+                      "      pm.environment.set('paymentIdempotencyRef', json.data.payment.idempotencyReference);",
+                      "    }",
+                      "  }",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"shippingIdr\": 250000,\n  \"discountIdr\": 0,\n  \"notes\": \"Ongkir truk ekspedisi Jakarta sudah disetujui.\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/commerce/orders/:id/quote",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "commerce",
+                    "orders",
+                    ":id",
+                    "quote"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{orderId}}",
+                      "description": "Order UUIDv7 in awaiting_quote status"
                     }
                   ]
                 }

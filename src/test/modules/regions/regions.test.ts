@@ -147,6 +147,14 @@ describe('Regions routes (read-only)', () => {
       ['POST', '/v1/regions'],
       ['PATCH', '/v1/regions/31'],
       ['DELETE', '/v1/regions/31'],
+    ] as const) {
+      const res = await testApp.request(path, { method });
+      expect(res.status).toBe(405);
+      expect(res.headers.get('Allow')).toContain('GET');
+      expect(ErrorResponseSchema.parse(await res.json()).errorCode).toBe('METHOD_NOT_ALLOWED');
+    }
+
+    for (const [method, path] of [
       ['GET', '/v1/admin/localities'],
       ['POST', '/v1/admin/localities'],
     ] as const) {

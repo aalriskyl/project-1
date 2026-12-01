@@ -1,7 +1,7 @@
 import { type Hook, z } from '@hono/zod-openapi';
 import type { AppEnv } from '@/types/app.ts';
 
-export type ErrorStatusCode = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429 | 500 | 503;
+export type ErrorStatusCode = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 422 | 429 | 500 | 503;
 
 /** Every machine-readable error code the API can emit. Also published in OpenAPI. */
 export const ERROR_CODES = [
@@ -15,6 +15,12 @@ export const ERROR_CODES = [
   'SERVICE_UNAVAILABLE',
   'INTERNAL_SERVER_ERROR',
   'ROUTE_NOT_FOUND',
+  'METHOD_NOT_ALLOWED',
+  'PAYMENT_PROVIDER_NOT_CONFIGURED',
+  'INSUFFICIENT_STOCK',
+  'PRODUCT_UNAVAILABLE',
+  'INVALID_ORDER_STATE',
+  'ORDER_NOT_FOUND',
   'PAYLOAD_TOO_LARGE',
   'REQUEST_TIMEOUT',
   'ADMIN_REQUIRED',

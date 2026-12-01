@@ -113,6 +113,16 @@ const EnvSchema = z
     NEXTJS_REVALIDATE_URL: z.url().optional(),
     NEXTJS_REVALIDATE_SECRET: z.string().min(16).optional(),
 
+    // Payment gateway selection. The mock is the default for tests; production
+    // requires an explicit opt-in flag before it can be used.
+    PAYMENT_PROVIDER: z.enum(['mock', 'paper']).optional(),
+    PAYMENT_ALLOW_MOCK: z.enum(['true', 'false']).default('false'),
+    PAYMENT_MOCK_WEBHOOK_SECRET: z.string().min(8).optional(),
+    PAPER_API_BASE_URL: z.url().optional(),
+    PAPER_CLIENT_ID: z.string().min(8).optional(),
+    PAPER_CLIENT_SECRET: z.string().min(8).optional(),
+    PAPER_WEBHOOK_SECRET: z.string().min(16).optional(),
+
     SUPABASE_URL: z.url().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
     SUPABASE_STORAGE_BUCKET: z.string().min(1).max(63).default('public-assets'),
@@ -175,6 +185,13 @@ const EnvSchema = z
         message: 'RESEND_API_KEY is required when MAIL_PROVIDER=resend',
       });
     }
+    if ((value.PAPER_CLIENT_ID === undefined) !== (value.PAPER_CLIENT_SECRET === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAPER_CLIENT_ID'],
+        message: 'PAPER_CLIENT_ID and PAPER_CLIENT_SECRET must be set together',
+      });
+    }
     if (value.NODE_ENV !== 'production') return;
     if (isPlaceholderSecret(value.JWT_ACCESS_SECRET))
       ctx.addIssue({
@@ -190,6 +207,8 @@ const EnvSchema = z
       });
     for (const field of [
       'NEXTJS_REVALIDATE_SECRET',
+      'PAPER_CLIENT_SECRET',
+      'PAPER_WEBHOOK_SECRET',
       'SUPABASE_SERVICE_ROLE_KEY',
       'RESEND_API_KEY',
       'GMAIL_CLIENT_SECRET',
@@ -201,6 +220,31 @@ const EnvSchema = z
           path: [field],
           message: `${field} must be a high-entropy secret, not a documented placeholder`,
         });
+      }
+    }
+    if (
+      value.PAPER_API_BASE_URL !== undefined &&
+      !value.PAPER_API_BASE_URL.startsWith('https://')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAPER_API_BASE_URL'],
+        message: 'PAPER_API_BASE_URL must use https:// in production',
+      });
+    }
+    if (value.PAYMENT_PROVIDER === 'paper') {
+      for (const field of [
+        'PAPER_CLIENT_ID',
+        'PAPER_CLIENT_SECRET',
+        'PAPER_WEBHOOK_SECRET',
+      ] as const) {
+        if (value[field] === undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: `${field} is required in production when PAYMENT_PROVIDER=paper`,
+          });
+        }
       }
     }
     if (value.CLIENT_IP_SOURCE === undefined)

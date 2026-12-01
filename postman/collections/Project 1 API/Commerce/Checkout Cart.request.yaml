@@ -1,0 +1,43 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/checkout'
+order: 6000
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: '{{$guid}}'
+    description: Unique retry key (8-128 chars); repeated requests return the original order
+body:
+  type: json
+  content: |-
+    {
+      "provinceCode": "31",
+      "shippingRecipient": "Budi Santoso",
+      "shippingPhone": "+6281234567890",
+      "shippingAddress": "Jl. Sudirman Kav. 52-53, Jakarta Selatan 12190",
+      "taxNpwp": "01.234.567.8-901.000",
+      "customerNotes": "Mohon hubungi sebelum pengiriman.",
+      "customerEmail": "customer@tsuzumi.test",
+      "customerName": "Budi Santoso"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns checkout order result', () => {
+        const json = pm.response.json();
+        pm.expect(json.data.order.id).to.be.a('string');
+        pm.environment.set('orderId', json.data.order.id);
+        if (json.data.payment) {
+          if (json.data.payment.externalInvoiceId) {
+            pm.environment.set('externalInvoiceId', json.data.payment.externalInvoiceId);
+          }
+          if (json.data.payment.idempotencyReference) {
+            pm.environment.set('paymentIdempotencyRef', json.data.payment.idempotencyReference);
+          }
+        }
+      });

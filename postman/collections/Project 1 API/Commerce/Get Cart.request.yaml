@@ -1,0 +1,17 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/cart'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns cart lines and totals', () => {
+        const json = pm.response.json();
+        pm.expect(json.data.lines).to.be.an('array');
+        pm.expect(json.data.subtotalIdr).to.be.a('number');
+        pm.expect(json.data.totalWeightKg).to.be.a('number');
+      });

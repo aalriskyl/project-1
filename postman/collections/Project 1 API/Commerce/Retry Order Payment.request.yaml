@@ -1,0 +1,27 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/orders/:id/retry-payment'
+order: 9000
+pathVariables:
+  - key: id
+    value: '{{orderId}}'
+    description: Pending order UUIDv7 whose invoice creation can be retried
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns payment retry result', () => {
+        const json = pm.response.json();
+        pm.expect(json.data.order.id).to.be.a('string');
+        if (json.data.payment) {
+          if (json.data.payment.externalInvoiceId) {
+            pm.environment.set('externalInvoiceId', json.data.payment.externalInvoiceId);
+          }
+          if (json.data.payment.idempotencyReference) {
+            pm.environment.set('paymentIdempotencyRef', json.data.payment.idempotencyReference);
+          }
+        }
+      });

@@ -1,0 +1,333 @@
+import { describe, expect, test } from 'bun:test';
+import { type Env, env, parseEnv } from '@/config/env.ts';
+import { createPaymentProvider } from '@/lib/integrations/payment/index.ts';
+import { createMockPaymentProvider } from '@/lib/integrations/payment/mock-payment-provider.ts';
+import {
+  createPaperPaymentProvider,
+  type PaperFetchFn,
+  PAPER_PRODUCTION_BASE_URL,
+  PAPER_STAGING_BASE_URL,
+} from '@/lib/integrations/payment/paper-payment-provider.ts';
+import { ServiceUnavailableError } from '@/lib/shared/errors.ts';
+import type { CreateInvoiceInput } from '@/types/payment.types.ts';
+
+const TOKEN = 'test-webhook-token-123';
+const WEBHOOK_TOKEN_HEADER = 'x-payment-webhook-token';
+const PAPER_WEBHOOK_SECRET = 'paper-live-webhook-secret-987654321';
+
+const invoice: CreateInvoiceInput = {
+  orderId: '01a00000000000000000000001',
+  orderNumber: 'ORD-20261201-0001',
+  amountIdr: 1_250_000,
+  customerId: '01a00000000000000000000099',
+  customerName: 'Test Buyer',
+  customerEmail: 'buyer@example.test',
+  customerPhone: '+6281234567890',
+  description: 'Test order',
+  shippingIdr: 50_000,
+  discountIdr: 10_000,
+  items: [
+    {
+      name: 'Genset TPG30',
+      sku: 'TPG-30',
+      quantity: 2,
+      unitPriceIdr: 605_000,
+    },
+  ],
+  idempotencyReference: '01a00000000000000000000001',
+  expiresAt: new Date('2026-12-02T10:00:00.000Z'),
+};
+
+function webhookHeaders(token: string | undefined): Headers {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (token !== undefined) headers.set(WEBHOOK_TOKEN_HEADER, token);
+  return headers;
+}
+
+describe('MockPaymentProvider', () => {
+  const provider = createMockPaymentProvider({
+    webhookToken: TOKEN,
+    now: () => new Date('2026-12-01T12:00:00.000Z'),
+  });
+
+  test('creates a deterministic invoice without network I/O', async () => {
+    const result = await provider.createInvoice(invoice);
+    expect(result.externalInvoiceId).toBe(`mock_${invoice.orderNumber}`);
+    expect(result.checkoutUrl).toContain(result.externalInvoiceId);
+    expect(result.idempotencyReference).toBe(invoice.idempotencyReference);
+    expect(result.expiresAt).toEqual(invoice.expiresAt);
+  });
+
+  test('rejects invalid webhook tokens, malformed JSON, and bad payloads', async () => {
+    const body = JSON.stringify({
+      eventId: 'evt-1',
+      type: 'paid',
+      externalInvoiceId: 'mock_ORD-1',
+      idempotencyReference: invoice.idempotencyReference,
+    });
+    expect(await provider.verifyWebhook(webhookHeaders(undefined), body)).toBeNull();
+    expect(await provider.verifyWebhook(webhookHeaders('wrong-token'), body)).toBeNull();
+    expect(await provider.verifyWebhook(webhookHeaders(TOKEN), '{bad json')).toBeNull();
+    expect(await provider.verifyWebhook(webhookHeaders(TOKEN), '{}')).toBeNull();
+  });
+
+  test('accepts a valid paid webhook and maps statuses', async () => {
+    const body = JSON.stringify({
+      eventId: 'evt-1',
+      type: 'paid',
+      externalInvoiceId: 'mock_ORD-1',
+      idempotencyReference: invoice.idempotencyReference,
+    });
+    const event = await provider.verifyWebhook(webhookHeaders(TOKEN), body);
+    expect(event?.type).toBe('paid');
+    if (event?.type !== 'paid') throw new Error('Expected a paid webhook event');
+    expect(event.paidAt).toEqual(new Date('2026-12-01T12:00:00.000Z'));
+    expect(provider.mapStatus('success')).toBe('pending');
+    expect(provider.mapStatus('paid')).toBe('paid');
+    expect(provider.mapStatus('expired')).toBe('expired');
+    expect(provider.mapStatus('failed')).toBe('failed');
+  });
+});
+
+describe('PaperPaymentProvider', () => {
+  test('throws a typed error when credentials are missing', async () => {
+    const provider = createPaperPaymentProvider({});
+    try {
+      await provider.createInvoice(invoice);
+      throw new Error('Expected provider to fail');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ServiceUnavailableError);
+      expect((err as ServiceUnavailableError).code).toBe('PAYMENT_PROVIDER_NOT_CONFIGURED');
+    }
+  });
+
+  test('creates a sales invoice with DD-MM-YYYY WIB dates, line items, and normalized PayPer URL', async () => {
+    let capturedUrl = '';
+    let capturedHeaders: Record<string, string> = {};
+    let capturedBody: Record<string, unknown> = {};
+
+    const mockFetch: PaperFetchFn = async (input, init) => {
+      capturedUrl = String(input);
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          status_code: 201,
+          data: {
+            id: '3fef1947-36e1-454a-a020-0d35c5186ebb',
+            number: invoice.orderNumber,
+            payper_url: 'stg-v2.paper.id/frTCP8B',
+            payper_payment_method_url: 'stg-v2.paper.id/Pm7Xyz1',
+            pdf_url: 'https://storage.googleapis.com/ppr-stg/test.pdf',
+            pdf_url_short: 'stg-v2.paper.id/HX5w7Z8',
+          },
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const provider = createPaperPaymentProvider({
+      clientId: 'paper-client-id-123',
+      clientSecret: 'paper-client-secret-456',
+      baseUrl: PAPER_STAGING_BASE_URL,
+      now: () => new Date('2026-12-01T18:00:00.000Z'), // 2026-12-02 01:00 WIB
+      fetchFn: mockFetch,
+    });
+
+    const result = await provider.createInvoice(invoice);
+    expect(capturedUrl).toBe(`${PAPER_STAGING_BASE_URL}/api/v1/store-invoice`);
+    expect(capturedHeaders['client_id']).toBe('paper-client-id-123');
+    expect(capturedHeaders['client_secret']).toBe('paper-client-secret-456');
+    expect(capturedBody['invoice_date']).toBe('02-12-2026');
+    expect(capturedBody['due_date']).toBe('02-12-2026');
+    expect(capturedBody['number']).toBe(invoice.orderNumber);
+    expect(capturedBody['generate_payment_link']).toBe(true);
+    expect(capturedBody['send']).toEqual({ email: false, whatsapp: false, sms: false });
+    expect(capturedBody['additional_fee']).toEqual({ delivery_fee: 50_000 });
+    expect(capturedBody['additional_discount']).toBe(10_000);
+    expect(capturedBody['additional_discount_type']).toBe('amount');
+    expect(result.externalInvoiceId).toBe('3fef1947-36e1-454a-a020-0d35c5186ebb');
+    expect(result.checkoutUrl).toBe('https://stg-v2.paper.id/Pm7Xyz1');
+    expect(result.idempotencyReference).toBe(invoice.idempotencyReference);
+  });
+
+  test('verifies Invoice Paid callback via shared token and server-side Paper.id GET check', async () => {
+    let fetchedUrl = '';
+    const mockFetch: PaperFetchFn = async (input) => {
+      fetchedUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          data: {
+            number: invoice.orderNumber,
+            status: { payment_status: 'paid', acceptance_status: 'accepted' },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const provider = createPaperPaymentProvider({
+      clientId: 'paper-client-id-123',
+      clientSecret: 'paper-client-secret-456',
+      webhookSecret: PAPER_WEBHOOK_SECRET,
+      baseUrl: PAPER_PRODUCTION_BASE_URL,
+      fetchFn: mockFetch,
+    });
+
+    const body = JSON.stringify({
+      message: 'Invoice has been paid',
+      data: {
+        invoice: {
+          id: 'afef0ea1-caa6-4123-9735-749df749642c',
+          number: invoice.orderNumber,
+          status: 'paid',
+          amount_due: 0,
+          total_amount: 1250000,
+          updated_at: '2026-12-01 05:21:16.529804427 +0700 WIB',
+        },
+      },
+    });
+
+    const event = await provider.verifyWebhook(
+      new Headers({ 'Content-Type': 'application/json' }),
+      body,
+      `https://api.example.com/v1/webhooks/payments?token=${PAPER_WEBHOOK_SECRET}`,
+    );
+
+    expect(fetchedUrl).toBe(
+      `${PAPER_PRODUCTION_BASE_URL}/api/v1/sales-invoices/afef0ea1-caa6-4123-9735-749df749642c`,
+    );
+    expect(event?.type).toBe('paid');
+    if (event?.type !== 'paid') throw new Error('Expected paid event');
+    expect(event.externalInvoiceId).toBe('afef0ea1-caa6-4123-9735-749df749642c');
+    expect(event.paidAt.toISOString()).toBe('2026-11-30T22:21:16.529Z');
+  });
+
+  test('verifies Payment In callback (bank transfer / QRIS) and rejects forged callbacks when live status is unpaid', async () => {
+    let liveStatus = 'paid';
+    const mockFetch: PaperFetchFn = async () =>
+      new Response(
+        JSON.stringify({
+          data: { status: { payment_status: liveStatus } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const provider = createPaperPaymentProvider({
+      clientId: 'paper-client-id-123',
+      clientSecret: 'paper-client-secret-456',
+      webhookSecret: PAPER_WEBHOOK_SECRET,
+      fetchFn: mockFetch,
+    });
+
+    const paymentInBody = JSON.stringify({
+      transaction_id: '1763523712486K2',
+      ref_id: 'PAY-REF/2026/12/IN/123',
+      payment_info: {
+        method: 'bank_transfer',
+        channel: 'bca_manual',
+        bank_transfer: {
+          amount: 1250000,
+          paid_at: '2026-12-01T05:16:59.511Z',
+          status: 'PAID',
+        },
+      },
+      additional_info: {
+        invoices: [{ uuid: '580efeb6-5887-4973-ab13-099e22598adf', number: invoice.orderNumber }],
+      },
+      message: 'transaction succeed',
+    });
+
+    // Valid token via header + live invoice paid -> accepted
+    const valid = await provider.verifyWebhook(
+      new Headers({ 'x-paper-webhook-token': PAPER_WEBHOOK_SECRET }),
+      paymentInBody,
+    );
+    expect(valid?.type).toBe('paid');
+    expect(valid?.eventId).toBe('1763523712486K2');
+
+    // Wrong webhook token -> rejected
+    const badToken = await provider.verifyWebhook(
+      new Headers({ 'x-paper-webhook-token': 'wrong-secret' }),
+      paymentInBody,
+    );
+    expect(badToken).toBeNull();
+
+    // Forged payload when Paper.id live API still says unpaid -> rejected
+    liveStatus = 'unpaid';
+    const forged = await provider.verifyWebhook(
+      new Headers({ 'x-paper-webhook-token': PAPER_WEBHOOK_SECRET }),
+      paymentInBody,
+    );
+    expect(forged).toBeNull();
+  });
+
+  test('maps Paper.id invoice and payment statuses accurately', () => {
+    const provider = createPaperPaymentProvider({});
+    expect(provider.mapStatus('PAID')).toBe('paid');
+    expect(provider.mapStatus('settled')).toBe('paid');
+    expect(provider.mapStatus('overdue')).toBe('expired');
+    expect(provider.mapStatus('expired')).toBe('expired');
+    expect(provider.mapStatus('cancelled')).toBe('failed');
+    expect(provider.mapStatus('failed')).toBe('failed');
+    expect(provider.mapStatus('unpaid')).toBe('pending');
+    expect(provider.mapStatus('partially_paid')).toBe('pending');
+  });
+});
+
+describe('createPaymentProvider', () => {
+  test('selects the mock provider for tests and an explicit mock setting', () => {
+    expect(createPaymentProvider(env).name).toBe('mock');
+    expect(createPaymentProvider({ ...env, PAYMENT_PROVIDER: 'mock' }).name).toBe('mock');
+  });
+
+  test('selects the paper adapter when client credentials are present', () => {
+    const provider = createPaymentProvider({
+      ...env,
+      NODE_ENV: 'development',
+      PAYMENT_PROVIDER: 'paper',
+      PAPER_CLIENT_ID: 'paper-client-id-123',
+      PAPER_CLIENT_SECRET: 'paper-client-secret-456',
+    });
+    expect(provider.name).toBe('paper');
+  });
+
+  test('falls back to a provider that fails only when used', async () => {
+    const provider = createPaymentProvider({
+      ...env,
+      NODE_ENV: 'development',
+      PAYMENT_PROVIDER: 'paper',
+      PAPER_CLIENT_ID: undefined,
+      PAPER_CLIENT_SECRET: undefined,
+    });
+    expect(provider.name).toBe('unconfigured');
+    try {
+      await provider.createInvoice(invoice);
+      throw new Error('Expected provider to fail');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ServiceUnavailableError);
+      expect((err as ServiceUnavailableError).code).toBe('PAYMENT_PROVIDER_NOT_CONFIGURED');
+    }
+  });
+
+  test('refuses the mock in production without an explicit opt-in', () => {
+    const production: Env = {
+      ...env,
+      NODE_ENV: 'production',
+      PAYMENT_PROVIDER: 'mock',
+      PAYMENT_ALLOW_MOCK: 'false',
+    };
+    expect(() => createPaymentProvider(production)).toThrow(ServiceUnavailableError);
+    expect(createPaymentProvider({ ...production, PAYMENT_ALLOW_MOCK: 'true' }).name).toBe('mock');
+  });
+
+  test('requires PAPER_CLIENT_ID and PAPER_CLIENT_SECRET to be set together', () => {
+    expect(() =>
+      parseEnv({
+        DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
+        JWT_ACCESS_SECRET: '0123456789abcdef0123456789abcdef',
+        PAPER_CLIENT_ID: 'paper-client-only',
+      }),
+    ).toThrow(/PAPER_CLIENT_ID/);
+  });
+});

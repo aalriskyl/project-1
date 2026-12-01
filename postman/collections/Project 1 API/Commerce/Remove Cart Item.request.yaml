@@ -1,0 +1,15 @@
+$kind: http-request
+method: DELETE
+url: '{{baseUrl}}/v1/cart/items/:productId'
+order: 4000
+pathVariables:
+  - key: productId
+    value: '{{productId}}'
+    description: Product UUIDv7 to remove from the cart
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 204 No Content', () => {
+        pm.response.to.have.status(204);
+      });
