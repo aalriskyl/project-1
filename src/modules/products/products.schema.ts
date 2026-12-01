@@ -166,14 +166,6 @@ export const ProductDetailSchema = ProductCardSchema.extend({
   descriptionMd: z.string().nullable(),
   ...SeoMetadataResponseFields,
   media: z.array(ProductMediaItemSchema),
-  youtubeUrl: z.string().nullable().openapi({
-    example: 'https://youtu.be/hM4AazALp3E',
-    description: 'First YouTube video link from product media, or null if none exists',
-  }),
-  youtubeUrls: z.array(z.string()).openapi({
-    example: ['https://youtu.be/hM4AazALp3E'],
-    description: 'All YouTube video links from product media',
-  }),
   specs: ProductSpecsSchema,
   customSpecs: ProductCustomSpecsSchema,
   effectiveSpecSchema: z.array(SpecFieldDefSchema),

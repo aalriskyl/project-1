@@ -421,14 +421,15 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
     const fuzzyProdPage = ProductCursorPageSchema.parse(await fuzzyProdRes.json());
     expect(fuzzyProdPage.data).toHaveLength(2);
 
-    // 7. Single-hop detail returns spareparts & YouTube links by default, plus optional ?include=related
+    // 7. Single-hop detail returns spareparts & video media by default, plus optional ?include=related
     const defaultDetailRes = await testApp.request(`/v1/products/${prod1.slug}`);
     expect(defaultDetailRes.status).toBe(200);
     const defaultDetail = ProductDetailEnvelopeSchema.parse(await defaultDetailRes.json()).data;
     expect(defaultDetail.spareparts).toHaveLength(1);
     expect(defaultDetail.spareparts?.[0]?.note).toBe('Replace every 250 hours');
-    expect(defaultDetail.youtubeUrl).toBe('https://www.youtube.com/watch?v=ObH3ZNu6OFU');
-    expect(defaultDetail.youtubeUrls).toEqual(['https://www.youtube.com/watch?v=ObH3ZNu6OFU']);
+    expect(
+      defaultDetail.media.some((m) => m.type === 'video' && m.url.includes('youtube.com')),
+    ).toBe(true);
     expect(defaultDetail.related).toBeUndefined();
 
     const detailRes = await testApp.request(
@@ -441,23 +442,20 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
     expect(detail.related).toHaveLength(1);
     expect(detail.related?.[0]?.id).toBe(prod2.id);
 
-    // Public UUID lookup also includes spareparts & YouTube links by default
+    // Public UUID lookup also includes spareparts & video media by default
     const byIdRes = await testApp.request(`/v1/products/by-id/${prod1.id}`);
     expect(byIdRes.status).toBe(200);
     const byId = ProductDetailEnvelopeSchema.parse(await byIdRes.json()).data;
     expect(byId.id).toBe(prod1.id);
     expect(byId.slug).toBe(prod1.slug);
     expect(byId.spareparts).toHaveLength(1);
-    expect(byId.youtubeUrl).toBe('https://www.youtube.com/watch?v=ObH3ZNu6OFU');
-    expect(byId.youtubeUrls).toEqual(['https://www.youtube.com/watch?v=ObH3ZNu6OFU']);
+    expect(byId.media.some((m) => m.type === 'video' && m.url.includes('youtube.com'))).toBe(true);
 
-    // Product without YouTube media returns youtubeUrl: null and youtubeUrls: []
-    const noVideoRes = await testApp.request(`/v1/products/by-id/${prod2.id}`);
-    expect(noVideoRes.status).toBe(200);
-    const noVideo = ProductDetailEnvelopeSchema.parse(await noVideoRes.json()).data;
-    expect(noVideo.youtubeUrl).toBeNull();
-    expect(noVideo.youtubeUrls).toEqual([]);
-    expect(noVideo.spareparts).toEqual([]);
+    // Product without spareparts returns spareparts: []
+    const noSparepartsRes = await testApp.request(`/v1/products/by-id/${prod2.id}`);
+    expect(noSparepartsRes.status).toBe(200);
+    const noSpareparts = ProductDetailEnvelopeSchema.parse(await noSparepartsRes.json()).data;
+    expect(noSpareparts.spareparts).toEqual([]);
     expect((await testApp.request(`/v1/products/by-id/${generateId()}`)).status).toBe(404);
     expect((await testApp.request('/v1/products/by-id/not-a-uuid')).status).toBe(422);
 

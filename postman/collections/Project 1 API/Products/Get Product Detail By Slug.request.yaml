@@ -1,10 +1,29 @@
 $kind: http-request
 method: GET
-url: '{{baseUrl}}/v1/products/:slug?include=spareparts,related'
+url: '{{baseUrl}}/v1/products/:slug?include=related'
 order: 2000
+description: 'Fetch full product detail by slug. Compatible spareparts and YouTube videos (in media[]) are returned by default; pass ?include=related for recommended products.'
 pathVariables:
   - key: slug
-    value: genset-30-kva-silent-diesel-tsuzumi-tpg30
+    value: genset-silent-diesel-9-kva-7-5-kw-1-phase-tdg10000s
+    description: Product slug (example has compatible spareparts and a YouTube video)
 queryParams:
   - key: include
-    value: spareparts,related
+    value: related
+    description: Optional comma-separated extras (related; spareparts is included by default)
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns product detail with spareparts and media', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.media).to.be.an('array');
+        pm.expect(json.data.spareparts).to.be.an('array');
+        if (json.data.id) {
+          pm.environment.set('productId', json.data.id);
+        }
+      });

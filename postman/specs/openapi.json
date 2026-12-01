@@ -2961,7 +2961,7 @@
           "Products"
         ],
         "summary": "Get Product by ID",
-        "description": "Public product lookup by UUID with media, YouTube links (`youtubeUrl`, `youtubeUrls`), specs, dimensions, SEO metadata, and compatible `spareparts`.",
+        "description": "Public product lookup by UUID with media (images & YouTube videos), specs, dimensions, SEO metadata, and compatible `spareparts`.",
         "operationId": "productsGetByIdId",
         "parameters": [
           {
@@ -3044,7 +3044,7 @@
           "Products"
         ],
         "summary": "Get Product by Slug",
-        "description": "Fetch full product detail by slug (media, `youtubeUrl`/`youtubeUrls`, specs, dimensions, SEO metadata, compatible `spareparts` by default, and optional `related` via `?include=related`).",
+        "description": "Fetch full product detail by slug (media including YouTube videos, specs, dimensions, SEO metadata, compatible `spareparts` by default, and optional `related` via `?include=related`).",
         "operationId": "productsGetSlug",
         "parameters": [
           {
@@ -10904,24 +10904,6 @@
                   "$ref": "#/components/schemas/ProductMediaItem"
                 }
               },
-              "youtubeUrl": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "example": "https://youtu.be/hM4AazALp3E",
-                "description": "First YouTube video link from product media, or null if none exists"
-              },
-              "youtubeUrls": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "example": [
-                  "https://youtu.be/hM4AazALp3E"
-                ],
-                "description": "All YouTube video links from product media"
-              },
               "specs": {
                 "$ref": "#/components/schemas/ProductSpecs"
               },
@@ -10959,8 +10941,6 @@
               "noIndex",
               "ogImageUrl",
               "media",
-              "youtubeUrl",
-              "youtubeUrls",
               "specs",
               "customSpecs",
               "effectiveSpecSchema",

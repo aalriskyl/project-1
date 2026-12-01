@@ -309,30 +309,6 @@ function normalizeMediaItems(items: readonly ProductMediaItemInput[]): {
   };
 }
 
-const YOUTUBE_HOSTS = new Set([
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'youtu.be',
-  'www.youtube-nocookie.com',
-]);
-
-function extractYoutubeUrls(media: readonly ProductMediaItemRow[]): string[] {
-  const urls: string[] = [];
-  for (const item of media) {
-    if (item.type !== 'video') continue;
-    try {
-      const parsed = new URL(item.url);
-      if (parsed.protocol === 'https:' && YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase())) {
-        urls.push(item.url);
-      }
-    } catch {
-      // Ignore malformed stored URLs without failing serialization.
-    }
-  }
-  return urls;
-}
-
 function normalizeCustomSpecs(items: readonly ProductCustomSpecItem[]): ProductCustomSpecRow[] {
   return items.map((item) => ({
     label: item.label,
@@ -430,7 +406,6 @@ export function createProductsService(
       readonly publicView?: boolean;
     },
   ): ProductDetail {
-    const youtubeUrls = extractYoutubeUrls(row.media);
     const detail = {
       ...serializeProductCard({
         ...row,
@@ -450,8 +425,6 @@ export function createProductsService(
         url: m.url,
         ...(m.altText !== undefined ? { altText: m.altText } : {}),
       })),
-      youtubeUrl: youtubeUrls[0] ?? null,
-      youtubeUrls,
       specs: { ...row.specs },
       customSpecs: row.customSpecs.map((item) => ({
         label: item.label,

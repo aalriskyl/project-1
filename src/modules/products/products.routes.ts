@@ -138,7 +138,7 @@ const getProductByIdRoute = createRoute({
   tags: ['Products'],
   summary: 'Get Product by ID',
   description:
-    'Public product lookup by UUID with media, YouTube links (`youtubeUrl`, `youtubeUrls`), specs, dimensions, SEO metadata, and compatible `spareparts`.',
+    'Public product lookup by UUID with media (images & YouTube videos), specs, dimensions, SEO metadata, and compatible `spareparts`.',
   request: { params: ProductIdParamSchema },
   responses: {
     200: {
@@ -162,7 +162,7 @@ const getProductBySlugRoute = createRoute({
   tags: ['Products'],
   summary: 'Get Product by Slug',
   description:
-    'Fetch full product detail by slug (media, `youtubeUrl`/`youtubeUrls`, specs, dimensions, SEO metadata, compatible `spareparts` by default, and optional `related` via `?include=related`).',
+    'Fetch full product detail by slug (media including YouTube videos, specs, dimensions, SEO metadata, compatible `spareparts` by default, and optional `related` via `?include=related`).',
   request: {
     params: ProductSlugParamSchema,
     query: GetProductDetailQuerySchema,
