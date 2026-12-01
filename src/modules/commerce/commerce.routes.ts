@@ -2,7 +2,7 @@ import { OpenAPIHono, z } from '@hono/zod-openapi';
 import { createNamedRoute } from '@/lib/api/openapi.ts';
 const createRoute = createNamedRoute('commerce');
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
-import { ok } from '@/lib/api/response.ts';
+import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import type { MiddlewareHandler } from 'hono';
@@ -16,8 +16,9 @@ import {
   CheckoutBodySchema,
   CheckoutResultEnvelopeSchema,
   IdempotencyKeyHeaderSchema,
+  ListOrdersQuerySchema,
+  OrderCursorPageSchema,
   OrderEnvelopeSchema,
-  OrderListEnvelopeSchema,
   UpdateCartItemBodySchema,
 } from '@/modules/commerce/commerce.schema.ts';
 
@@ -170,15 +171,22 @@ export function createPublicCommerceRoutes(
     method: 'get',
     path: '/orders',
     tags: ['Commerce'],
-    summary: 'List my orders',
+    summary: 'List my orders (Daftar Transaksi)',
+    description:
+      'Cursor-paginated customer orders filtered by UI tab (`all`, `ongoing`, `completed`, `cancelled`) or exact `status`, hydrated with line items and latest payment link.',
     security: [{ BearerAuth: [] }],
+    request: { query: ListOrdersQuerySchema },
     responses: {
       200: {
-        description: 'Orders',
-        content: { 'application/json': { schema: OrderListEnvelopeSchema } },
+        description: 'Paginated orders',
+        content: { 'application/json': { schema: OrderCursorPageSchema } },
       },
       401: {
         description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Invalid query parameters or cursor',
         content: { 'application/json': { schema: ErrorResponseSchema } },
       },
     },
@@ -188,12 +196,12 @@ export function createPublicCommerceRoutes(
     method: 'get',
     path: '/orders/{id}',
     tags: ['Commerce'],
-    summary: 'Get order',
+    summary: 'Get order detail',
     security: [{ BearerAuth: [] }],
     request: { params: z.object({ id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }) }) },
     responses: {
       200: {
-        description: 'Order',
+        description: 'Order with items and latest payment',
         content: { 'application/json': { schema: OrderEnvelopeSchema } },
       },
       401: {
@@ -202,6 +210,63 @@ export function createPublicCommerceRoutes(
       },
       404: {
         description: 'Not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
+  const cancelOrderRoute = createRoute({
+    method: 'post',
+    path: '/orders/{id}/cancel',
+    tags: ['Commerce'],
+    summary: 'Cancel my unpaid order',
+    description:
+      'Cancels an awaiting_quote or pending_payment order owned by the authenticated user and releases any reserved stock.',
+    security: [{ BearerAuth: [] }],
+    request: { params: z.object({ id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }) }) },
+    responses: {
+      200: {
+        description: 'Cancelled order',
+        content: { 'application/json': { schema: OrderEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      409: {
+        description: 'Order cannot be cancelled in its current state',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
+  const completeOrderRoute = createRoute({
+    method: 'post',
+    path: '/orders/{id}/complete',
+    tags: ['Commerce'],
+    summary: 'Confirm order received',
+    description: 'Transitions a shipped order owned by the authenticated user to completed.',
+    security: [{ BearerAuth: [] }],
+    request: { params: z.object({ id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }) }) },
+    responses: {
+      200: {
+        description: 'Completed order',
+        content: { 'application/json': { schema: OrderEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      409: {
+        description: 'Order is not shipped',
         content: { 'application/json': { schema: ErrorResponseSchema } },
       },
     },
@@ -276,16 +341,27 @@ export function createPublicCommerceRoutes(
     })
     .openapi(listOrdersRoute, async (c) => {
       const user = getRequiredUser(c);
-      const data = await commerceService.listOrders(user.id);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return c.json(ok(data as any, 'Orders retrieved'), 200);
+      const query = c.req.valid('query');
+      const page = await commerceService.listOrders(user.id, query);
+      return c.json(okPage(page, 'Orders retrieved'), 200);
     })
     .openapi(getOrderRoute, async (c) => {
       const user = getRequiredUser(c);
       const params = c.req.valid('param');
       const data = await commerceService.getOrder(user.id, params.id);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return c.json(ok(data as any, 'Order retrieved'), 200);
+      return c.json(ok(data, 'Order retrieved'), 200);
+    })
+    .openapi(cancelOrderRoute, async (c) => {
+      const user = getRequiredUser(c);
+      const params = c.req.valid('param');
+      const data = await commerceService.cancelOrder(user.id, params.id);
+      return c.json(ok(data, 'Order cancelled'), 200);
+    })
+    .openapi(completeOrderRoute, async (c) => {
+      const user = getRequiredUser(c);
+      const params = c.req.valid('param');
+      const data = await commerceService.completeOrder(user.id, params.id);
+      return c.json(ok(data, 'Order completed'), 200);
     })
     .openapi(retryPaymentRoute, async (c) => {
       const user = getRequiredUser(c);

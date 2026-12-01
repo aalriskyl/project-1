@@ -36,9 +36,7 @@ export function createInMemoryCommerceState(): InMemoryCommerceState {
   };
 }
 
-export function createInMemoryCommerceRepository(
-  state: InMemoryCommerceState,
-): CommerceRepository {
+export function createInMemoryCommerceRepository(state: InMemoryCommerceState): CommerceRepository {
   function cartLine(userId: string, productId: string, quantity: number): CartLine {
     const product = state.products.get(productId);
     if (product === undefined) throw new ConflictError('Product not found', 'PRODUCT_UNAVAILABLE');
@@ -132,27 +130,46 @@ export function createInMemoryCommerceRepository(
     },
 
     async createOrder(order: NewOrder, items: readonly NewOrderItem[]) {
-      state.orders.set(order.id, order as OrderRow);
+      const now = new Date();
+      const row = {
+        ...order,
+        createdAt: order.createdAt ?? now,
+        updatedAt: order.updatedAt ?? now,
+      } as OrderRow;
+      state.orders.set(order.id, row);
       state.orderItems.set(
         order.id,
-        items.map((item) => ({ ...item, createdAt: new Date() }) as OrderItemRow),
+        items.map((item) => ({ ...item, createdAt: now }) as OrderItemRow),
       );
-      return order as OrderRow;
+      return row;
     },
 
     async createOrderWithStockReservation(order: NewOrder, items: readonly NewOrderItem[]) {
       assertStock(items);
       decrementStock(items);
-      state.orders.set(order.id, order as OrderRow);
+      const now = new Date();
+      const row = {
+        ...order,
+        createdAt: order.createdAt ?? now,
+        updatedAt: order.updatedAt ?? now,
+      } as OrderRow;
+      state.orders.set(order.id, row);
       state.orderItems.set(
         order.id,
-        items.map((item) => ({ ...item, createdAt: new Date() }) as OrderItemRow),
+        items.map((item) => ({ ...item, createdAt: now }) as OrderItemRow),
       );
-      return order as OrderRow;
+      return row;
     },
 
     async insertPaymentTransaction(record: NewPaymentTransaction) {
-      const row = { ...record, createdAt: new Date(), updatedAt: new Date() } as PaymentTransactionRow;
+      const now = new Date();
+      const row = {
+        ...record,
+        paidAt: record.paidAt ?? null,
+        rawWebhookPayload: record.rawWebhookPayload ?? null,
+        createdAt: record.createdAt ?? now,
+        updatedAt: record.updatedAt ?? now,
+      } as PaymentTransactionRow;
       state.payments.set(row.id, row);
       return row;
     },
@@ -228,17 +245,65 @@ export function createInMemoryCommerceRepository(
       }
     },
 
+    async cancelOrder(orderId, releaseStock) {
+      const existing = state.orders.get(orderId);
+      if (existing === undefined) return null;
+      if (releaseStock) {
+        const items = state.orderItems.get(orderId) ?? [];
+        for (const item of items) {
+          const product = state.products.get(item.productId);
+          if (product !== undefined) {
+            state.products.set(product.id, { ...product, stock: product.stock + item.quantity });
+          }
+        }
+      }
+      for (const [payId, payment] of state.payments) {
+        if (payment.orderId === orderId && payment.status === 'pending') {
+          state.payments.set(payId, { ...payment, status: 'expired', updatedAt: new Date() });
+        }
+      }
+      const updated = {
+        ...existing,
+        status: 'cancelled',
+        stockReserved: false,
+        updatedAt: new Date(),
+      };
+      state.orders.set(orderId, updated);
+      return updated;
+    },
+
     async findOrderForUser(userId, orderId) {
       const order = state.orders.get(orderId);
       if (order === undefined || order.userId !== userId) return null;
-      return { order, items: state.orderItems.get(orderId) ?? [] };
+      const payment =
+        [...state.payments.values()].reverse().find((p) => p.orderId === orderId) ?? null;
+      return { order, items: state.orderItems.get(orderId) ?? [], payment };
     },
 
-    async listOrdersForUser(userId, limit) {
-      return [...state.orders.values()]
-        .filter((order) => order.userId === userId)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-        .slice(0, limit);
+    async listOrdersForUser(userId, filter) {
+      let rows = [...state.orders.values()].filter((order) => order.userId === userId);
+      if (filter.statuses !== undefined && filter.statuses.length > 0) {
+        const allowed = new Set(filter.statuses);
+        rows = rows.filter((order) => allowed.has(order.status));
+      }
+      rows.sort(
+        (a, b) =>
+          b.createdAt.getTime() - a.createdAt.getTime() || (b.id > a.id ? 1 : b.id < a.id ? -1 : 0),
+      );
+      if (filter.cursor !== undefined) {
+        const curTime = filter.cursor.createdAt.getTime();
+        const curId = filter.cursor.id;
+        rows = rows.filter(
+          (order) =>
+            order.createdAt.getTime() < curTime ||
+            (order.createdAt.getTime() === curTime && order.id < curId),
+        );
+      }
+      return rows.slice(0, filter.limit + 1).map((order) => ({
+        order,
+        items: state.orderItems.get(order.id) ?? [],
+        payment: [...state.payments.values()].reverse().find((p) => p.orderId === order.id) ?? null,
+      }));
     },
   };
 }

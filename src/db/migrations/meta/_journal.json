@@ -176,6 +176,13 @@
       "when": 1796098042589,
       "tag": "0024_nervous_whizzer",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796110031257,
+      "tag": "0025_red_warpath",
+      "breakpoints": true
     }
   ]
 }

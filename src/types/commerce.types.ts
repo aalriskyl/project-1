@@ -8,6 +8,8 @@ import type {
   PaymentTransactionRow,
   ShippingZoneRow,
 } from '@/db/schema/commerce.ts';
+import type { DecodedCursor } from '@/lib/api/pagination.ts';
+
 export interface CheckoutProduct {
   readonly id: string;
   readonly name: string;
@@ -37,6 +39,13 @@ export interface CartLine {
 export interface OrderWithItems {
   readonly order: OrderRow;
   readonly items: readonly OrderItemRow[];
+  readonly payment: PaymentTransactionRow | null;
+}
+
+export interface ListUserOrdersFilter {
+  readonly statuses?: readonly string[];
+  readonly limit: number;
+  readonly cursor?: DecodedCursor;
 }
 
 /** Data access only. All business rules live in the service layer. */
@@ -78,16 +87,25 @@ export interface CommerceRepository {
   ): Promise<OrderRow | null>;
   updateOrderTotals(
     orderId: string,
-    totals: { readonly shippingIdr: number; readonly discountIdr: number; readonly totalIdr: number },
+    totals: {
+      readonly shippingIdr: number;
+      readonly discountIdr: number;
+      readonly totalIdr: number;
+    },
   ): Promise<OrderRow | null>;
   reserveStockForOrder(
     orderId: string,
     items: readonly { readonly productId: string; readonly quantity: number }[],
   ): Promise<OrderRow>;
   releaseStockForOrder(orderId: string): Promise<void>;
+  /** Atomically cancels an order, releases reserved stock when requested, and expires pending payments. */
+  cancelOrder(orderId: string, releaseStock: boolean): Promise<OrderRow | null>;
 
   findOrderForUser(userId: string, orderId: string): Promise<OrderWithItems | null>;
-  listOrdersForUser(userId: string, limit: number): Promise<readonly OrderRow[]>;
+  listOrdersForUser(
+    userId: string,
+    filter: ListUserOrdersFilter,
+  ): Promise<readonly OrderWithItems[]>;
 }
 
-export type { CartItemRow, OrderRow, PaymentTransactionRow, ShippingZoneRow };
+export type { CartItemRow, OrderItemRow, OrderRow, PaymentTransactionRow, ShippingZoneRow };

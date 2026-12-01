@@ -1,0 +1,29 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/warranties?status=all&limit=20'
+order: 1000
+queryParams:
+  - key: status
+    value: all
+    description: Effective status filter (all, active, expired, voided)
+  - key: limit
+    value: '20'
+    description: Items per page (1..100, default 20)
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Opaque cursor from previous page meta.nextCursor
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns paginated warranties', () => {
+        const json = pm.response.json();
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('warrantyId', json.data[0].id);
+        }
+      });

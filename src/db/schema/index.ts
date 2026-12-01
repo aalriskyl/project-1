@@ -11,3 +11,4 @@ export * from '@/db/schema/redirects.ts';
 export * from '@/db/schema/refresh-tokens.ts';
 export * from '@/db/schema/users.ts';
 export * from '@/db/schema/mail-outbox.ts';
+export * from '@/db/schema/warranties.ts';

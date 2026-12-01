@@ -2961,7 +2961,7 @@
           "Products"
         ],
         "summary": "Get Product by ID",
-        "description": "Public product lookup by UUID for clients that already have an id from lists or RFQs.",
+        "description": "Public product lookup by UUID with media, YouTube links (`youtubeUrl`, `youtubeUrls`), specs, dimensions, SEO metadata, and compatible `spareparts`.",
         "operationId": "productsGetByIdId",
         "parameters": [
           {
@@ -3044,7 +3044,7 @@
           "Products"
         ],
         "summary": "Get Product by Slug",
-        "description": "Fetch full product detail by slug (media, specs, dimensions, SEO metadata, optional `spareparts` & `related`).",
+        "description": "Fetch full product detail by slug (media, `youtubeUrl`/`youtubeUrls`, specs, dimensions, SEO metadata, compatible `spareparts` by default, and optional `related` via `?include=related`).",
         "operationId": "productsGetSlug",
         "parameters": [
           {
@@ -7848,11 +7848,11 @@
       "get": {
         "responses": {
           "200": {
-            "description": "Orders",
+            "description": "Paginated orders",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrderListEnvelope"
+                  "$ref": "#/components/schemas/OrderCursorPage"
                 }
               }
             }
@@ -7879,6 +7879,16 @@
           },
           "413": {
             "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters or cursor",
             "content": {
               "application/json": {
                 "schema": {
@@ -7916,15 +7926,82 @@
         "tags": [
           "Commerce"
         ],
-        "summary": "List my orders",
-        "operationId": "commerceGetOrders"
+        "summary": "List my orders (Daftar Transaksi)",
+        "description": "Cursor-paginated customer orders filtered by UI tab (`all`, `ongoing`, `completed`, `cancelled`) or exact `status`, hydrated with line items and latest payment link.",
+        "operationId": "commerceGetOrders",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Opaque cursor returned from the previous page"
+            },
+            "required": false,
+            "description": "Opaque cursor returned from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "ongoing",
+                "completed",
+                "cancelled"
+              ],
+              "default": "all",
+              "description": "Daftar Transaksi tab filter: all (Semua), ongoing (Sedang Berlangsung), completed (Selesai), cancelled (Dibatalkan)",
+              "example": "all"
+            },
+            "required": false,
+            "description": "Daftar Transaksi tab filter: all (Semua), ongoing (Sedang Berlangsung), completed (Selesai), cancelled (Dibatalkan)",
+            "name": "tab",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "awaiting_quote",
+                "pending_payment",
+                "paid",
+                "processing",
+                "shipped",
+                "completed",
+                "cancelled",
+                "expired"
+              ],
+              "description": "Optional exact order status filter (overrides tab when provided)"
+            },
+            "required": false,
+            "description": "Optional exact order status filter (overrides tab when provided)",
+            "name": "status",
+            "in": "query"
+          }
+        ]
       }
     },
     "/v1/orders/{id}": {
       "get": {
         "responses": {
           "200": {
-            "description": "Order",
+            "description": "Order with items and latest payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -8002,8 +8079,224 @@
         "tags": [
           "Commerce"
         ],
-        "summary": "Get order",
+        "summary": "Get order detail",
         "operationId": "commerceGetOrdersId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/v1/orders/{id}/cancel": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Cancelled order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Order cannot be cancelled in its current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Commerce"
+        ],
+        "summary": "Cancel my unpaid order",
+        "description": "Cancels an awaiting_quote or pending_payment order owned by the authenticated user and releases any reserved stock.",
+        "operationId": "commercePostOrdersIdCancel",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/v1/orders/{id}/complete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Completed order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Order is not shipped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Commerce"
+        ],
+        "summary": "Confirm order received",
+        "description": "Transitions a shipped order owned by the authenticated user to completed.",
+        "operationId": "commercePostOrdersIdComplete",
         "parameters": [
           {
             "schema": {
@@ -8282,6 +8575,634 @@
           }
         }
       }
+    },
+    "/v1/warranties": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Customer warranties retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyCursorPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Warranties"
+        ],
+        "summary": "List my warranties (Garansi)",
+        "description": "Read-only cursor-paginated list of warranty cards issued to the authenticated customer, with effective status calculation.",
+        "operationId": "warrantiesGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Opaque cursor returned from the previous page"
+            },
+            "required": false,
+            "description": "Opaque cursor returned from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "expired",
+                "voided"
+              ],
+              "default": "all",
+              "description": "Filter customer warranties by effective status (all, active, expired, voided)",
+              "example": "all"
+            },
+            "required": false,
+            "description": "Filter customer warranties by effective status (all, active, expired, voided)",
+            "name": "status",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/warranties/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Warranty retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Warranty not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Warranties"
+        ],
+        "summary": "Get warranty detail",
+        "description": "Fetch a single warranty card by ID (enforces owner or admin access).",
+        "operationId": "warrantiesGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000001"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/v1/admin/warranties": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Warranties retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyCursorPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Warranties"
+        ],
+        "summary": "Admin: List Warranties",
+        "description": "List all issued warranty cards with filters and cursor pagination.",
+        "operationId": "adminwarrantiesGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Opaque cursor returned from the previous page"
+            },
+            "required": false,
+            "description": "Opaque cursor returned from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "expired",
+                "voided"
+              ],
+              "default": "all",
+              "description": "Filter customer warranties by effective status (all, active, expired, voided)",
+              "example": "all"
+            },
+            "required": false,
+            "description": "Filter customer warranties by effective status (all, active, expired, voided)",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "userId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "productId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "orderId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "description": "Search by warranty code or serial number"
+            },
+            "required": false,
+            "description": "Search by warranty code or serial number",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Warranty issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced user, product, or order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Warranty code already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Warranties"
+        ],
+        "summary": "Admin: Issue Warranty Card",
+        "description": "Issue a warranty card for a customer and product (optionally linked to an order).",
+        "operationId": "adminwarrantiesPost",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminWarrantyBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/warranties/{id}": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Warranty updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Warranty not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Warranties"
+        ],
+        "summary": "Admin: Update Warranty Card",
+        "description": "Update warranty status (active, expired, voided), serial number, expiry, or notes.",
+        "operationId": "adminwarrantiesPatchId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000001"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdminWarrantyBody"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "openapi": "3.1.0",
@@ -8374,6 +9295,8 @@
               "PRODUCT_UNAVAILABLE",
               "INVALID_ORDER_STATE",
               "ORDER_NOT_FOUND",
+              "WARRANTY_NOT_FOUND",
+              "WARRANTY_CODE_ALREADY_EXISTS",
               "PAYLOAD_TOO_LARGE",
               "REQUEST_TIMEOUT",
               "ADMIN_REQUIRED",
@@ -9981,6 +10904,24 @@
                   "$ref": "#/components/schemas/ProductMediaItem"
                 }
               },
+              "youtubeUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "https://youtu.be/hM4AazALp3E",
+                "description": "First YouTube video link from product media, or null if none exists"
+              },
+              "youtubeUrls": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "https://youtu.be/hM4AazALp3E"
+                ],
+                "description": "All YouTube video links from product media"
+              },
               "specs": {
                 "$ref": "#/components/schemas/ProductSpecs"
               },
@@ -10018,6 +10959,8 @@
               "noIndex",
               "ogImageUrl",
               "media",
+              "youtubeUrl",
+              "youtubeUrls",
               "specs",
               "customSpecs",
               "effectiveSpecSchema",
@@ -12714,7 +13657,7 @@
         ],
         "additionalProperties": false
       },
-      "OrderListEnvelope": {
+      "OrderCursorPage": {
         "type": "object",
         "properties": {
           "success": {
@@ -12730,12 +13673,288 @@
           },
           "data": {
             "type": "array",
-            "items": {}
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
           }
         },
         "required": [
           "success",
-          "data"
+          "data",
+          "meta"
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checkoutMode": {
+            "type": "string",
+            "enum": [
+              "instant",
+              "quote"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_quote",
+              "pending_payment",
+              "paid",
+              "processing",
+              "shipped",
+              "completed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "subtotalIdr": {
+            "type": "integer"
+          },
+          "shippingIdr": {
+            "type": "integer"
+          },
+          "discountIdr": {
+            "type": "integer"
+          },
+          "totalIdr": {
+            "type": "integer"
+          },
+          "totalWeightKg": {
+            "type": "string"
+          },
+          "shippingZoneId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "shippingRecipient": {
+            "type": "string"
+          },
+          "shippingPhone": {
+            "type": "string"
+          },
+          "shippingAddress": {
+            "type": "string"
+          },
+          "taxNpwp": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customerNotes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "adminQuoteNotes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stockReserved": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          },
+          "payment": {
+            "$ref": "#/components/schemas/OrderPaymentSummary"
+          }
+        },
+        "required": [
+          "id",
+          "orderNumber",
+          "userId",
+          "checkoutMode",
+          "status",
+          "subtotalIdr",
+          "shippingIdr",
+          "discountIdr",
+          "totalIdr",
+          "totalWeightKg",
+          "shippingZoneId",
+          "shippingRecipient",
+          "shippingPhone",
+          "shippingAddress",
+          "taxNpwp",
+          "customerNotes",
+          "adminQuoteNotes",
+          "stockReserved",
+          "createdAt",
+          "updatedAt",
+          "items",
+          "payment"
+        ]
+      },
+      "OrderItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productNameSnapshot": {
+            "type": "string"
+          },
+          "skuSnapshot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unitPriceIdr": {
+            "type": "integer"
+          },
+          "weightKgSnapshot": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "lineTotalIdr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "productId",
+          "productNameSnapshot",
+          "skuSnapshot",
+          "unitPriceIdr",
+          "weightKgSnapshot",
+          "quantity",
+          "lineTotalIdr"
+        ]
+      },
+      "OrderPaymentSummary": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "externalInvoiceId": {
+            "type": "string"
+          },
+          "checkoutUrl": {
+            "type": "string"
+          },
+          "amountIdr": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "expired",
+              "failed"
+            ]
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "externalInvoiceId",
+          "checkoutUrl",
+          "amountIdr",
+          "status",
+          "paidAt",
+          "expiresAt"
         ]
       },
       "OrderEnvelope": {
@@ -12757,10 +13976,10 @@
           }
         },
         "required": [
-          "success"
+          "success",
+          "data"
         ]
       },
-      "Order": {},
       "ApproveQuoteBody": {
         "type": "object",
         "properties": {
@@ -12781,6 +14000,350 @@
           "shippingIdr",
           "discountIdr"
         ],
+        "additionalProperties": false
+      },
+      "WarrantyCursorPage": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Warranty"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ]
+      },
+      "Warranty": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "warrantyCode": {
+            "type": "string",
+            "example": "WRN-20261201-01A23068"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serialNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "TSZ-TPG30-2026-0001"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "voided"
+            ],
+            "example": "active"
+          },
+          "effectiveStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "voided"
+            ],
+            "example": "active",
+            "description": "Computed status (returns expired when stored status is active but expiresAt has passed)"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "coverageNotes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "certificateUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product": {
+            "$ref": "#/components/schemas/WarrantyProductSummary"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "warrantyCode",
+          "userId",
+          "productId",
+          "orderId",
+          "orderNumber",
+          "serialNumber",
+          "status",
+          "effectiveStatus",
+          "startsAt",
+          "expiresAt",
+          "coverageNotes",
+          "certificateUrl",
+          "product",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "WarrantyProductSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "primaryImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "sku",
+          "primaryImageUrl"
+        ]
+      },
+      "WarrantyEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Warranty"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CreateAdminWarrantyBody": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "warrantyCode": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 40
+          },
+          "serialNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMonths": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "default": 12
+          },
+          "coverageNotes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "certificateUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        },
+        "required": [
+          "userId",
+          "productId"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateAdminWarrantyBody": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "voided"
+            ]
+          },
+          "serialNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "coverageNotes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "certificateUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        },
         "additionalProperties": false
       }
     },

@@ -1,0 +1,231 @@
+import { WARRANTY_STATUSES, type WarrantyStatus } from '@/db/schema/warranties.ts';
+import {
+  buildCursorPage,
+  type CursorPage,
+  decodeCursor,
+  DEFAULT_PAGE_SIZE,
+  encodeCursor,
+} from '@/lib/api/pagination.ts';
+import { generateId } from '@/lib/auth/id.ts';
+import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
+import type {
+  CreateAdminWarrantyBody,
+  ListAdminWarrantiesQuery,
+  ListMyWarrantiesQuery,
+  PublicWarranty,
+  UpdateAdminWarrantyBody,
+} from '@/modules/warranties/warranties.schema.ts';
+import type { AuthUser } from '@/types/app.ts';
+import type { WarrantiesRepository, WarrantyRecord } from '@/types/warranties.types.ts';
+
+function asWarrantyStatus(raw: string): WarrantyStatus {
+  return (WARRANTY_STATUSES as readonly string[]).includes(raw)
+    ? (raw as WarrantyStatus)
+    : 'active';
+}
+
+function computeEffectiveStatus(
+  status: WarrantyStatus,
+  expiresAt: Date,
+  now: Date,
+): WarrantyStatus {
+  if (status === 'active' && expiresAt.getTime() <= now.getTime()) {
+    return 'expired';
+  }
+  return status;
+}
+
+function addMonthsUtc(base: Date, months: number): Date {
+  const result = new Date(base.getTime());
+  result.setUTCMonth(result.getUTCMonth() + months);
+  return result;
+}
+
+function serializeWarranty(record: WarrantyRecord, now: Date): PublicWarranty {
+  const storedStatus = asWarrantyStatus(record.warranty.status);
+  return {
+    id: record.warranty.id,
+    warrantyCode: record.warranty.warrantyCode,
+    userId: record.warranty.userId,
+    productId: record.warranty.productId,
+    orderId: record.warranty.orderId,
+    orderNumber: record.orderNumber,
+    serialNumber: record.warranty.serialNumber,
+    status: storedStatus,
+    effectiveStatus: computeEffectiveStatus(storedStatus, record.warranty.expiresAt, now),
+    startsAt: record.warranty.startsAt.toISOString(),
+    expiresAt: record.warranty.expiresAt.toISOString(),
+    coverageNotes: record.warranty.coverageNotes,
+    certificateUrl: record.warranty.certificateUrl,
+    product: record.product,
+    createdAt: record.warranty.createdAt.toISOString(),
+    updatedAt: record.warranty.updatedAt.toISOString(),
+  };
+}
+
+export interface WarrantiesService {
+  listMyWarranties(
+    actor: AuthUser,
+    query?: Partial<ListMyWarrantiesQuery>,
+  ): Promise<CursorPage<PublicWarranty>>;
+  getWarrantyById(actor: AuthUser, warrantyId: string): Promise<PublicWarranty>;
+  listAdminWarranties(
+    actor: AuthUser,
+    query?: Partial<ListAdminWarrantiesQuery>,
+  ): Promise<CursorPage<PublicWarranty>>;
+  createWarranty(actor: AuthUser, body: CreateAdminWarrantyBody): Promise<PublicWarranty>;
+  updateWarranty(
+    actor: AuthUser,
+    warrantyId: string,
+    body: UpdateAdminWarrantyBody,
+  ): Promise<PublicWarranty>;
+}
+
+export function createWarrantiesService(
+  repo: WarrantiesRepository,
+  now: () => Date = () => new Date(),
+): WarrantiesService {
+  function generateWarrantyCode(at: Date): string {
+    const date = at.toISOString().slice(0, 10).replace(/-/g, '');
+    return `WRN-${date}-${generateId().slice(0, 8).toUpperCase()}`;
+  }
+
+  return {
+    async listMyWarranties(actor, query = {}) {
+      const current = now();
+      const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+      const cursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
+      const rows = await repo.list({
+        userId: actor.id,
+        status: query.status ?? 'all',
+        now: current,
+        limit,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+
+      return buildCursorPage(
+        rows.map((record) => ({
+          id: record.warranty.id,
+          createdAt: record.warranty.createdAt,
+          record,
+        })),
+        limit,
+        (entry) => serializeWarranty(entry.record, current),
+        (entry) => encodeCursor({ id: entry.id, createdAt: entry.createdAt }),
+      );
+    },
+
+    async getWarrantyById(actor, warrantyId) {
+      const found = await repo.findById(warrantyId);
+      if (found === null) {
+        throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
+      }
+      if (actor.role !== 'admin' && found.warranty.userId !== actor.id) {
+        throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
+      }
+      return serializeWarranty(found, now());
+    },
+
+    async listAdminWarranties(actor, query = {}) {
+      assertAdminUser(actor);
+      const current = now();
+      const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+      const cursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
+      const rows = await repo.list({
+        ...(query.userId !== undefined ? { userId: query.userId } : {}),
+        ...(query.productId !== undefined ? { productId: query.productId } : {}),
+        ...(query.orderId !== undefined ? { orderId: query.orderId } : {}),
+        status: query.status ?? 'all',
+        ...(query.q !== undefined ? { q: query.q } : {}),
+        now: current,
+        limit,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+
+      return buildCursorPage(
+        rows.map((record) => ({
+          id: record.warranty.id,
+          createdAt: record.warranty.createdAt,
+          record,
+        })),
+        limit,
+        (entry) => serializeWarranty(entry.record, current),
+        (entry) => encodeCursor({ id: entry.id, createdAt: entry.createdAt }),
+      );
+    },
+
+    async createWarranty(actor, body) {
+      assertAdminUser(actor);
+      const current = now();
+      const startsAt = body.startsAt !== undefined ? new Date(body.startsAt) : current;
+      const expiresAt =
+        body.expiresAt !== undefined
+          ? new Date(body.expiresAt)
+          : addMonthsUtc(startsAt, body.durationMonths);
+
+      if (expiresAt.getTime() <= startsAt.getTime()) {
+        throw new ValidationError('Invalid warranty period', [
+          { field: 'expiresAt', message: 'expiresAt must be strictly after startsAt' },
+        ]);
+      }
+
+      const [hasUser, hasProduct, hasOrder] = await Promise.all([
+        repo.userExists(body.userId),
+        repo.productExists(body.productId),
+        body.orderId !== undefined && body.orderId !== null
+          ? repo.orderExists(body.orderId)
+          : Promise.resolve(true),
+      ]);
+      if (!hasUser) throw new NotFoundError('User not found', 'USER_NOT_FOUND');
+      if (!hasProduct) throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+      if (!hasOrder) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+
+      const created = await repo.create({
+        id: generateId(),
+        warrantyCode: body.warrantyCode ?? generateWarrantyCode(current),
+        userId: body.userId,
+        productId: body.productId,
+        orderId: body.orderId ?? null,
+        serialNumber: body.serialNumber ?? null,
+        status: 'active',
+        startsAt,
+        expiresAt,
+        coverageNotes: body.coverageNotes ?? null,
+        certificateUrl: body.certificateUrl ?? null,
+      });
+
+      return serializeWarranty(created, current);
+    },
+
+    async updateWarranty(actor, warrantyId, body) {
+      assertAdminUser(actor);
+      const existing = await repo.findById(warrantyId);
+      if (existing === null) {
+        throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
+      }
+
+      const nextExpiresAt = body.expiresAt !== undefined ? new Date(body.expiresAt) : undefined;
+      if (
+        nextExpiresAt !== undefined &&
+        nextExpiresAt.getTime() <= existing.warranty.startsAt.getTime()
+      ) {
+        throw new ValidationError('Invalid warranty period', [
+          { field: 'expiresAt', message: 'expiresAt must be strictly after startsAt' },
+        ]);
+      }
+
+      const updated = await repo.update(warrantyId, {
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        ...(body.serialNumber !== undefined ? { serialNumber: body.serialNumber } : {}),
+        ...(nextExpiresAt !== undefined ? { expiresAt: nextExpiresAt } : {}),
+        ...(body.coverageNotes !== undefined ? { coverageNotes: body.coverageNotes } : {}),
+        ...(body.certificateUrl !== undefined ? { certificateUrl: body.certificateUrl } : {}),
+      });
+      if (updated === null) {
+        throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
+      }
+      return serializeWarranty(updated, now());
+    },
+  };
+}

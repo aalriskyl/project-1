@@ -2650,9 +2650,10 @@
                   "pm.test('Status code is 200', () => {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Returns customer orders array', () => {",
+                  "pm.test('Returns paginated customer orders', () => {",
                   "  const json = pm.response.json();",
                   "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta.mode).to.eql('cursor');",
                   "  if (json.data.length > 0 && json.data[0].id) {",
                   "    pm.environment.set('orderId', json.data[0].id);",
                   "  }",
@@ -2665,13 +2666,37 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/v1/orders",
+              "raw": "{{baseUrl}}/v1/orders?tab=all&limit=20",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "v1",
                 "orders"
+              ],
+              "query": [
+                {
+                  "key": "tab",
+                  "value": "all",
+                  "description": "Daftar Transaksi tab (all, ongoing, completed, cancelled)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Items per page (1..100, default 20)"
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional exact status filter (overrides tab)",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "Opaque cursor from previous page meta.nextCursor",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -2773,6 +2798,92 @@
           "response": []
         },
         {
+          "name": "Cancel Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Order status is cancelled', () => {",
+                  "  pm.expect(pm.response.json().data.status).to.eql('cancelled');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/orders/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "orders",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": "Unpaid order UUIDv7 owned by the authenticated customer"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Complete Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Order status is completed', () => {",
+                  "  pm.expect(pm.response.json().data.status).to.eql('completed');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/orders/:id/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "orders",
+                ":id",
+                "complete"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": "Shipped order UUIDv7 owned by the authenticated customer"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Payment Webhook",
           "event": [
             {
@@ -2823,6 +2934,111 @@
                 "v1",
                 "webhooks",
                 "payments"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Warranties",
+      "description": "Read-only customer Garansi (warranty cards) endpoints with server-side IDOR checks and computed expiry.",
+      "item": [
+        {
+          "name": "List My Warranties",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns paginated warranties', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0 && json.data[0].id) {",
+                  "    pm.environment.set('warrantyId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/warranties?status=all&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "warranties"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all",
+                  "description": "Effective status filter (all, active, expired, voided)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Items per page (1..100, default 20)"
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "Opaque cursor from previous page meta.nextCursor",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Warranty By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns warranty details', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.warrantyCode).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/warranties/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "warranties",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{warrantyId}}",
+                  "description": "Warranty UUIDv7 populated by List My Warranties or Issue Warranty"
+                }
               ]
             }
           },
@@ -4401,6 +4617,185 @@
                       "key": "id",
                       "value": "{{orderId}}",
                       "description": "Order UUIDv7 in awaiting_quote status"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Warranties",
+          "description": "Admin endpoints to issue, search, and update customer warranty cards.",
+          "item": [
+            {
+              "name": "List Warranties",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns paginated warranties list', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.data).to.be.an('array');",
+                      "  if (json.data.length > 0 && json.data[0].id) {",
+                      "    pm.environment.set('warrantyId', json.data[0].id);",
+                      "  }",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/warranties?status=all&limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "warranties"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "all",
+                      "description": "Effective status filter (all, active, expired, voided)"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "20",
+                      "description": "Items per page (1..100, default 20)"
+                    },
+                    {
+                      "key": "userId",
+                      "value": "",
+                      "description": "Optional customer UUIDv7 filter",
+                      "disabled": true
+                    },
+                    {
+                      "key": "q",
+                      "value": "",
+                      "description": "Optional search by warrantyCode or serialNumber",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Issue Warranty",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.response.to.have.status(201);",
+                      "});",
+                      "pm.test('Returns issued warranty card', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.data.id).to.be.a('string');",
+                      "  pm.environment.set('warrantyId', json.data.id);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"productId\": \"{{productId}}\",\n  \"serialNumber\": \"TSZ-2026-00001\",\n  \"durationMonths\": 12,\n  \"coverageNotes\": \"Garansi servis & sparepart resmi Tsuzumi Japan 12 bulan.\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/warranties",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "warranties"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Update Warranty",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns updated warranty', () => {",
+                      "  pm.expect(pm.response.json().data.id).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"active\",\n  \"coverageNotes\": \"Catatan garansi diperbarui oleh admin.\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/warranties/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "warranties",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{warrantyId}}",
+                      "description": "Warranty UUIDv7 populated by List Warranties or Issue Warranty"
                     }
                   ]
                 }

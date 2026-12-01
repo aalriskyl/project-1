@@ -1,7 +1,22 @@
 $kind: http-request
 method: GET
-url: '{{baseUrl}}/v1/orders'
+url: '{{baseUrl}}/v1/orders?tab=all&limit=20'
 order: 7000
+queryParams:
+  - key: tab
+    value: all
+    description: Daftar Transaksi tab (all, ongoing, completed, cancelled)
+  - key: limit
+    value: '20'
+    description: Items per page (1..100, default 20)
+  - key: status
+    value: ''
+    disabled: true
+    description: Optional exact status filter (overrides tab)
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Opaque cursor from previous page meta.nextCursor
 scripts:
   - type: afterResponse
     language: text/javascript
@@ -9,9 +24,10 @@ scripts:
       pm.test('Status code is 200', () => {
         pm.response.to.have.status(200);
       });
-      pm.test('Returns customer orders array', () => {
+      pm.test('Returns paginated customer orders', () => {
         const json = pm.response.json();
         pm.expect(json.data).to.be.an('array');
+        pm.expect(json.meta.mode).to.eql('cursor');
         if (json.data.length > 0 && json.data[0].id) {
           pm.environment.set('orderId', json.data[0].id);
         }

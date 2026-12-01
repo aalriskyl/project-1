@@ -105,3 +105,8 @@ values:
     enabled: true
     type: secret
     description: Shared secret for X-Payment-Webhook-Token (matches PAYMENT_MOCK_WEBHOOK_SECRET in local/dev)
+  - key: warrantyId
+    value: ''
+    enabled: true
+    type: default
+    description: Warranty UUIDv7 auto-populated by Warranties or Admin Warranties requests

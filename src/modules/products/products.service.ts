@@ -309,6 +309,30 @@ function normalizeMediaItems(items: readonly ProductMediaItemInput[]): {
   };
 }
 
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+  'www.youtube-nocookie.com',
+]);
+
+function extractYoutubeUrls(media: readonly ProductMediaItemRow[]): string[] {
+  const urls: string[] = [];
+  for (const item of media) {
+    if (item.type !== 'video') continue;
+    try {
+      const parsed = new URL(item.url);
+      if (parsed.protocol === 'https:' && YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase())) {
+        urls.push(item.url);
+      }
+    } catch {
+      // Ignore malformed stored URLs without failing serialization.
+    }
+  }
+  return urls;
+}
+
 function normalizeCustomSpecs(items: readonly ProductCustomSpecItem[]): ProductCustomSpecRow[] {
   return items.map((item) => ({
     label: item.label,
@@ -406,6 +430,7 @@ export function createProductsService(
       readonly publicView?: boolean;
     },
   ): ProductDetail {
+    const youtubeUrls = extractYoutubeUrls(row.media);
     const detail = {
       ...serializeProductCard({
         ...row,
@@ -425,6 +450,8 @@ export function createProductsService(
         url: m.url,
         ...(m.altText !== undefined ? { altText: m.altText } : {}),
       })),
+      youtubeUrl: youtubeUrls[0] ?? null,
+      youtubeUrls,
       specs: { ...row.specs },
       customSpecs: row.customSpecs.map((item) => ({
         label: item.label,
@@ -541,7 +568,7 @@ export function createProductsService(
       query: GetProductDetailQuery,
     ): Promise<ProductDetail> {
       const includeKey = [...(query.include ?? [])].sort().join(',');
-      const cacheKey = `product:detail:${slug}:${includeKey}`;
+      const cacheKey = `product:detail:v2:${slug}:${includeKey}`;
       const cached = await cache.getJson(cacheKey, ProductDetailSchema);
       if (cached !== null) {
         return cached;
@@ -562,9 +589,7 @@ export function createProductsService(
       const includeSet = new Set(query.include ?? []);
       const [schemaInfo, sparepartRows, relatedRows] = await Promise.all([
         resolveCategoryWithSchema(product.categoryId),
-        includeSet.has('spareparts')
-          ? productsRepo.listSparepartsCursor({ parentProductId: product.id, limit: 24 })
-          : Promise.resolve(undefined),
+        productsRepo.listSparepartsCursor({ parentProductId: product.id, limit: 24 }),
         includeSet.has('related')
           ? productsRepo.listRecommendations({
               categoryId: product.categoryId,
@@ -579,9 +604,7 @@ export function createProductsService(
         schemaInfo.category,
         schemaInfo.effectiveSpecSchema,
         {
-          ...(sparepartRows !== undefined
-            ? { spareparts: sparepartRows.map(serializeSparepartItem) }
-            : {}),
+          spareparts: sparepartRows.map(serializeSparepartItem),
           ...(relatedRows !== undefined ? { related: relatedRows.map(serializeProductCard) } : {}),
           publicView: true,
         },
@@ -595,8 +618,12 @@ export function createProductsService(
       if (product === undefined) {
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
       }
-      const schemaInfo = await resolveCategoryWithSchema(product.categoryId);
+      const [schemaInfo, sparepartRows] = await Promise.all([
+        resolveCategoryWithSchema(product.categoryId),
+        productsRepo.listSparepartsCursor({ parentProductId: product.id, limit: 24 }),
+      ]);
       return serializeProductDetail(product, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
+        spareparts: sparepartRows.map(serializeSparepartItem),
         publicView: true,
       });
     },

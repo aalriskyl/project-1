@@ -1,0 +1,170 @@
+import { and, desc, eq, gt, ilike, lt, lte, or } from 'drizzle-orm';
+import type { Database } from '@/db/client.ts';
+import { orders } from '@/db/schema/commerce.ts';
+import { products } from '@/db/schema/products.ts';
+import { users } from '@/db/schema/users.ts';
+import { warranties } from '@/db/schema/warranties.ts';
+import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
+import { ConflictError } from '@/lib/shared/errors.ts';
+import type {
+  ListWarrantiesFilter,
+  NewWarranty,
+  UpdateWarrantyFields,
+  WarrantiesRepository,
+  WarrantyRecord,
+} from '@/types/warranties.types.ts';
+
+function escapeLike(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
+}
+
+export function createWarrantiesRepository(db: Database): WarrantiesRepository {
+  const selection = {
+    warranty: warranties,
+    product: {
+      id: products.id,
+      name: products.name,
+      slug: products.slug,
+      sku: products.sku,
+      primaryImageUrl: products.primaryImageUrl,
+    },
+    orderNumber: orders.orderNumber,
+  };
+
+  async function findById(id: string): Promise<WarrantyRecord | null> {
+    const [row] = await db
+      .select(selection)
+      .from(warranties)
+      .innerJoin(products, eq(warranties.productId, products.id))
+      .leftJoin(orders, eq(warranties.orderId, orders.id))
+      .where(eq(warranties.id, id))
+      .limit(1);
+    if (row === undefined) return null;
+    return {
+      warranty: row.warranty,
+      product: row.product,
+      orderNumber: row.orderNumber ?? null,
+    };
+  }
+
+  return {
+    findById,
+
+    async list(filter: ListWarrantiesFilter): Promise<readonly WarrantyRecord[]> {
+      const conditions = [];
+      if (filter.userId !== undefined) {
+        conditions.push(eq(warranties.userId, filter.userId));
+      }
+      if (filter.productId !== undefined) {
+        conditions.push(eq(warranties.productId, filter.productId));
+      }
+      if (filter.orderId !== undefined) {
+        conditions.push(eq(warranties.orderId, filter.orderId));
+      }
+      if (filter.status === 'active') {
+        conditions.push(and(eq(warranties.status, 'active'), gt(warranties.expiresAt, filter.now)));
+      } else if (filter.status === 'expired') {
+        conditions.push(
+          or(
+            eq(warranties.status, 'expired'),
+            and(eq(warranties.status, 'active'), lte(warranties.expiresAt, filter.now)),
+          ),
+        );
+      } else if (filter.status === 'voided') {
+        conditions.push(eq(warranties.status, 'voided'));
+      }
+      if (filter.q !== undefined && filter.q.length > 0) {
+        const pattern = `%${escapeLike(filter.q)}%`;
+        conditions.push(
+          or(ilike(warranties.warrantyCode, pattern), ilike(warranties.serialNumber, pattern)),
+        );
+      }
+      if (filter.cursor !== undefined) {
+        conditions.push(
+          or(
+            lt(warranties.createdAt, filter.cursor.createdAt),
+            and(
+              eq(warranties.createdAt, filter.cursor.createdAt),
+              lt(warranties.id, filter.cursor.id),
+            ),
+          ),
+        );
+      }
+
+      const rows = await db
+        .select(selection)
+        .from(warranties)
+        .innerJoin(products, eq(warranties.productId, products.id))
+        .leftJoin(orders, eq(warranties.orderId, orders.id))
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(desc(warranties.createdAt), desc(warranties.id))
+        .limit(filter.limit + 1);
+
+      return rows.map((row) => ({
+        warranty: row.warranty,
+        product: row.product,
+        orderNumber: row.orderNumber ?? null,
+      }));
+    },
+
+    async create(record: NewWarranty): Promise<WarrantyRecord> {
+      try {
+        await db.insert(warranties).values(record);
+      } catch (err: unknown) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError('Warranty code already exists', 'WARRANTY_CODE_ALREADY_EXISTS');
+        }
+        throw err;
+      }
+      const created = await findById(record.id);
+      if (created === null) {
+        throw new Error('Warranty insert did not return the created row');
+      }
+      return created;
+    },
+
+    async update(id: string, patch: UpdateWarrantyFields): Promise<WarrantyRecord | null> {
+      const [updated] = await db
+        .update(warranties)
+        .set({
+          ...(patch.status !== undefined ? { status: patch.status } : {}),
+          ...(patch.serialNumber !== undefined ? { serialNumber: patch.serialNumber } : {}),
+          ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
+          ...(patch.coverageNotes !== undefined ? { coverageNotes: patch.coverageNotes } : {}),
+          ...(patch.certificateUrl !== undefined ? { certificateUrl: patch.certificateUrl } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(warranties.id, id))
+        .returning({ id: warranties.id });
+      if (updated === undefined) return null;
+      return findById(updated.id);
+    },
+
+    async userExists(userId: string): Promise<boolean> {
+      const [row] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      return row !== undefined;
+    },
+
+    async productExists(productId: string): Promise<boolean> {
+      const [row] = await db
+        .select({ id: products.id })
+        .from(products)
+        .where(eq(products.id, productId))
+        .limit(1);
+      return row !== undefined;
+    },
+
+    async orderExists(orderId: string): Promise<boolean> {
+      const [row] = await db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(eq(orders.id, orderId))
+        .limit(1);
+      return row !== undefined;
+    },
+  };
+}

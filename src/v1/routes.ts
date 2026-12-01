@@ -44,6 +44,11 @@ import {
   createPublicCommerceRoutes,
 } from '@/modules/commerce/commerce.routes.ts';
 import type { CommerceService } from '@/modules/commerce/commerce.service.ts';
+import {
+  createAdminWarrantiesRoutes,
+  createPublicWarrantiesRoutes,
+} from '@/modules/warranties/warranties.routes.ts';
+import type { WarrantiesService } from '@/modules/warranties/warranties.service.ts';
 import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import type { AppEnv } from '@/types/app.ts';
 
@@ -58,6 +63,7 @@ export interface V1RoutesDependencies {
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
   readonly commerceService: CommerceService;
+  readonly warrantiesService: WarrantiesService;
   readonly globalRateLimiter: MiddlewareHandler<AppEnv>;
   readonly authRateLimiter: MiddlewareHandler<AppEnv>;
   readonly inquiryRateLimiter: MiddlewareHandler<AppEnv>;
@@ -90,5 +96,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard))
     .route('/', createPublicCommerceRoutes(deps.commerceService, paymentProvider, authGuard))
     .route('/', createCommerceWebhookRoutes(deps.commerceService, paymentProvider))
-    .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard));
+    .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))
+    .route('/warranties', createPublicWarrantiesRoutes(deps.warrantiesService, authGuard))
+    .route('/admin/warranties', createAdminWarrantiesRoutes(deps.warrantiesService, authGuard));
 }

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import {
   cartItems,
@@ -242,7 +242,12 @@ export function createCommerceRepository(db: Database): CommerceRepository {
 
       return db.transaction(async (tx) => {
         const locked = await tx
-          .select({ id: products.id, stock: products.stock, isActive: products.isActive, deletedAt: products.deletedAt })
+          .select({
+            id: products.id,
+            stock: products.stock,
+            isActive: products.isActive,
+            deletedAt: products.deletedAt,
+          })
           .from(products)
           .where(inArray(products.id, productIds))
           .orderBy(asc(products.id))
@@ -256,13 +261,19 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           }
           const quantity = requested.get(product.id) ?? 0;
           if (quantity <= 0 || product.stock < quantity) {
-            throw new ConflictError('Insufficient stock for one or more products', 'INSUFFICIENT_STOCK');
+            throw new ConflictError(
+              'Insufficient stock for one or more products',
+              'INSUFFICIENT_STOCK',
+            );
           }
         }
         for (const product of locked) {
           await tx
             .update(products)
-            .set({ stock: sql`${products.stock} - ${requested.get(product.id) ?? 0}`, updatedAt: new Date() })
+            .set({
+              stock: sql`${products.stock} - ${requested.get(product.id) ?? 0}`,
+              updatedAt: new Date(),
+            })
             .where(eq(products.id, product.id));
         }
         const [updated] = await tx
@@ -270,7 +281,8 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           .set({ stockReserved: true, updatedAt: new Date() })
           .where(eq(orders.id, orderId))
           .returning();
-        if (updated === undefined) throw new ConflictError('Order not found', 'INVALID_ORDER_STATE');
+        if (updated === undefined)
+          throw new ConflictError('Order not found', 'INVALID_ORDER_STATE');
         return updated;
       });
     },
@@ -294,6 +306,42 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       });
     },
 
+    async cancelOrder(orderId, releaseStock) {
+      return db.transaction(async (tx) => {
+        if (releaseStock) {
+          const itemsForOrder = await tx
+            .select({ productId: orderItems.productId, quantity: orderItems.quantity })
+            .from(orderItems)
+            .where(eq(orderItems.orderId, orderId));
+          for (const item of itemsForOrder) {
+            await tx
+              .update(products)
+              .set({ stock: sql`${products.stock} + ${item.quantity}`, updatedAt: new Date() })
+              .where(eq(products.id, item.productId));
+          }
+        }
+        await tx
+          .update(paymentTransactions)
+          .set({ status: 'expired', updatedAt: new Date() })
+          .where(
+            and(
+              eq(paymentTransactions.orderId, orderId),
+              eq(paymentTransactions.status, 'pending'),
+            ),
+          );
+        const [updated] = await tx
+          .update(orders)
+          .set({
+            status: 'cancelled',
+            stockReserved: false,
+            updatedAt: new Date(),
+          })
+          .where(eq(orders.id, orderId))
+          .returning();
+        return updated ?? null;
+      });
+    },
+
     async findOrderForUser(userId, orderId): Promise<OrderWithItems | null> {
       const [order] = await db
         .select()
@@ -301,17 +349,79 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         .where(and(eq(orders.id, orderId), eq(orders.userId, userId)))
         .limit(1);
       if (order === undefined) return null;
-      const items = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
-      return { order, items };
+      const [items, latestPayments] = await Promise.all([
+        db
+          .select()
+          .from(orderItems)
+          .where(eq(orderItems.orderId, order.id))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+        db
+          .select()
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.orderId, order.id))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id))
+          .limit(1),
+      ]);
+      return { order, items, payment: latestPayments[0] ?? null };
     },
 
-    async listOrdersForUser(userId, limit) {
-      return db
+    async listOrdersForUser(userId, filter) {
+      const conditions = [eq(orders.userId, userId)];
+      if (filter.statuses !== undefined && filter.statuses.length > 0) {
+        conditions.push(inArray(orders.status, [...filter.statuses]));
+      }
+      if (filter.cursor !== undefined) {
+        const cursorCond = or(
+          lt(orders.createdAt, filter.cursor.createdAt),
+          and(eq(orders.createdAt, filter.cursor.createdAt), lt(orders.id, filter.cursor.id)),
+        );
+        if (cursorCond !== undefined) {
+          conditions.push(cursorCond);
+        }
+      }
+
+      const orderRows = await db
         .select()
         .from(orders)
-        .where(eq(orders.userId, userId))
+        .where(and(...conditions))
         .orderBy(desc(orders.createdAt), desc(orders.id))
-        .limit(limit);
+        .limit(filter.limit + 1);
+
+      if (orderRows.length === 0) return [];
+
+      const orderIds = orderRows.map((row) => row.id);
+      const [allItems, allPayments] = await Promise.all([
+        db
+          .select()
+          .from(orderItems)
+          .where(inArray(orderItems.orderId, orderIds))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+        db
+          .select()
+          .from(paymentTransactions)
+          .where(inArray(paymentTransactions.orderId, orderIds))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id)),
+      ]);
+
+      const itemsByOrder = new Map<string, (typeof allItems)[number][]>();
+      for (const item of allItems) {
+        const list = itemsByOrder.get(item.orderId) ?? [];
+        list.push(item);
+        itemsByOrder.set(item.orderId, list);
+      }
+
+      const latestPaymentByOrder = new Map<string, (typeof allPayments)[number]>();
+      for (const payment of allPayments) {
+        if (!latestPaymentByOrder.has(payment.orderId)) {
+          latestPaymentByOrder.set(payment.orderId, payment);
+        }
+      }
+
+      return orderRows.map((order) => ({
+        order,
+        items: itemsByOrder.get(order.id) ?? [],
+        payment: latestPaymentByOrder.get(order.id) ?? null,
+      }));
     },
   };
 }

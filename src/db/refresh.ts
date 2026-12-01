@@ -18,6 +18,12 @@ export async function refreshDatabase(database: Database): Promise<SeedSummary> 
 
   await database.execute(sql`
     TRUNCATE TABLE
+      public.warranties,
+      public.payment_transactions,
+      public.order_items,
+      public.orders,
+      public.cart_items,
+      public.shipping_zones,
       public.product_reviews,
       public.product_spareparts,
       public.inquiries,

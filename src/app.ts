@@ -54,7 +54,10 @@ import {
 import { createReviewsRepository } from '@/modules/reviews/reviews.repository.ts';
 import { createReviewsService, type ReviewsService } from '@/modules/reviews/reviews.service.ts';
 import { createCommerceRepository } from '@/modules/commerce/commerce.repository.ts';
-import { createCommerceService, type CommerceService } from '@/modules/commerce/commerce.service.ts';
+import {
+  createCommerceService,
+  type CommerceService,
+} from '@/modules/commerce/commerce.service.ts';
 import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import { createRegionsRepository } from '@/modules/regions/regions.repository.ts';
 import { createRegionsService, type RegionsService } from '@/modules/regions/regions.service.ts';
@@ -62,6 +65,11 @@ import { createRedirectRepository } from '@/modules/seo/redirects.repository.ts'
 import { createSeoService, type SeoService } from '@/modules/seo/seo.service.ts';
 import { createUsersRepository } from '@/modules/users/users.repository.ts';
 import { createUsersService, type UsersService } from '@/modules/users/users.service.ts';
+import { createWarrantiesRepository } from '@/modules/warranties/warranties.repository.ts';
+import {
+  createWarrantiesService,
+  type WarrantiesService,
+} from '@/modules/warranties/warranties.service.ts';
 import type { AppEnv } from '@/types/app.ts';
 import { createV1Routes } from '@/v1/routes.ts';
 import type { RedirectRepository } from '@/types/redirects.types.ts';
@@ -117,6 +125,7 @@ export interface AppDependencies {
   readonly redirectsRepo?: RedirectRepository;
   readonly mediaService?: MediaService;
   readonly commerceService?: CommerceService;
+  readonly warrantiesService?: WarrantiesService;
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
   readonly checkReadiness?: () => Promise<boolean>;
   readonly responseCache?: ResponseCache;
@@ -176,6 +185,8 @@ export function createApp(deps: AppDependencies = {}) {
   const commerceService =
     deps.commerceService ??
     createCommerceService({ repo: createCommerceRepository(db), paymentProvider });
+  const warrantiesService =
+    deps.warrantiesService ?? createWarrantiesService(createWarrantiesRepository(db));
   const seoService =
     deps.seoService ??
     createSeoService({
@@ -309,6 +320,7 @@ export function createApp(deps: AppDependencies = {}) {
     seoService,
     mediaService,
     commerceService,
+    warrantiesService,
     globalRateLimiter,
     authRateLimiter,
     inquiryRateLimiter,

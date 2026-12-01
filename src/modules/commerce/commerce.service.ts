@@ -4,6 +4,13 @@ import type {
   OrderRow,
   PaymentTransactionRow,
 } from '@/db/schema/commerce.ts';
+import {
+  buildCursorPage,
+  type CursorPage,
+  decodeCursor,
+  DEFAULT_PAGE_SIZE,
+  encodeCursor,
+} from '@/lib/api/pagination.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import {
   ConflictError,
@@ -12,12 +19,86 @@ import {
   ValidationError,
 } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
+import {
+  type ListOrdersQuery,
+  ORDER_STATUSES,
+  ORDER_TAB_STATUSES,
+  type OrderStatus,
+  type PublicOrder,
+} from '@/modules/commerce/commerce.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
-import type { CartLine, CommerceRepository } from '@/types/commerce.types.ts';
-import type { PaymentProvider, PaymentWebhookEvent } from '@/types/payment.types.ts';
+import type { CartLine, CommerceRepository, OrderWithItems } from '@/types/commerce.types.ts';
+import type { PaymentProvider, PaymentStatus, PaymentWebhookEvent } from '@/types/payment.types.ts';
 
 const DEFAULT_INVOICE_TTL_MS = 24 * 60 * 60 * 1_000;
-const DEFAULT_ORDER_LIMIT = 50;
+const CANCELLABLE_STATUSES: ReadonlySet<string> = new Set(['awaiting_quote', 'pending_payment']);
+
+function asOrderStatus(raw: string): OrderStatus {
+  return (ORDER_STATUSES as readonly string[]).includes(raw)
+    ? (raw as OrderStatus)
+    : 'pending_payment';
+}
+
+function asCheckoutMode(raw: string): 'instant' | 'quote' {
+  return raw === 'quote' ? 'quote' : 'instant';
+}
+
+function asPaymentStatus(raw: string): PaymentStatus {
+  if (raw === 'paid' || raw === 'expired' || raw === 'failed') return raw;
+  return 'pending';
+}
+
+function serializeOrder(entry: OrderWithItems): PublicOrder {
+  const { order, items, payment } = entry;
+  return {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    userId: order.userId,
+    checkoutMode: asCheckoutMode(order.checkoutMode),
+    status: asOrderStatus(order.status),
+    subtotalIdr: order.subtotalIdr,
+    shippingIdr: order.shippingIdr,
+    discountIdr: order.discountIdr,
+    totalIdr: order.totalIdr,
+    totalWeightKg: order.totalWeightKg,
+    shippingZoneId: order.shippingZoneId,
+    shippingRecipient: order.shippingRecipient,
+    shippingPhone: order.shippingPhone,
+    shippingAddress: order.shippingAddress,
+    taxNpwp: order.taxNpwp,
+    customerNotes: order.customerNotes,
+    adminQuoteNotes: order.adminQuoteNotes,
+    stockReserved: order.stockReserved,
+    createdAt: order.createdAt.toISOString(),
+    updatedAt: order.updatedAt.toISOString(),
+    items: items.map((item) => ({
+      id: item.id,
+      productId: item.productId,
+      productNameSnapshot: item.productNameSnapshot,
+      skuSnapshot: item.skuSnapshot,
+      unitPriceIdr: item.unitPriceIdr,
+      weightKgSnapshot: item.weightKgSnapshot,
+      quantity: item.quantity,
+      lineTotalIdr: item.lineTotalIdr,
+    })),
+    payment:
+      payment === null
+        ? null
+        : {
+            id: payment.id,
+            provider: payment.provider,
+            externalInvoiceId: payment.externalInvoiceId,
+            checkoutUrl: payment.checkoutUrl,
+            amountIdr: payment.amountIdr,
+            status: asPaymentStatus(payment.status),
+            paidAt:
+              payment.paidAt === null || payment.paidAt === undefined
+                ? null
+                : payment.paidAt.toISOString(),
+            expiresAt: payment.expiresAt.toISOString(),
+          },
+  };
+}
 
 export interface CheckoutInput {
   readonly provinceCode: string;
@@ -62,8 +143,10 @@ export interface CommerceService {
   createCheckout(userId: string, input: CheckoutInput): Promise<CheckoutResult>;
   retryPayment(userId: string, orderId: string): Promise<CheckoutResult>;
   processWebhook(event: PaymentWebhookEvent): Promise<void>;
-  listOrders(userId: string, limit?: number): Promise<readonly OrderRow[]>;
-  getOrder(userId: string, orderId: string): Promise<OrderRow>;
+  listOrders(userId: string, query?: Partial<ListOrdersQuery>): Promise<CursorPage<PublicOrder>>;
+  getOrder(userId: string, orderId: string): Promise<PublicOrder>;
+  cancelOrder(userId: string, orderId: string): Promise<PublicOrder>;
+  completeOrder(userId: string, orderId: string): Promise<PublicOrder>;
   approveQuote(
     actor: AuthUser,
     orderId: string,
@@ -322,14 +405,63 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       }
     },
 
-    async listOrders(userId, limit = DEFAULT_ORDER_LIMIT) {
-      return deps.repo.listOrdersForUser(userId, limit);
+    async listOrders(userId, query = {}) {
+      const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+      const tab = query.tab ?? 'all';
+      const statuses = query.status !== undefined ? [query.status] : ORDER_TAB_STATUSES[tab];
+      const cursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
+
+      const entries = await deps.repo.listOrdersForUser(userId, {
+        ...(statuses !== undefined ? { statuses } : {}),
+        limit,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+
+      return buildCursorPage(
+        entries.map((entry) => ({
+          id: entry.order.id,
+          createdAt: entry.order.createdAt,
+          entry,
+        })),
+        limit,
+        (row) => serializeOrder(row.entry),
+        (row) => encodeCursor({ id: row.id, createdAt: row.createdAt }),
+      );
     },
 
     async getOrder(userId, orderId) {
       const found = await deps.repo.findOrderForUser(userId, orderId);
       if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
-      return found.order;
+      return serializeOrder(found);
+    },
+
+    async cancelOrder(userId, orderId) {
+      const found = await deps.repo.findOrderForUser(userId, orderId);
+      if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      if (!CANCELLABLE_STATUSES.has(found.order.status)) {
+        throw new ConflictError(
+          'Only unpaid or awaiting-quote orders can be cancelled',
+          'INVALID_ORDER_STATE',
+        );
+      }
+      const updated = await deps.repo.cancelOrder(orderId, found.order.stockReserved);
+      if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      const reloaded = await deps.repo.findOrderForUser(userId, orderId);
+      return serializeOrder(reloaded ?? { order: updated, items: found.items, payment: null });
+    },
+
+    async completeOrder(userId, orderId) {
+      const found = await deps.repo.findOrderForUser(userId, orderId);
+      if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      if (found.order.status !== 'shipped') {
+        throw new ConflictError(
+          'Only shipped orders can be marked completed',
+          'INVALID_ORDER_STATE',
+        );
+      }
+      const updated = await deps.repo.updateOrderStatus(orderId, 'completed');
+      if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      return serializeOrder({ order: updated, items: found.items, payment: found.payment });
     },
 
     async approveQuote(actor, orderId, input) {

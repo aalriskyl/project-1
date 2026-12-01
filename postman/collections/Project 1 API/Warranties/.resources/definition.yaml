@@ -1,0 +1,4 @@
+$kind: collection
+name: Warranties
+description: Read-only customer Garansi (warranty cards) endpoints with server-side IDOR checks and computed expiry.
+order: 5900
