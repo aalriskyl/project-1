@@ -1,0 +1,37 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/users/me/addresses'
+order: 2200
+description: 'Save a new shipping address with validated Indonesian region codes (dotted or undotted). The first address automatically becomes default.'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "label": "Kantor Pusat",
+      "recipientName": "Budi Santoso",
+      "phone": "+6281234567890",
+      "provinceCode": "31",
+      "cityCode": "3171",
+      "districtCode": "317101",
+      "villageCode": "3171011001",
+      "streetAddress": "Jl. Pangeran Jayakarta No. 129",
+      "postalCode": "10110",
+      "notes": "Gerbang timur, dekat pos satpam",
+      "isDefault": true
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 201 Created', () => {
+        pm.response.to.have.status(201);
+      });
+      pm.test('Saves created addressId', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+        pm.environment.set('addressId', json.data.id);
+      });

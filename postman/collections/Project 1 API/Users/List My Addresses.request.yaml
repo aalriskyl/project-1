@@ -1,0 +1,20 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/users/me/addresses'
+order: 2100
+description: 'List all saved shipping addresses for the authenticated user (default address first).'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns saved addresses array', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('addressId', json.data[0].id);
+        }
+      });

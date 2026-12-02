@@ -74,14 +74,36 @@ export const UpdateCartItemBodySchema = z
 
 export const CheckoutBodySchema = z
   .strictObject({
-    provinceCode: z.string().trim().min(1).max(10),
-    shippingRecipient: z.string().trim().min(2).max(120),
-    shippingPhone: z.string().trim().min(3).max(40),
-    shippingAddress: z.string().trim().min(5).max(500),
+    addressId: z.uuid().optional().openapi({
+      description:
+        'Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, shippingRecipient, shippingPhone, and shippingAddress.',
+    }),
+    provinceCode: z.string().trim().min(1).max(10).optional(),
+    shippingRecipient: z.string().trim().min(2).max(120).optional(),
+    shippingPhone: z.string().trim().min(3).max(40).optional(),
+    shippingAddress: z.string().trim().min(5).max(500).optional(),
     taxNpwp: z.string().trim().max(40).optional(),
     customerNotes: z.string().trim().max(2000).optional(),
     customerEmail: z.email().optional(),
     customerName: z.string().trim().max(120).optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.addressId !== undefined) return;
+    const required = [
+      ['provinceCode', body.provinceCode],
+      ['shippingRecipient', body.shippingRecipient],
+      ['shippingPhone', body.shippingPhone],
+      ['shippingAddress', body.shippingAddress],
+    ] as const;
+    for (const [field, value] of required) {
+      if (value === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [field],
+          message: `${field} is required when addressId is not provided`,
+        });
+      }
+    }
   })
   .openapi('CheckoutBody');
 

@@ -20,6 +20,7 @@ import {
   ValidationError,
 } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
+import type { ResolvedCheckoutAddress } from '@/modules/addresses/addresses.service.ts';
 import {
   type AdminOrder,
   type ListAdminOrdersQuery,
@@ -132,10 +133,11 @@ function serializeAdminOrder(entry: AdminOrderWithItems): AdminOrder {
 }
 
 export interface CheckoutInput {
-  readonly provinceCode: string;
-  readonly shippingRecipient: string;
-  readonly shippingPhone: string;
-  readonly shippingAddress: string;
+  readonly addressId?: string;
+  readonly provinceCode?: string;
+  readonly shippingRecipient?: string;
+  readonly shippingPhone?: string;
+  readonly shippingAddress?: string;
   readonly taxNpwp?: string;
   readonly customerNotes?: string;
   readonly idempotencyKey: string;
@@ -159,6 +161,10 @@ export interface QuoteApprovalInput {
 export interface CommerceServiceDependencies {
   readonly repo: CommerceRepository;
   readonly paymentProvider: PaymentProvider;
+  readonly resolveAddress?: (
+    userId: string,
+    addressId: string,
+  ) => Promise<ResolvedCheckoutAddress | null>;
   readonly now?: () => Date;
   readonly invoiceTtlMs?: number;
 }
@@ -336,13 +342,47 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     },
 
     async createCheckout(userId, input) {
+      let provinceCode = input.provinceCode;
+      let shippingRecipient = input.shippingRecipient;
+      let shippingPhone = input.shippingPhone;
+      let shippingAddress = input.shippingAddress;
+
+      if (input.addressId !== undefined) {
+        if (deps.resolveAddress === undefined) {
+          throw new NotFoundError('Saved address not found', 'ADDRESS_NOT_FOUND');
+        }
+        const saved = await deps.resolveAddress(userId, input.addressId);
+        if (saved === null) {
+          throw new NotFoundError('Saved address not found', 'ADDRESS_NOT_FOUND');
+        }
+        provinceCode = provinceCode ?? saved.provinceCode;
+        shippingRecipient = shippingRecipient ?? saved.shippingRecipient;
+        shippingPhone = shippingPhone ?? saved.shippingPhone;
+        shippingAddress = shippingAddress ?? saved.shippingAddress;
+      }
+
+      if (
+        provinceCode === undefined ||
+        shippingRecipient === undefined ||
+        shippingPhone === undefined ||
+        shippingAddress === undefined
+      ) {
+        throw new ValidationError('Shipping details are required', [
+          {
+            field: 'addressId',
+            message:
+              'Provide addressId or all of provinceCode, shippingRecipient, shippingPhone, shippingAddress',
+          },
+        ]);
+      }
+
       const { lines, subtotalIdr, totalWeightKg } = await this.getCart(userId);
       if (lines.length === 0) {
         throw new ValidationError('Cart is empty', [
           { field: 'cart', message: 'Add an item first' },
         ]);
       }
-      const zone = await deps.repo.findActiveShippingZone(input.provinceCode);
+      const zone = await deps.repo.findActiveShippingZone(provinceCode);
       if (zone === null) {
         throw new ValidationError('Shipping zone is unavailable', [
           { field: 'provinceCode', message: 'No active shipping zone for this province' },
@@ -372,9 +412,9 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         totalIdr,
         totalWeightKg: String(totalWeightKg),
         shippingZoneId: zone.id,
-        shippingRecipient: input.shippingRecipient,
-        shippingPhone: input.shippingPhone,
-        shippingAddress: input.shippingAddress,
+        shippingRecipient,
+        shippingPhone,
+        shippingAddress,
         taxNpwp: input.taxNpwp ?? null,
         customerNotes: input.customerNotes ?? null,
         adminQuoteNotes: null,

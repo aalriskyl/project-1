@@ -1,0 +1,16 @@
+$kind: http-request
+method: DELETE
+url: '{{baseUrl}}/v1/users/me/addresses/:id'
+order: 2500
+description: 'Delete a saved shipping address owned by the authenticated user (auto-promotes next address if default was deleted).'
+pathVariables:
+  - key: id
+    value: '{{addressId}}'
+    description: Saved address UUIDv7
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 204 No Content', () => {
+        pm.response.to.have.status(204);
+      });

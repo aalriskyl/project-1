@@ -30,6 +30,11 @@ import { requestLoggerMiddleware } from '@/middlewares/observability/logger.ts';
 import { createRateLimiter, type RateLimitStore } from '@/middlewares/security/rate-limit.ts';
 import { requestIdMiddleware } from '@/middlewares/observability/request-id.ts';
 import { redisRateLimitStore } from '@/lib/integrations/redis-rate-limit.ts';
+import { createAddressesRepository } from '@/modules/addresses/addresses.repository.ts';
+import {
+  type AddressesService,
+  createAddressesService,
+} from '@/modules/addresses/addresses.service.ts';
 import { createArticlesRepository } from '@/modules/articles/articles.repository.ts';
 import {
   type ArticlesService,
@@ -115,6 +120,7 @@ const readyRoute = createRoute({
 export interface AppDependencies {
   readonly authService?: AuthService;
   readonly usersService?: UsersService;
+  readonly addressesService?: AddressesService;
   readonly catalogService?: CatalogService;
   readonly productsService?: ProductsService;
   readonly reviewsService?: ReviewsService;
@@ -160,7 +166,10 @@ export function createApp(deps: AppDependencies = {}) {
   const reviewsService =
     deps.reviewsService ??
     createReviewsService(createReviewsRepository(db), productsRepo, activeRevalidator);
-  const regionsService = deps.regionsService ?? createRegionsService(createRegionsRepository(db));
+  const regionsRepo = createRegionsRepository(db);
+  const regionsService = deps.regionsService ?? createRegionsService(regionsRepo);
+  const addressesService =
+    deps.addressesService ?? createAddressesService(createAddressesRepository(db), regionsRepo);
   const articlesService =
     deps.articlesService ??
     createArticlesService(createArticlesRepository(db), {
@@ -184,7 +193,12 @@ export function createApp(deps: AppDependencies = {}) {
   const mediaService = deps.mediaService ?? createMediaService(createMediaRepository(db));
   const commerceService =
     deps.commerceService ??
-    createCommerceService({ repo: createCommerceRepository(db), paymentProvider });
+    createCommerceService({
+      repo: createCommerceRepository(db),
+      paymentProvider,
+      resolveAddress: (userId, addressId) =>
+        addressesService.resolveAddressForCheckout(userId, addressId),
+    });
   const warrantiesService =
     deps.warrantiesService ?? createWarrantiesService(createWarrantiesRepository(db));
   const seoService =
@@ -312,6 +326,7 @@ export function createApp(deps: AppDependencies = {}) {
   const v1Routes = createV1Routes({
     authService,
     usersService,
+    addressesService,
     catalogService,
     productsService,
     reviewsService,

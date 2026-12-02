@@ -1,0 +1,21 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/users/me/addresses/:id'
+order: 2300
+description: 'Fetch a single saved shipping address owned by the authenticated user.'
+pathVariables:
+  - key: id
+    value: '{{addressId}}'
+    description: Saved address UUIDv7
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns saved address', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.formattedAddress).to.be.a('string');
+      });

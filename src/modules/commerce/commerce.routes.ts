@@ -150,6 +150,8 @@ export function createPublicCommerceRoutes(
     path: '/checkout',
     tags: ['Commerce'],
     summary: 'Checkout cart',
+    description:
+      'Checkout the current user cart. Supply either `addressId` (from `/v1/users/me/addresses`) or explicit `provinceCode` + `shipping*` fields.',
     security: [{ BearerAuth: [] }],
     request: {
       headers: IdempotencyKeyHeaderSchema,
@@ -162,6 +164,10 @@ export function createPublicCommerceRoutes(
       },
       401: {
         description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Saved address not found',
         content: { 'application/json': { schema: ErrorResponseSchema } },
       },
       422: {

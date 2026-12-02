@@ -833,6 +833,514 @@
         }
       }
     },
+    "/v1/users/me/addresses": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Saved shipping addresses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAddressListEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Users"
+        ],
+        "summary": "List My Saved Addresses",
+        "description": "List all saved shipping addresses for the authenticated user (default address first, max 20).",
+        "operationId": "addressesGet"
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Address created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAddressEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Address limit exceeded (max 20)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed or invalid region hierarchy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Create Saved Address",
+        "description": "Save a new shipping address with validated Indonesian region codes (dotted or undotted). The first address is automatically set as default.",
+        "operationId": "addressesPost",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserAddressBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/users/me/addresses/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Saved shipping address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAddressEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Address not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid address UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Get Saved Address by ID",
+        "description": "Fetch a single saved shipping address owned by the authenticated user.",
+        "operationId": "addressesGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000501"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Address updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAddressEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Address not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed or invalid region hierarchy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Update Saved Address",
+        "description": "Update fields of a saved shipping address or promote it to default (`isDefault: true`).",
+        "operationId": "addressesPatchId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000501"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserAddressBody"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Address deleted"
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Address not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid address UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Delete Saved Address",
+        "description": "Delete a saved shipping address owned by the authenticated user. If the default address is deleted, the most recently updated remaining address becomes default.",
+        "operationId": "addressesDeleteId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000501"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/v1/users/me": {
       "get": {
         "responses": {
@@ -9528,6 +10036,16 @@
               }
             }
           },
+          "404": {
+            "description": "Saved address not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "413": {
             "description": "Request body exceeds the configured limit",
             "content": {
@@ -9578,6 +10096,7 @@
           "Commerce"
         ],
         "summary": "Checkout cart",
+        "description": "Checkout the current user cart. Supply either `addressId` (from `/v1/users/me/addresses`) or explicit `provinceCode` + `shipping*` fields.",
         "operationId": "commercePostCheckout",
         "parameters": [
           {
@@ -11541,6 +12060,8 @@
               "LAST_ADMIN_REQUIRED",
               "USER_NOT_FOUND",
               "USER_FORBIDDEN",
+              "ADDRESS_NOT_FOUND",
+              "ADDRESS_LIMIT_EXCEEDED",
               "CANNOT_DEACTIVATE_SELF",
               "CANNOT_DEMOTE_SELF",
               "SLUG_ALREADY_EXISTS",
@@ -11973,6 +12494,309 @@
         "required": [
           "refreshToken"
         ],
+        "additionalProperties": false
+      },
+      "UserAddressListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserAddress"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "UserAddress": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000501"
+          },
+          "label": {
+            "type": "string",
+            "example": "Kantor Pusat"
+          },
+          "recipientName": {
+            "type": "string",
+            "example": "Budi Santoso"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+6281234567890"
+          },
+          "provinceCode": {
+            "type": "string",
+            "example": "31"
+          },
+          "provinceName": {
+            "type": "string",
+            "example": "DKI Jakarta"
+          },
+          "cityCode": {
+            "type": "string",
+            "example": "31.71"
+          },
+          "cityName": {
+            "type": "string",
+            "example": "Kota Adm. Jakarta Pusat"
+          },
+          "districtCode": {
+            "type": "string",
+            "example": "31.71.01"
+          },
+          "districtName": {
+            "type": "string",
+            "example": "Gambir"
+          },
+          "villageCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "31.71.01.1001"
+          },
+          "villageName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Gambir"
+          },
+          "streetAddress": {
+            "type": "string",
+            "example": "Jl. Pangeran Jayakarta No. 129"
+          },
+          "postalCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "10110"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Gerbang timur, dekat pos satpam"
+          },
+          "formattedAddress": {
+            "type": "string",
+            "example": "Jl. Pangeran Jayakarta No. 129, Gambir, Gambir, Kota Adm. Jakarta Pusat, DKI Jakarta 10110"
+          },
+          "isDefault": {
+            "type": "boolean",
+            "example": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "recipientName",
+          "phone",
+          "provinceCode",
+          "provinceName",
+          "cityCode",
+          "cityName",
+          "districtCode",
+          "districtName",
+          "villageCode",
+          "villageName",
+          "streetAddress",
+          "postalCode",
+          "notes",
+          "formattedAddress",
+          "isDefault",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "UserAddressEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserAddress"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CreateUserAddressBody": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "example": "Kantor Pusat"
+          },
+          "recipientName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160,
+            "example": "Budi Santoso"
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 24,
+            "pattern": "^[0-9+()\\- ]+$",
+            "example": "+6281234567890"
+          },
+          "provinceCode": {
+            "type": "string",
+            "example": "31"
+          },
+          "cityCode": {
+            "type": "string",
+            "example": "3171"
+          },
+          "districtCode": {
+            "type": "string",
+            "example": "317101"
+          },
+          "villageCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "3171011001"
+          },
+          "streetAddress": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500,
+            "example": "Jl. Pangeran Jayakarta No. 129"
+          },
+          "postalCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{5}$",
+            "example": "10110"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "isDefault": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "label",
+          "recipientName",
+          "phone",
+          "provinceCode",
+          "cityCode",
+          "districtCode",
+          "streetAddress"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateUserAddressBody": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "recipientName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 160
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 24,
+            "pattern": "^[0-9+()\\- ]+$",
+            "example": "+6281234567890"
+          },
+          "provinceCode": {
+            "type": "string"
+          },
+          "cityCode": {
+            "type": "string"
+          },
+          "districtCode": {
+            "type": "string"
+          },
+          "villageCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "streetAddress": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "postalCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{5}$",
+            "example": "10110"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "UserEnvelope": {
@@ -16281,6 +17105,11 @@
       "CheckoutBody": {
         "type": "object",
         "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, shippingRecipient, shippingPhone, and shippingAddress."
+          },
           "provinceCode": {
             "type": "string",
             "minLength": 1,
@@ -16318,12 +17147,6 @@
             "maxLength": 120
           }
         },
-        "required": [
-          "provinceCode",
-          "shippingRecipient",
-          "shippingPhone",
-          "shippingAddress"
-        ],
         "additionalProperties": false
       },
       "OrderCursorPage": {

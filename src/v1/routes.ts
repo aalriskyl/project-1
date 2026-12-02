@@ -3,6 +3,8 @@ import type { MiddlewareHandler } from 'hono';
 import { defaultOpenApiHook } from '@/lib/shared/errors.ts';
 import { requireAuth } from '@/middlewares/auth/auth.ts';
 import { rejectControlChars } from '@/middlewares/security/control-chars.ts';
+import { createAddressesRoutes } from '@/modules/addresses/addresses.routes.ts';
+import type { AddressesService } from '@/modules/addresses/addresses.service.ts';
 import {
   createAdminArticlesRoutes,
   createPublicArticlesRoutes,
@@ -55,6 +57,7 @@ import type { AppEnv } from '@/types/app.ts';
 export interface V1RoutesDependencies {
   readonly authService: AuthService;
   readonly usersService: UsersService;
+  readonly addressesService: AddressesService;
   readonly catalogService: CatalogService;
   readonly productsService: ProductsService;
   readonly reviewsService: ReviewsService;
@@ -80,6 +83,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
 
   return v1
     .route('/auth', createAuthRoutes(deps.authService, deps.authRateLimiter, authGuard))
+    .route('/users/me/addresses', createAddressesRoutes(deps.addressesService, authGuard))
     .route('/users', createUsersRoutes(deps.usersService, authGuard))
     .route('/categories', createPublicCatalogRoutes(deps.catalogService))
     .route('/products', createProductReviewsRoutes(deps.reviewsService, authGuard))

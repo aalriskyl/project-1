@@ -32,7 +32,7 @@ export function normalizeRegionCode(raw: string): string | null {
   return null;
 }
 
-function createRegionCodeInputSchema(expectedLevel?: 1 | 2 | 3) {
+function createRegionCodeInputSchema(expectedLevel?: 1 | 2 | 3 | 4) {
   return z
     .string()
     .trim()
@@ -49,7 +49,9 @@ function createRegionCodeInputSchema(expectedLevel?: 1 | 2 | 3) {
           ? 'Invalid province code (expected 2 digits, e.g. 31)'
           : expectedLevel === 2
             ? 'Invalid city/regency code (expected e.g. 3171 or 31.71)'
-            : 'Invalid district code (expected e.g. 317101 or 31.71.01)',
+            : expectedLevel === 3
+              ? 'Invalid district code (expected e.g. 317101 or 31.71.01)'
+              : 'Invalid village code (expected e.g. 3171011001 or 31.71.01.1001)',
     )
     .transform((raw) => normalizeRegionCode(raw) ?? raw);
 }
@@ -60,6 +62,7 @@ export const RegionCodeInputSchema = createRegionCodeInputSchema();
 export const ProvinceCodeInputSchema = createRegionCodeInputSchema(1);
 export const CityCodeInputSchema = createRegionCodeInputSchema(2);
 export const DistrictCodeInputSchema = createRegionCodeInputSchema(3);
+export const VillageCodeInputSchema = createRegionCodeInputSchema(4);
 
 export const RegionSchema = z
   .object({
