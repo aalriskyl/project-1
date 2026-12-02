@@ -1,0 +1,198 @@
+import type { BrandRow } from '@/db/schema/brands.ts';
+import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
+import { publicView } from '@/lib/api/response.ts';
+import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
+import { generateId } from '@/lib/auth/id.ts';
+import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
+import { NotFoundError } from '@/lib/shared/errors.ts';
+import { slugify } from '@/lib/shared/slug.ts';
+import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
+import type {
+  Brand,
+  BrandSelectOption,
+  CreateBrandBody,
+  ListAdminBrandsQuery,
+  ListPublicBrandsQuery,
+  UpdateBrandBody,
+} from '@/modules/brands/brands.schema.ts';
+import type { AuthUser } from '@/types/app.ts';
+import type { BrandScope, BrandsRepository } from '@/types/brands.types.ts';
+
+export interface BrandsService {
+  listPublicBrands(query: ListPublicBrandsQuery): Promise<Brand[]>;
+  selectPublicBrands(query: ListPublicBrandsQuery): Promise<BrandSelectOption[]>;
+  getPublicBrandBySlug(slug: string): Promise<Brand>;
+  listAdminBrands(actor: AuthUser, query: ListAdminBrandsQuery): Promise<CursorPage<Brand>>;
+  getAdminBrandById(actor: AuthUser, id: string): Promise<Brand>;
+  createBrand(actor: AuthUser, input: CreateBrandBody): Promise<Brand>;
+  updateBrand(actor: AuthUser, id: string, input: UpdateBrandBody): Promise<Brand>;
+  deleteBrand(actor: AuthUser, id: string): Promise<void>;
+}
+
+function normalizeScope(raw: string): BrandScope {
+  if (raw === 'equipment' || raw === 'sparepart' || raw === 'both') return raw;
+  return 'both';
+}
+
+export function serializeBrand(row: BrandRow): Brand {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    scope: normalizeScope(row.scope),
+    logoUrl: row.logoUrl,
+    description: row.description,
+    sortOrder: row.sortOrder,
+    isActive: isRecordActive(row),
+    status: toRecordStatus(row),
+    deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function createBrandsService(
+  brandsRepo: BrandsRepository,
+  options: { readonly revalidator?: RevalidateNotifier } = {},
+): BrandsService {
+  const revalidator = options.revalidator ?? revalidateNotifier;
+
+  return {
+    async listPublicBrands(query: ListPublicBrandsQuery): Promise<Brand[]> {
+      const rows = await brandsRepo.listPublic({
+        ...(query.scope !== undefined ? { scope: query.scope } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+      });
+      return rows.map((row) => publicView(serializeBrand(row)));
+    },
+
+    async selectPublicBrands(query: ListPublicBrandsQuery): Promise<BrandSelectOption[]> {
+      const rows = await brandsRepo.listPublic({
+        ...(query.scope !== undefined ? { scope: query.scope } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+      });
+      return rows.map((row) => ({
+        value: row.id,
+        label: row.name,
+        slug: row.slug,
+        scope: normalizeScope(row.scope),
+        logoUrl: row.logoUrl,
+      }));
+    },
+
+    async getPublicBrandBySlug(slug: string): Promise<Brand> {
+      const found = await brandsRepo.findActiveBySlug(slug);
+      if (found === null) {
+        throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+      return publicView(serializeBrand(found));
+    },
+
+    async listAdminBrands(
+      actor: AuthUser,
+      query: ListAdminBrandsQuery,
+    ): Promise<CursorPage<Brand>> {
+      assertAdminUser(actor);
+
+      const filters = {
+        ...(query.scope !== undefined ? { scope: query.scope } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+        ...(query.status !== undefined ? { status: query.status } : {}),
+        ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
+        ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),
+      };
+
+      return paginateAdminList({
+        query,
+        listOffset: ({ limit, offset }) =>
+          brandsRepo.listAdminOffset({ limit, offset, ...filters }),
+        listCursor: ({ limit, cursor }) =>
+          brandsRepo.listAdminCursor({
+            limit,
+            ...(cursor !== undefined ? { cursor } : {}),
+            ...filters,
+          }),
+        serialize: serializeBrand,
+      });
+    },
+
+    async getAdminBrandById(actor: AuthUser, id: string): Promise<Brand> {
+      assertAdminUser(actor);
+
+      const found = await brandsRepo.findById(id);
+      if (found === null) {
+        throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+      return serializeBrand(found);
+    },
+
+    async createBrand(actor: AuthUser, input: CreateBrandBody): Promise<Brand> {
+      assertAdminUser(actor);
+
+      const resolvedActive = resolveActiveStateInput(input) ?? true;
+      const resolvedSlug = input.slug ?? slugify(input.name, 64);
+
+      const created = await brandsRepo.create({
+        id: generateId(),
+        name: input.name,
+        slug: resolvedSlug,
+        scope: input.scope,
+        logoUrl: input.logoUrl ?? null,
+        description: input.description ?? null,
+        sortOrder: input.sortOrder,
+        isActive: resolvedActive,
+        deletedAt: resolvedActive ? null : new Date(),
+      });
+
+      await revalidator.notify(['brands', 'products']);
+      return serializeBrand(created);
+    },
+
+    async updateBrand(actor: AuthUser, id: string, input: UpdateBrandBody): Promise<Brand> {
+      assertAdminUser(actor);
+
+      const existing = await brandsRepo.findById(id);
+      if (existing === null) {
+        throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+
+      const nextActive = resolveActiveStateInput(input);
+      const activePatch =
+        nextActive !== undefined
+          ? {
+              isActive: nextActive,
+              deletedAt: nextActive ? null : (existing.deletedAt ?? new Date()),
+            }
+          : {};
+
+      const updated = await brandsRepo.updateById(id, {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.slug !== undefined ? { slug: input.slug } : {}),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+        ...activePatch,
+      });
+
+      if (updated === null) {
+        throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+
+      await revalidator.notify(['brands', 'products']);
+      return serializeBrand(updated);
+    },
+
+    async deleteBrand(actor: AuthUser, id: string): Promise<void> {
+      assertAdminUser(actor);
+
+      const existing = await brandsRepo.findById(id);
+      if (existing === null) {
+        throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+
+      await brandsRepo.softDeleteById(id, existing.deletedAt ?? new Date());
+      await revalidator.notify(['brands', 'products']);
+    },
+  };
+}

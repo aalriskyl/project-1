@@ -16,6 +16,7 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
+import { brands } from '@/db/schema/brands.ts';
 import { categories } from '@/db/schema/categories.ts';
 
 const tsvector = customType<{ data: string }>({
@@ -56,6 +57,7 @@ export const products = pgTable(
     categoryId: uuid('category_id')
       .notNull()
       .references(() => categories.id, { onDelete: 'restrict' }),
+    brandId: uuid('brand_id').references(() => brands.id, { onDelete: 'set null' }),
     brandSlug: varchar('brand_slug', { length: 64 }),
     name: varchar('name', { length: 255 }).notNull(),
     slug: varchar('slug', { length: 280 }).notNull(),
@@ -112,6 +114,9 @@ export const products = pgTable(
       table.createdAt.desc(),
       table.id.desc(),
     ),
+    index('products_brand_id_idx')
+      .on(table.brandId)
+      .where(sql`${table.deletedAt} is null and ${table.brandId} is not null`),
     index('products_brand_created_id_idx')
       .on(table.brandSlug, table.createdAt.desc(), table.id.desc())
       .where(sql`${table.deletedAt} is null and ${table.brandSlug} is not null`),

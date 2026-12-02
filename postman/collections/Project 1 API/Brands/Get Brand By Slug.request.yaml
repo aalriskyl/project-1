@@ -1,0 +1,22 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/brands/:slug'
+order: 1200
+auth:
+  type: noauth
+pathVariables:
+  - key: slug
+    value: perkins
+    description: Brand slug
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns brand detail envelope', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.slug).to.be.a('string');
+      });

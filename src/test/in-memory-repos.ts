@@ -1,6 +1,7 @@
 import { collectMediaStrings } from '@/modules/media/media-attachments.repository.ts';
 import { env } from '@/config/env.ts';
 import type { ArticleRow } from '@/db/schema/articles.ts';
+import type { BrandRow } from '@/db/schema/brands.ts';
 import type { CategoryRow } from '@/db/schema/categories.ts';
 import type { EmailVerificationTokenRow } from '@/db/schema/email-verification-tokens.ts';
 import type { MediaUploadRow } from '@/db/schema/media-uploads.ts';
@@ -26,6 +27,7 @@ import type {
   RefreshTokenEntity,
   RefreshTokenWithUser,
 } from '@/types/auth.types.ts';
+import type { BrandsRepository } from '@/types/brands.types.ts';
 import type {
   CatalogRepository,
   CategoryWithParentRow,
@@ -99,6 +101,7 @@ export interface InMemoryDatastore {
   readonly authRepo: AuthRepository;
   readonly usersRepo: UsersRepository;
   readonly catalogRepo: CatalogRepository;
+  readonly brandsRepo: BrandsRepository;
   readonly productsRepo: ProductsRepository;
   readonly reviewsRepo: ReviewsRepository;
   readonly articlesRepo: ArticlesRepository;
@@ -161,6 +164,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
   const resetTokensById = new Map<string, PasswordResetTokenRow>();
   const verificationTokensById = new Map<string, EmailVerificationTokenRow>();
   const categoriesById = new Map<string, CategoryRow>();
+  const brandsById = new Map<string, BrandRow>();
   const productsById = new Map<string, ProductRow>();
   const sparepartsByParent = new Map<
     string,
@@ -213,11 +217,15 @@ export function createInMemoryDatastore(): InMemoryDatastore {
 
   const toProductCardRow = (row: ProductRow): ProductCardRow => {
     const category = categoriesById.get(row.categoryId);
+    const brand = row.brandId !== null ? brandsById.get(row.brandId) : undefined;
     return {
       id: row.id,
       categoryId: row.categoryId,
       categoryName: category?.name ?? '',
       categorySlug: category?.slug ?? '',
+      brandId: row.brandId,
+      brandName: brand?.name ?? null,
+      brandLogoUrl: brand?.logoUrl ?? null,
       brandSlug: row.brandSlug,
       name: row.name,
       slug: row.slug,
@@ -1203,6 +1211,9 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       } else if (filter.categoryIds !== undefined && !filter.categoryIds.includes(row.categoryId)) {
         return false;
       }
+      if (filter.brandId !== undefined && row.brandId !== filter.brandId) {
+        return false;
+      }
       if (
         filter.brandSlugs !== undefined &&
         filter.brandSlugs.length > 0 &&
@@ -1339,6 +1350,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       query,
       status,
       categoryId,
+      brandId,
       brandSlugs,
       productType,
       isFeatured,
@@ -1352,6 +1364,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           if (!matchesStatusFilter(r, status)) return false;
           if (!matchesDateRange(r.createdAt, createdFrom, createdTo)) return false;
           if (categoryId !== undefined && r.categoryId !== categoryId) return false;
+          if (brandId !== undefined && r.brandId !== brandId) return false;
           if (
             brandSlugs !== undefined &&
             brandSlugs.length > 0 &&
@@ -1387,6 +1400,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       query,
       status,
       categoryId,
+      brandId,
       brandSlugs,
       productType,
       isFeatured,
@@ -1400,6 +1414,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           if (!matchesStatusFilter(r, status)) return false;
           if (!matchesDateRange(r.createdAt, createdFrom, createdTo)) return false;
           if (categoryId !== undefined && r.categoryId !== categoryId) return false;
+          if (brandId !== undefined && r.brandId !== brandId) return false;
           if (
             brandSlugs !== undefined &&
             brandSlugs.length > 0 &&
@@ -1546,6 +1561,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       const created: ProductRow = {
         id: input.id,
         categoryId: input.categoryId,
+        brandId: input.brandId,
         brandSlug: input.brandSlug,
         name: input.name,
         slug: input.slug,
@@ -1609,6 +1625,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       const updated: ProductRow = {
         ...existing,
         ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+        ...(patch.brandId !== undefined ? { brandId: patch.brandId } : {}),
         ...(patch.brandSlug !== undefined ? { brandSlug: patch.brandSlug } : {}),
         ...(patch.name !== undefined ? { name: patch.name } : {}),
         ...(patch.slug !== undefined ? { slug: patch.slug } : {}),
@@ -1678,6 +1695,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         const updated: ProductRow = {
           ...existing,
           ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+          ...(patch.brandId !== undefined ? { brandId: patch.brandId } : {}),
           ...(patch.brandSlug !== undefined ? { brandSlug: patch.brandSlug } : {}),
           ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
           ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
@@ -2453,10 +2471,175 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     },
   };
 
+  const brandsRepo: BrandsRepository = {
+    listPublic({ scope, query, limit = 500 }) {
+      const matched = [...brandsById.values()]
+        .filter((row) => {
+          if (!isRecordActive(row)) return false;
+          if (scope !== undefined && row.scope !== scope && row.scope !== 'both') return false;
+          if (query !== undefined) {
+            const needle = query.toLowerCase();
+            if (
+              !row.name.toLowerCase().includes(needle) &&
+              !row.slug.toLowerCase().includes(needle)
+            ) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            a.sortOrder - b.sortOrder || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+        );
+      return Promise.resolve(matched.slice(0, limit));
+    },
+
+    listAdminCursor({ limit, cursor, scope, query, status, createdFrom, createdTo }) {
+      const matched = [...brandsById.values()]
+        .filter((row) => {
+          if (!matchesStatusFilter(row, status)) return false;
+          if (!matchesDateRange(row.createdAt, createdFrom, createdTo)) return false;
+          if (scope !== undefined && row.scope !== scope) return false;
+          if (query !== undefined) {
+            const needle = query.toLowerCase();
+            if (
+              !row.name.toLowerCase().includes(needle) &&
+              !row.slug.toLowerCase().includes(needle)
+            ) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .sort(compareCreatedAtDesc);
+      const filtered = applyDescCursor(matched, cursor, (r) => r.createdAt);
+      return Promise.resolve(filtered.slice(0, limit));
+    },
+
+    listAdminOffset({ limit, offset, scope, query, status, createdFrom, createdTo }) {
+      const matched = [...brandsById.values()]
+        .filter((row) => {
+          if (!matchesStatusFilter(row, status)) return false;
+          if (!matchesDateRange(row.createdAt, createdFrom, createdTo)) return false;
+          if (scope !== undefined && row.scope !== scope) return false;
+          if (query !== undefined) {
+            const needle = query.toLowerCase();
+            if (
+              !row.name.toLowerCase().includes(needle) &&
+              !row.slug.toLowerCase().includes(needle)
+            ) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .sort(compareCreatedAtDesc);
+      return Promise.resolve({
+        items: matched.slice(offset, offset + limit),
+        total: matched.length,
+      });
+    },
+
+    findById(id) {
+      return Promise.resolve(brandsById.get(id) ?? null);
+    },
+
+    findByIds(ids) {
+      return Promise.resolve(
+        ids.flatMap((id) => {
+          const found = brandsById.get(id);
+          return found !== undefined ? [found] : [];
+        }),
+      );
+    },
+
+    findActiveBySlug(slug) {
+      for (const row of brandsById.values()) {
+        if (row.slug === slug && isRecordActive(row)) return Promise.resolve(row);
+      }
+      return Promise.resolve(null);
+    },
+
+    create(input) {
+      for (const existing of brandsById.values()) {
+        if (existing.slug === input.slug && existing.deletedAt === null) {
+          return Promise.reject(
+            new ConflictError('A brand with this slug already exists', 'SLUG_ALREADY_EXISTS'),
+          );
+        }
+      }
+      const now = new Date();
+      const created: BrandRow = {
+        id: input.id,
+        name: input.name,
+        slug: input.slug,
+        scope: input.scope,
+        logoUrl: input.logoUrl,
+        description: input.description,
+        sortOrder: input.sortOrder,
+        isActive: input.isActive,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: input.deletedAt ?? null,
+      };
+      assertMediaAttachments(created);
+      brandsById.set(created.id, created);
+      return Promise.resolve(created);
+    },
+
+    updateById(id, patch) {
+      const existing = brandsById.get(id);
+      if (existing === undefined) return Promise.resolve(null);
+      const nextSlug = patch.slug ?? existing.slug;
+      const nextDeletedAt = patch.deletedAt !== undefined ? patch.deletedAt : existing.deletedAt;
+      if (nextDeletedAt === null) {
+        for (const other of brandsById.values()) {
+          if (other.id !== id && other.slug === nextSlug && other.deletedAt === null) {
+            return Promise.reject(
+              new ConflictError('A brand with this slug already exists', 'SLUG_ALREADY_EXISTS'),
+            );
+          }
+        }
+      }
+      const now = new Date();
+      const updated: BrandRow = {
+        ...existing,
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.slug !== undefined ? { slug: patch.slug } : {}),
+        ...(patch.scope !== undefined ? { scope: patch.scope } : {}),
+        ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
+        ...(patch.description !== undefined ? { description: patch.description } : {}),
+        ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
+        ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+        ...(patch.deletedAt !== undefined ? { deletedAt: patch.deletedAt } : {}),
+        updatedAt: now,
+      };
+      assertMediaAttachments(updated);
+      brandsById.set(id, updated);
+      if (patch.slug !== undefined) {
+        for (const [prodId, prod] of productsById.entries()) {
+          if (prod.brandId === id) {
+            productsById.set(prodId, { ...prod, brandSlug: updated.slug, updatedAt: now });
+          }
+        }
+      }
+      return Promise.resolve(updated);
+    },
+
+    softDeleteById(id, deletedAt) {
+      const existing = brandsById.get(id);
+      if (existing === undefined) return Promise.resolve(false);
+      brandsById.set(id, { ...existing, isActive: false, deletedAt, updatedAt: deletedAt });
+      return Promise.resolve(true);
+    },
+  };
+
   return {
     authRepo,
     usersRepo,
     catalogRepo,
+    brandsRepo,
     productsRepo,
     reviewsRepo,
     articlesRepo,

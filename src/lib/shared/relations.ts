@@ -10,6 +10,17 @@ export const CategorySummaryRefSchema = z
 
 export type CategorySummaryRef = z.infer<typeof CategorySummaryRefSchema>;
 
+export const BrandSummaryRefSchema = z
+  .object({
+    id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000151' }),
+    name: z.string().openapi({ example: 'Perkins' }),
+    slug: z.string().openapi({ example: 'perkins' }),
+    logoUrl: z.string().nullable().openapi({ example: null }),
+  })
+  .openapi('BrandSummaryRef');
+
+export type BrandSummaryRef = z.infer<typeof BrandSummaryRefSchema>;
+
 export const ProductSummaryRefSchema = z
   .object({
     id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000401' }),

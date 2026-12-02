@@ -1,0 +1,28 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/brands/select'
+order: 1100
+auth:
+  type: noauth
+description: Lightweight unpaginated dropdown options ({ value, label, slug, scope, logoUrl }) for equipment & sparepart forms.
+queryParams:
+  - key: scope
+    value: sparepart
+    disabled: true
+    description: Optional filter (`equipment` or `sparepart`)
+  - key: q
+    value: perkins
+    disabled: true
+    description: Optional search
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns brand select options', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+      });

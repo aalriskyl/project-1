@@ -10,6 +10,7 @@ describe('in-memory repository join fidelity', () => {
     await store.productsRepo.create({
       id: generateId(),
       categoryId: orphanCategoryId,
+      brandId: null,
       brandSlug: null,
       name: 'Orphan Product',
       slug: 'orphan-product',

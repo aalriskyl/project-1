@@ -218,6 +218,13 @@
       "when": 1796195644574,
       "tag": "0030_mysterious_leopardon",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796196409212,
+      "tag": "0031_goofy_psynapse",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { BrandRow } from '@/db/schema/brands.ts';
 import type { CategoryRow } from '@/db/schema/categories.ts';
 import type {
   ProductCustomSpecRow,
@@ -29,6 +30,7 @@ import { noopRedirectRepository } from '@/modules/seo/redirects.repository.ts';
 import type { RedirectRepository } from '@/types/redirects.types.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { RelatedProductCard } from '@/modules/articles/articles.schema.ts';
+import type { BrandsRepository } from '@/types/brands.types.ts';
 import type { CatalogRepository, CategoryWithParentRow } from '@/types/catalog.types.ts';
 import type { SpecFieldDef } from '@/modules/catalog/catalog.schema.ts';
 import { mergeEffectiveSpecSchema } from '@/modules/catalog/catalog.service.ts';
@@ -122,6 +124,7 @@ function buildPublicProductsCacheKey(query: ListProductsQuery): string | null {
   const canonical = {
     catSlug: query.categorySlug ?? '',
     catId: query.categoryId ?? '',
+    brandId: query.brandId ?? '',
     brands: query.brandSlug !== undefined ? [...query.brandSlug].sort() : [],
     featured: query.isFeatured ?? null,
     type: query.type ?? '',
@@ -272,6 +275,16 @@ export function serializeProductCard(row: ProductCardRow): ProductCard {
       name: row.categoryName,
       slug: row.categorySlug,
     },
+    brandId: row.brandId,
+    brand:
+      row.brandId !== null && row.brandName !== null && row.brandSlug !== null
+        ? {
+            id: row.brandId,
+            name: row.brandName,
+            slug: row.brandSlug,
+            logoUrl: row.brandLogoUrl,
+          }
+        : null,
     brandSlug: row.brandSlug,
     name: row.name,
     slug: row.slug,
@@ -378,7 +391,58 @@ export function createProductsService(
   revalidator: RevalidateNotifier = revalidateNotifier,
   redirectsRepo: RedirectRepository = noopRedirectRepository,
   cache: ResponseCache = noopCache,
+  brandsRepo?: BrandsRepository,
 ): ProductsService {
+  async function resolveBrandForProduct(params: {
+    readonly brandId?: string | null;
+    readonly brandSlug?: string | null;
+    readonly productType: ProductType;
+  }): Promise<{
+    readonly brandId: string | null;
+    readonly brandSlug: string | null;
+    readonly brand: BrandRow | null;
+  }> {
+    if (params.brandId !== undefined) {
+      if (params.brandId === null) {
+        return { brandId: null, brandSlug: params.brandSlug ?? null, brand: null };
+      }
+      if (brandsRepo === undefined) {
+        throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+      const brand = await brandsRepo.findById(params.brandId);
+      if (brand === null || !isRecordActive(brand)) {
+        throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+      if (brand.scope !== 'both' && brand.scope !== params.productType) {
+        throw new ValidationError(
+          `Brand "${brand.name}" is restricted to "${brand.scope}" products`,
+          [
+            {
+              field: 'brandId',
+              message: `Brand scope "${brand.scope}" does not match productType "${params.productType}"`,
+            },
+          ],
+          'BRAND_SCOPE_MISMATCH',
+        );
+      }
+      return { brandId: brand.id, brandSlug: brand.slug, brand };
+    }
+
+    if (params.brandSlug !== undefined && params.brandSlug !== null && brandsRepo !== undefined) {
+      const matched = await brandsRepo.findActiveBySlug(params.brandSlug);
+      if (matched !== null && (matched.scope === 'both' || matched.scope === params.productType)) {
+        return { brandId: matched.id, brandSlug: matched.slug, brand: matched };
+      }
+    }
+
+    return { brandId: null, brandSlug: params.brandSlug ?? null, brand: null };
+  }
+
+  async function loadBrandById(brandId: string | null): Promise<BrandRow | null> {
+    if (brandId === null || brandsRepo === undefined) return null;
+    return brandsRepo.findById(brandId);
+  }
+
   async function resolveCategoryWithSchema(categoryId: string): Promise<{
     readonly category: CategoryWithParentRow;
     readonly isHierarchyActive: boolean;
@@ -409,6 +473,7 @@ export function createProductsService(
     category: CategoryRow,
     effectiveSpecSchema: readonly SpecFieldDef[],
     extras?: {
+      readonly brand?: BrandRow | null;
       readonly spareparts?: readonly ProductSparepartLinkItem[];
       readonly related?: readonly ProductCard[];
       readonly publicView?: boolean;
@@ -419,6 +484,8 @@ export function createProductsService(
         ...row,
         categoryName: category.name,
         categorySlug: category.slug,
+        brandName: extras?.brand?.name ?? null,
+        brandLogoUrl: extras?.brand?.logoUrl ?? null,
       }),
       descriptionMd: row.descriptionMd,
       metaTitle: row.metaTitle,
@@ -484,7 +551,7 @@ export function createProductsService(
           return cached;
         }
       }
-      const cacheTags = ['products', 'categories'] as const;
+      const cacheTags = ['products', 'categories', 'brands'] as const;
       const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
 
       const sort = query.sort ?? (query.q !== undefined ? 'relevance' : 'newest');
@@ -492,6 +559,7 @@ export function createProductsService(
         sort,
         ...(query.categorySlug !== undefined ? { categorySlug: query.categorySlug } : {}),
         ...(query.categoryId !== undefined ? { categoryId: query.categoryId } : {}),
+        ...(query.brandId !== undefined ? { brandId: query.brandId } : {}),
         ...(query.brandSlug !== undefined ? { brandSlugs: query.brandSlug } : {}),
         ...(query.isFeatured !== undefined ? { isFeatured: query.isFeatured } : {}),
         ...(query.type !== undefined ? { productType: query.type } : {}),
@@ -586,6 +654,7 @@ export function createProductsService(
         // Embedded related/sparepart cards can change when any product changes.
         'products',
         'categories',
+        'brands',
       ] as const;
       const tagSnapshot = await cache.snapshotTags(cacheTags);
 
@@ -595,8 +664,9 @@ export function createProductsService(
       }
 
       const includeSet = new Set(query.include ?? []);
-      const [schemaInfo, sparepartRows, relatedRows] = await Promise.all([
+      const [schemaInfo, brand, sparepartRows, relatedRows] = await Promise.all([
         resolveCategoryWithSchema(product.categoryId),
+        loadBrandById(product.brandId),
         productsRepo.listSparepartsCursor({ parentProductId: product.id, limit: 24 }),
         includeSet.has('related')
           ? productsRepo.listRecommendations({
@@ -612,6 +682,7 @@ export function createProductsService(
         schemaInfo.category,
         schemaInfo.effectiveSpecSchema,
         {
+          brand,
           spareparts: sparepartRows.map(serializeSparepartItem),
           ...(relatedRows !== undefined ? { related: relatedRows.map(serializeProductCard) } : {}),
           publicView: true,
@@ -626,11 +697,13 @@ export function createProductsService(
       if (product === undefined) {
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
       }
-      const [schemaInfo, sparepartRows] = await Promise.all([
+      const [schemaInfo, brand, sparepartRows] = await Promise.all([
         resolveCategoryWithSchema(product.categoryId),
+        loadBrandById(product.brandId),
         productsRepo.listSparepartsCursor({ parentProductId: product.id, limit: 24 }),
       ]);
       return serializeProductDetail(product, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
+        brand,
         spareparts: sparepartRows.map(serializeSparepartItem),
         publicView: true,
       });
@@ -754,6 +827,15 @@ export function createProductsService(
         (a, b) => a.sortOrder - b.sortOrder || a.key.localeCompare(b.key),
       );
 
+      const uniqueBrandIds = [
+        ...new Set(orderedRows.map((r) => r.brandId).filter((id): id is string => id !== null)),
+      ];
+      const fetchedBrands =
+        uniqueBrandIds.length > 0 && brandsRepo !== undefined
+          ? await brandsRepo.findByIds(uniqueBrandIds)
+          : [];
+      const brandById = new Map(fetchedBrands.map((b) => [b.id, b]));
+
       return {
         specSchema: unionSchema,
         products: orderedRows.map((row) => {
@@ -762,6 +844,7 @@ export function createProductsService(
             throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
           }
           return serializeProductDetail(row, category, schemaByCatId.get(row.categoryId) ?? [], {
+            brand: row.brandId !== null ? (brandById.get(row.brandId) ?? null) : null,
             publicView: true,
           });
         }),
@@ -843,6 +926,7 @@ export function createProductsService(
         ...(query.q !== undefined ? { query: query.q } : {}),
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.categoryId !== undefined ? { categoryId: query.categoryId } : {}),
+        ...(query.brandId !== undefined ? { brandId: query.brandId } : {}),
         ...(query.brandSlug !== undefined ? { brandSlugs: query.brandSlug } : {}),
         ...(query.type !== undefined ? { productType: query.type } : {}),
         ...(query.isFeatured !== undefined ? { isFeatured: query.isFeatured } : {}),
@@ -872,12 +956,16 @@ export function createProductsService(
       if (product === null) {
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
       }
-      const schemaInfo = await resolveCategoryWithSchema(product.categoryId);
-      const spareparts = await productsRepo.listSparepartsCursor({
-        parentProductId: product.id,
-        limit: 50,
-      });
+      const [schemaInfo, brand, spareparts] = await Promise.all([
+        resolveCategoryWithSchema(product.categoryId),
+        loadBrandById(product.brandId),
+        productsRepo.listSparepartsCursor({
+          parentProductId: product.id,
+          limit: 50,
+        }),
+      ]);
       return serializeProductDetail(product, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
+        brand,
         spareparts: spareparts.map(serializeSparepartItem),
       });
     },
@@ -891,6 +979,11 @@ export function createProductsService(
         throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
       }
       validateSpecsAgainstSchema(input.specs, schemaInfo.effectiveSpecSchema);
+      const resolvedBrand = await resolveBrandForProduct({
+        ...(input.brandId !== undefined ? { brandId: input.brandId } : {}),
+        ...(input.brandSlug !== undefined ? { brandSlug: input.brandSlug } : {}),
+        productType: input.productType,
+      });
 
       const resolvedSlug = input.slug ?? slugify(input.name, 260);
       const { media, primaryImageUrl } = normalizeMediaItems(input.media);
@@ -898,7 +991,8 @@ export function createProductsService(
       const created = await productsRepo.create({
         id: generateId(),
         categoryId: input.categoryId,
-        brandSlug: input.brandSlug ?? null,
+        brandId: resolvedBrand.brandId,
+        brandSlug: resolvedBrand.brandSlug,
         name: input.name,
         slug: resolvedSlug,
         sku: input.sku ?? null,
@@ -931,7 +1025,9 @@ export function createProductsService(
 
       await redirectsRepo.claimSlug('product', created.slug);
       await revalidator.notify(['products', `product:${created.slug}`, 'sitemap']);
-      return serializeProductDetail(created, schemaInfo.category, schemaInfo.effectiveSpecSchema);
+      return serializeProductDetail(created, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
+        brand: resolvedBrand.brand,
+      });
     },
 
     async updateProduct(
@@ -947,6 +1043,7 @@ export function createProductsService(
       }
 
       const nextCategoryId = input.categoryId ?? existing.categoryId;
+      const nextProductType = input.productType ?? normalizeProductType(existing.productType);
       const schemaInfo = await resolveCategoryWithSchema(nextCategoryId);
       const nextActive = resolveActiveStateInput(input);
       const willBeActive = nextActive ?? isRecordActive(existing);
@@ -959,6 +1056,35 @@ export function createProductsService(
       }
       const nextSpecs = input.specs ?? existing.specs;
       validateSpecsAgainstSchema(nextSpecs, schemaInfo.effectiveSpecSchema);
+
+      let brandPatch: { readonly brandId?: string | null; readonly brandSlug?: string | null } = {};
+      let resolvedBrandRow: BrandRow | null = null;
+      if (input.brandId !== undefined) {
+        const resolved = await resolveBrandForProduct({
+          brandId: input.brandId,
+          ...(input.brandSlug !== undefined ? { brandSlug: input.brandSlug } : {}),
+          productType: nextProductType,
+        });
+        brandPatch = { brandId: resolved.brandId, brandSlug: resolved.brandSlug };
+        resolvedBrandRow = resolved.brand;
+      } else if (input.brandSlug !== undefined) {
+        const resolved = await resolveBrandForProduct({
+          brandSlug: input.brandSlug,
+          productType: nextProductType,
+        });
+        brandPatch = { brandId: resolved.brandId, brandSlug: resolved.brandSlug };
+        resolvedBrandRow = resolved.brand;
+      } else if (existing.brandId !== null) {
+        if (input.productType !== undefined && input.productType !== existing.productType) {
+          const resolved = await resolveBrandForProduct({
+            brandId: existing.brandId,
+            productType: nextProductType,
+          });
+          resolvedBrandRow = resolved.brand;
+        } else {
+          resolvedBrandRow = await loadBrandById(existing.brandId);
+        }
+      }
 
       const activePatch =
         nextActive !== undefined
@@ -973,7 +1099,7 @@ export function createProductsService(
 
       const updated = await productsRepo.updateById(id, {
         ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-        ...(input.brandSlug !== undefined ? { brandSlug: input.brandSlug } : {}),
+        ...brandPatch,
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.slug !== undefined ? { slug: input.slug } : {}),
         ...(input.sku !== undefined ? { sku: input.sku } : {}),
@@ -1026,7 +1152,9 @@ export function createProductsService(
         'sitemap',
       ]);
 
-      return serializeProductDetail(updated, schemaInfo.category, schemaInfo.effectiveSpecSchema);
+      return serializeProductDetail(updated, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
+        brand: resolvedBrandRow,
+      });
     },
 
     async deleteProduct(actor: AuthUser, id: string): Promise<void> {
@@ -1048,6 +1176,52 @@ export function createProductsService(
       assertAdminUser(actor);
 
       const nextActive = resolveActiveStateInput(input.data);
+      let bulkBrandPatch: { readonly brandId?: string | null; readonly brandSlug?: string | null } =
+        {};
+      if (input.data.brandId !== undefined) {
+        if (input.data.brandId === null) {
+          bulkBrandPatch = {
+            brandId: null,
+            ...(input.data.brandSlug !== undefined
+              ? { brandSlug: input.data.brandSlug }
+              : { brandSlug: null }),
+          };
+        } else {
+          if (brandsRepo === undefined) {
+            throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+          }
+          const targetBrand = await brandsRepo.findById(input.data.brandId);
+          if (targetBrand === null || !isRecordActive(targetBrand)) {
+            throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+          }
+          if (targetBrand.scope !== 'both') {
+            const targets = await productsRepo.findByIds(input.ids);
+            if (targets.length !== input.ids.length) {
+              throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
+            }
+            for (const product of targets) {
+              const effectiveType =
+                input.data.productType ?? normalizeProductType(product.productType);
+              if (targetBrand.scope !== effectiveType) {
+                throw new ValidationError(
+                  `Brand "${targetBrand.name}" is restricted to "${targetBrand.scope}" products`,
+                  [
+                    {
+                      field: 'data.brandId',
+                      message: `Brand scope "${targetBrand.scope}" does not match productType "${effectiveType}"`,
+                    },
+                  ],
+                  'BRAND_SCOPE_MISMATCH',
+                );
+              }
+            }
+          }
+          bulkBrandPatch = { brandId: targetBrand.id, brandSlug: targetBrand.slug };
+        }
+      } else if (input.data.brandSlug !== undefined) {
+        bulkBrandPatch = { brandSlug: input.data.brandSlug };
+      }
+
       if (input.data.categoryId !== undefined) {
         const schemaInfo = await resolveCategoryWithSchema(input.data.categoryId);
         if (!schemaInfo.isHierarchyActive) {
@@ -1068,7 +1242,7 @@ export function createProductsService(
         input.ids,
         {
           ...(input.data.categoryId !== undefined ? { categoryId: input.data.categoryId } : {}),
-          ...(input.data.brandSlug !== undefined ? { brandSlug: input.data.brandSlug } : {}),
+          ...bulkBrandPatch,
           ...(input.data.productType !== undefined ? { productType: input.data.productType } : {}),
           ...(input.data.isFeatured !== undefined ? { isFeatured: input.data.isFeatured } : {}),
           ...(input.data.requiresQuote !== undefined

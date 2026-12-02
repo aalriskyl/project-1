@@ -13,6 +13,11 @@ import type { ArticlesService } from '@/modules/articles/articles.service.ts';
 import { createAuthRoutes } from '@/modules/auth/auth.routes.ts';
 import type { AuthService } from '@/modules/auth/auth.service.ts';
 import {
+  createAdminBrandsRoutes,
+  createPublicBrandsRoutes,
+} from '@/modules/brands/brands.routes.ts';
+import type { BrandsService } from '@/modules/brands/brands.service.ts';
+import {
   createAdminInquiriesRoutes,
   createPublicInquiriesRoutes,
 } from '@/modules/inquiries/inquiries.routes.ts';
@@ -69,6 +74,7 @@ export interface V1RoutesDependencies {
   readonly usersService: UsersService;
   readonly addressesService: AddressesService;
   readonly catalogService: CatalogService;
+  readonly brandsService: BrandsService;
   readonly productsService: ProductsService;
   readonly reviewsService: ReviewsService;
   readonly regionsService: RegionsService;
@@ -98,6 +104,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/users/me/addresses', createAddressesRoutes(deps.addressesService, authGuard))
     .route('/users', createUsersRoutes(deps.usersService, authGuard))
     .route('/categories', createPublicCatalogRoutes(deps.catalogService))
+    .route('/brands', createPublicBrandsRoutes(deps.brandsService))
     .route('/products', createProductReviewsRoutes(deps.reviewsService, authGuard))
     .route('/products', createPublicProductsRoutes(deps.productsService))
     .route('/articles', createPublicArticlesRoutes(deps.articlesService))
@@ -106,6 +113,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/seo', createSeoRoutes(deps.catalogService, deps.seoService))
     .route('/regions', createPublicRegionsRoutes(deps.regionsService))
     .route('/admin/categories', createAdminCatalogRoutes(deps.catalogService, authGuard))
+    .route('/admin/brands', createAdminBrandsRoutes(deps.brandsService, authGuard))
     .route('/admin/products', createAdminProductsRoutes(deps.productsService, authGuard))
     .route('/admin/reviews', createAdminReviewsRoutes(deps.reviewsService, authGuard))
     .route('/admin/articles', createAdminArticlesRoutes(deps.articlesService, authGuard))

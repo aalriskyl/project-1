@@ -16,6 +16,7 @@ import {
 } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { alias } from 'drizzle-orm/pg-core';
+import { brands } from '@/db/schema/brands.ts';
 import { categories } from '@/db/schema/categories.ts';
 import { type ProductRow, productSpareparts, products } from '@/db/schema/products.ts';
 import {
@@ -62,6 +63,9 @@ export function createProductsRepository(db: Database): ProductsRepository {
     categoryId: products.categoryId,
     categoryName: categories.name,
     categorySlug: categories.slug,
+    brandId: products.brandId,
+    brandName: brands.name,
+    brandLogoUrl: brands.logoUrl,
     brandSlug: products.brandSlug,
     name: products.name,
     slug: products.slug,
@@ -118,6 +122,9 @@ export function createProductsRepository(db: Database): ProductsRepository {
     ];
     if (params.categoryId !== undefined) {
       conditions.push(eq(products.categoryId, params.categoryId));
+    }
+    if (params.brandId !== undefined) {
+      conditions.push(eq(products.brandId, params.brandId));
     }
     if (params.brandSlugs !== undefined && params.brandSlugs.length > 0) {
       if (params.brandSlugs.length === 1 && params.brandSlugs[0] !== undefined) {
@@ -191,6 +198,9 @@ export function createProductsRepository(db: Database): ProductsRepository {
         return null;
       }
       conditions.push(inArray(products.categoryId, [...filter.categoryIds]));
+    }
+    if (filter.brandId !== undefined) {
+      conditions.push(eq(products.brandId, filter.brandId));
     }
     if (filter.brandSlugs !== undefined && filter.brandSlugs.length > 0) {
       if (filter.brandSlugs.length === 1 && filter.brandSlugs[0] !== undefined) {
@@ -305,6 +315,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
         )
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(brands, eq(products.brandId, brands.id))
         .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
         .where(and(...conditions))
         .orderBy(...orderByClauses)
@@ -328,6 +339,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
           )
           .from(products)
           .innerJoin(categories, eq(products.categoryId, categories.id))
+          .leftJoin(brands, eq(products.brandId, brands.id))
           .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
           .where(whereClause)
           .orderBy(...orderByClauses)
@@ -350,6 +362,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
       query,
       status,
       categoryId,
+      brandId,
       brandSlugs,
       productType,
       isFeatured,
@@ -362,6 +375,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
         ...(query !== undefined ? { query } : {}),
         ...(status !== undefined ? { status } : {}),
         ...(categoryId !== undefined ? { categoryId } : {}),
+        ...(brandId !== undefined ? { brandId } : {}),
         ...(brandSlugs !== undefined ? { brandSlugs } : {}),
         ...(productType !== undefined ? { productType } : {}),
         ...(isFeatured !== undefined ? { isFeatured } : {}),
@@ -379,6 +393,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
         .select(cardColumns)
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(brands, eq(products.brandId, brands.id))
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(products.createdAt), desc(products.id))
         .limit(limit);
@@ -390,6 +405,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
       query,
       status,
       categoryId,
+      brandId,
       brandSlugs,
       productType,
       isFeatured,
@@ -402,6 +418,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
         ...(query !== undefined ? { query } : {}),
         ...(status !== undefined ? { status } : {}),
         ...(categoryId !== undefined ? { categoryId } : {}),
+        ...(brandId !== undefined ? { brandId } : {}),
         ...(brandSlugs !== undefined ? { brandSlugs } : {}),
         ...(productType !== undefined ? { productType } : {}),
         ...(isFeatured !== undefined ? { isFeatured } : {}),
@@ -417,6 +434,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
           .select(cardColumns)
           .from(products)
           .innerJoin(categories, eq(products.categoryId, categories.id))
+          .leftJoin(brands, eq(products.brandId, brands.id))
           .where(whereClause)
           .orderBy(desc(products.createdAt), desc(products.id))
           .limit(limit)
@@ -480,6 +498,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
         .select(cardColumns)
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(brands, eq(products.brandId, brands.id))
         .where(
           and(
             inArray(products.id, [...ids]),
@@ -517,6 +536,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
         .select(cardColumns)
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(brands, eq(products.brandId, brands.id))
         .where(and(...baseConditions))
         .orderBy(desc(products.isFeatured), desc(products.createdAt), desc(products.id))
         .limit(limit);
@@ -556,6 +576,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
         .from(productSpareparts)
         .innerJoin(products, eq(productSpareparts.sparepartProductId, products.id))
         .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(brands, eq(products.brandId, brands.id))
         .where(and(...conditions))
         .orderBy(desc(products.createdAt), desc(products.id))
         .limit(limit);
@@ -597,6 +618,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
             .values({
               id: input.id,
               categoryId: input.categoryId,
+              brandId: input.brandId,
               brandSlug: input.brandSlug,
               name: input.name,
               slug: input.slug,
@@ -693,6 +715,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
           .update(products)
           .set({
             ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+            ...(patch.brandId !== undefined ? { brandId: patch.brandId } : {}),
             ...(patch.brandSlug !== undefined ? { brandSlug: patch.brandSlug } : {}),
             ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
             ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),

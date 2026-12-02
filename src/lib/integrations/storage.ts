@@ -12,7 +12,7 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 
 export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 
-export const MEDIA_FOLDERS = ['products', 'categories', 'articles', 'clients'] as const;
+export const MEDIA_FOLDERS = ['products', 'categories', 'articles', 'clients', 'brands'] as const;
 export type MediaFolder = (typeof MEDIA_FOLDERS)[number];
 
 export const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MiB (app-enforced)

@@ -47,6 +47,8 @@ import {
 } from '@/modules/inquiries/inquiries.service.ts';
 import { createAuthRepository } from '@/modules/auth/auth.repository.ts';
 import { type AuthService, createAuthService } from '@/modules/auth/auth.service.ts';
+import { createBrandsRepository } from '@/modules/brands/brands.repository.ts';
+import { type BrandsService, createBrandsService } from '@/modules/brands/brands.service.ts';
 import { createCatalogRepository } from '@/modules/catalog/catalog.repository.ts';
 import { type CatalogService, createCatalogService } from '@/modules/catalog/catalog.service.ts';
 import { createClientsRepository } from '@/modules/clients/clients.repository.ts';
@@ -129,6 +131,7 @@ export interface AppDependencies {
   readonly usersService?: UsersService;
   readonly addressesService?: AddressesService;
   readonly catalogService?: CatalogService;
+  readonly brandsService?: BrandsService;
   readonly productsService?: ProductsService;
   readonly reviewsService?: ReviewsService;
   readonly regionsService?: RegionsService;
@@ -156,6 +159,7 @@ export function createApp(deps: AppDependencies = {}) {
   const application = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
   const catalogRepo = createCatalogRepository(db);
+  const brandsRepo = createBrandsRepository(db);
   const productsRepo = createProductsRepository(db);
   const activeCache = deps.responseCache ?? responseCache;
   const activeRevalidator = createCompositeRevalidateNotifier([
@@ -169,9 +173,18 @@ export function createApp(deps: AppDependencies = {}) {
   const catalogService =
     deps.catalogService ??
     createCatalogService(catalogRepo, activeRevalidator, activeCache, redirectsRepo);
+  const brandsService =
+    deps.brandsService ?? createBrandsService(brandsRepo, { revalidator: activeRevalidator });
   const productsService =
     deps.productsService ??
-    createProductsService(productsRepo, catalogRepo, activeRevalidator, redirectsRepo, activeCache);
+    createProductsService(
+      productsRepo,
+      catalogRepo,
+      activeRevalidator,
+      redirectsRepo,
+      activeCache,
+      brandsRepo,
+    );
   const reviewsService =
     deps.reviewsService ??
     createReviewsService(createReviewsRepository(db), productsRepo, activeRevalidator);
@@ -342,6 +355,7 @@ export function createApp(deps: AppDependencies = {}) {
     usersService,
     addressesService,
     catalogService,
+    brandsService,
     productsService,
     reviewsService,
     regionsService,

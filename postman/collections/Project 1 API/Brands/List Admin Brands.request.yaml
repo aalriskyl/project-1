@@ -1,0 +1,47 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/brands?limit=20'
+order: 2000
+queryParams:
+  - key: limit
+    value: '20'
+  - key: page
+    value: '1'
+    disabled: true
+    description: Optional 1-based page number
+  - key: scope
+    value: sparepart
+    disabled: true
+    description: Optional exact scope filter (equipment, sparepart, or both)
+  - key: q
+    value: perkins
+    disabled: true
+    description: Optional name or slug search
+  - key: status
+    value: active
+    disabled: true
+    description: Optional lifecycle status filter (active or inactive)
+  - key: createdFrom
+    value: '2026-11-01'
+    disabled: true
+  - key: createdTo
+    value: '2026-12-31'
+    disabled: true
+  - key: cursor
+    value: ''
+    disabled: true
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns paginated admin brands list', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data[0]?.id) {
+          pm.environment.set('brandId', json.data[0].id);
+        }
+      });

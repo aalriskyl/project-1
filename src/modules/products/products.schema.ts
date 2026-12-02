@@ -11,7 +11,7 @@ import {
   PublicPaginationQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
-import { CategorySummaryRefSchema } from '@/lib/shared/relations.ts';
+import { BrandSummaryRefSchema, CategorySummaryRefSchema } from '@/lib/shared/relations.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { hasControlChar, SearchQueryParamSchema } from '@/lib/api/search.ts';
 import {
@@ -131,6 +131,8 @@ export const ProductCardSchema = z
     id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000401' }),
     categoryId: z.uuid(),
     category: CategorySummaryRefSchema,
+    brandId: z.uuid().nullable(),
+    brand: BrandSummaryRefSchema.nullable(),
     brandSlug: z.string().nullable().openapi({ example: 'perkins' }),
     name: z
       .string()
@@ -377,6 +379,13 @@ export const ListProductsQuerySchema = PublicPaginationQuerySchema.extend({
       description:
         'Category or subcategory UUID (root categories include all child subcategories; mutually exclusive with categorySlug)',
     }),
+  brandId: z
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: 'brandId', in: 'query' },
+      description: 'Filter products by brand UUID',
+    }),
   brandSlug: BrandSlugsQueryParamSchema,
   isFeatured: QueryBooleanSchema.optional().openapi({
     param: { name: 'isFeatured', in: 'query' },
@@ -442,6 +451,13 @@ export const ListAdminProductsQuerySchema = AdminPaginationQuerySchema.extend({
     .openapi({
       param: { name: 'categoryId', in: 'query' },
       description: 'Filter products by category UUID',
+    }),
+  brandId: z
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: 'brandId', in: 'query' },
+      description: 'Filter products by brand UUID',
     }),
   brandSlug: BrandSlugsQueryParamSchema,
   type: ProductTypeSchema.optional().openapi({
@@ -572,6 +588,10 @@ const DimensionFieldSchema = z.number().min(0).max(100_000).nullable().optional(
 export const CreateProductBodySchema = z
   .strictObject({
     categoryId: z.uuid(),
+    brandId: z.uuid().nullable().optional().openapi({
+      description:
+        'Optional brand UUID from `/v1/brands/select` (auto-syncs `brandSlug` and enforces brand `scope` against `productType`)',
+    }),
     brandSlug: BrandSlugSchema.nullable().optional(),
     name: z.string().trim().min(2).max(255),
     slug: ProductSlugSchema.optional(),
@@ -600,6 +620,10 @@ export type CreateProductBody = z.infer<typeof CreateProductBodySchema>;
 export const UpdateProductBodySchema = z
   .strictObject({
     categoryId: z.uuid().optional(),
+    brandId: z.uuid().nullable().optional().openapi({
+      description:
+        'Optional brand UUID (pass `null` to unlink brand; auto-syncs `brandSlug` when set)',
+    }),
     brandSlug: BrandSlugSchema.nullable().optional(),
     name: z.string().trim().min(2).max(255).optional(),
     slug: ProductSlugSchema.optional(),
@@ -720,6 +744,10 @@ export const ProductSelectListEnvelopeSchema = createSuccessEnvelopeSchema(
 export const BulkUpdateProductsDataSchema = z
   .strictObject({
     categoryId: z.uuid().optional(),
+    brandId: z.uuid().nullable().optional().openapi({
+      description:
+        'Optional brand UUID (pass `null` to unlink brand; auto-syncs `brandSlug` when set)',
+    }),
     brandSlug: BrandSlugSchema.nullable().optional(),
     productType: ProductTypeSchema.optional(),
     isFeatured: z.boolean().optional(),

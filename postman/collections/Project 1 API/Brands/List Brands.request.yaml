@@ -1,0 +1,30 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/brands'
+order: 1000
+auth:
+  type: noauth
+queryParams:
+  - key: scope
+    value: equipment
+    disabled: true
+    description: Optional filter (`equipment` or `sparepart`; brands with scope `both` are included in either)
+  - key: q
+    value: perkins
+    disabled: true
+    description: Optional brand name or slug search
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns active brands array', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data[0]?.id) {
+          pm.environment.set('brandId', json.data[0].id);
+        }
+      });

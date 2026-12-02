@@ -1,0 +1,4 @@
+$kind: collection
+name: Brands
+description: Full Brands CRUD — public brand listing/dropdown (`?scope=equipment|sparepart`) plus admin list, get, create, update, and soft-delete endpoints. Upload brand logos via Media with folder "brands".
+order: 4500

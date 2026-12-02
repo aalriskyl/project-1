@@ -36,6 +36,9 @@ export interface ProductCardRow extends SoftDeletableEntity {
   readonly categoryId: string;
   readonly categoryName: string;
   readonly categorySlug: string;
+  readonly brandId: string | null;
+  readonly brandName: string | null;
+  readonly brandLogoUrl: string | null;
   readonly brandSlug: string | null;
   readonly name: string;
   readonly slug: string;
@@ -63,6 +66,7 @@ export interface ListPublicProductsFilter {
   readonly categorySlug?: string;
   readonly categoryId?: string;
   readonly categoryIds?: readonly string[];
+  readonly brandId?: string;
   readonly brandSlugs?: readonly string[];
   readonly isFeatured?: boolean;
   readonly productType?: ProductType;
@@ -77,6 +81,7 @@ export interface ListPublicProductsFilter {
 
 export interface ListAdminProductsFilter extends AdminDateListFilter {
   readonly categoryId?: string;
+  readonly brandId?: string;
   readonly brandSlugs?: readonly string[];
   readonly productType?: ProductType;
   readonly isFeatured?: boolean;
@@ -87,6 +92,7 @@ export interface ListAdminProductsFilter extends AdminDateListFilter {
 export interface CreateProductRecord extends SeoMetadataRecord {
   readonly id: string;
   readonly categoryId: string;
+  readonly brandId: string | null;
   readonly brandSlug: string | null;
   readonly name: string;
   readonly slug: string;
@@ -111,6 +117,7 @@ export interface CreateProductRecord extends SeoMetadataRecord {
 
 export interface UpdateProductRecord extends SeoMetadataPatch, SoftDeletePatch {
   readonly categoryId?: string;
+  readonly brandId?: string | null;
   readonly brandSlug?: string | null;
   readonly name?: string;
   readonly slug?: string;
@@ -171,7 +178,13 @@ export interface ProductsRepository {
     ids: readonly string[],
     patch: Pick<
       UpdateProductRecord,
-      'categoryId' | 'brandSlug' | 'productType' | 'isFeatured' | 'requiresQuote' | 'isActive'
+      | 'categoryId'
+      | 'brandId'
+      | 'brandSlug'
+      | 'productType'
+      | 'isFeatured'
+      | 'requiresQuote'
+      | 'isActive'
     >,
     now: Date,
   ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
