@@ -3,21 +3,29 @@ import { createNamedRoute } from '@/lib/api/openapi.ts';
 
 const createRoute = createNamedRoute('catalog');
 import type { MiddlewareHandler } from 'hono';
+import {
+  BulkDeleteBodySchema,
+  BulkDeleteEnvelopeSchema,
+  BulkUpdateEnvelopeSchema,
+} from '@/lib/api/bulk.ts';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import {
+  BulkUpdateCategoriesBodySchema,
   CategoryCursorPageSchema,
   CategoryDetailEnvelopeSchema,
   CategoryEnvelopeSchema,
   CategoryIdParamSchema,
   CategoryListEnvelopeSchema,
+  CategorySelectListEnvelopeSchema,
   CategorySlugParamSchema,
   CreateCategoryBodySchema,
   ListAdminCategoriesQuerySchema,
   ListCategoriesQuerySchema,
+  SelectCategoriesQuerySchema,
   UpdateCategoryBodySchema,
 } from '@/modules/catalog/catalog.schema.ts';
 import type { CatalogService } from '@/modules/catalog/catalog.service.ts';
@@ -37,6 +45,28 @@ const listCategoriesRoute = createRoute({
     200: {
       description: 'Category list or nested hierarchy',
       content: { 'application/json': { schema: CategoryListEnvelopeSchema } },
+    },
+    422: {
+      description: 'Invalid query parameter',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const selectCategoriesRoute = createRoute({
+  method: 'get',
+  path: '/select',
+  tags: ['Catalog'],
+  summary: 'Select Categories (Dropdown)',
+  description:
+    'Lightweight flat list of active categories (`{ value, label, slug, parentId }`) for UI select dropdowns. Supports optional `?parentId=` and `?q=` filters.',
+  request: {
+    query: SelectCategoriesQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Lightweight category select options',
+      content: { 'application/json': { schema: CategorySelectListEnvelopeSchema } },
     },
     422: {
       description: 'Invalid query parameter',
@@ -262,16 +292,106 @@ const deleteCategoryRoute = createRoute({
   },
 });
 
+const bulkUpdateCategoriesRoute = createRoute({
+  method: 'patch',
+  path: '/bulk',
+  tags: ['Admin - Catalog'],
+  summary: 'Admin: Bulk Update Categories',
+  description:
+    'Atomically update `status` or `sortOrder` on up to 100 categories in a single transaction. Deactivating rejects with 409 if any selected category still has active products or active subcategories outside the batch.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkUpdateCategoriesBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Categories updated',
+      content: { 'application/json': { schema: BulkUpdateEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more categories not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Category still has active subcategories or assigned products',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const bulkDeleteCategoriesRoute = createRoute({
+  method: 'post',
+  path: '/bulk-delete',
+  tags: ['Admin - Catalog'],
+  summary: 'Admin: Bulk Delete Categories',
+  description:
+    'Atomically soft-delete up to 100 categories in a single transaction (rejected with 409 if any selected category still has active products or active subcategories outside the batch).',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkDeleteBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Categories soft-deleted',
+      content: { 'application/json': { schema: BulkDeleteEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more categories not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Category still has active subcategories or assigned products',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 export function createPublicCatalogRoutes(catalogService: CatalogService) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
   router.use('*', publicCache({ maxAgeSec: 300, sMaxAgeSec: 3600, staleWhileRevalidateSec: 3600 }));
 
+  // Static segment (/select) MUST be registered before /{slug}.
   return router
     .openapi(listCategoriesRoute, async (c) => {
       const query = c.req.valid('query');
       const data = await catalogService.listPublicCategories(query);
       return c.json(ok([...data], 'Categories retrieved successfully'), 200);
+    })
+    .openapi(selectCategoriesRoute, async (c) => {
+      const query = c.req.valid('query');
+      const data = await catalogService.selectPublicCategories(query);
+      return c.json(ok([...data], 'Category select options retrieved successfully'), 200);
     })
     .openapi(getCategoryBySlugRoute, async (c) => {
       const { slug } = c.req.valid('param');
@@ -289,12 +409,25 @@ export function createAdminCatalogRoutes(
   router.use('*', authMiddleware);
   router.use('*', requireAdmin);
 
+  // Static segments (/bulk, /bulk-delete) MUST be registered before /{id}.
   return router
     .openapi(listAdminCategoriesRoute, async (c) => {
       const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await catalogService.listAdminCategories(actor, query);
       return c.json(okPage(page, 'Categories retrieved successfully'), 200);
+    })
+    .openapi(bulkUpdateCategoriesRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await catalogService.bulkUpdateCategories(actor, body);
+      return c.json(ok(data, 'Categories updated successfully'), 200);
+    })
+    .openapi(bulkDeleteCategoriesRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await catalogService.bulkDeleteCategories(actor, body);
+      return c.json(ok(data, 'Categories deleted successfully'), 200);
     })
     .openapi(getAdminCategoryByIdRoute, async (c) => {
       const actor = getRequiredUser(c);

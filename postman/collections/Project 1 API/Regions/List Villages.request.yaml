@@ -1,0 +1,25 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/regions/villages?districtCode=317101'
+order: 1400
+description: 'List all kelurahan/desa inside a kecamatan in one unpaginated response. Accepts undotted (317101) or dotted (31.71.01) codes.'
+queryParams:
+  - key: districtCode
+    value: '317101'
+    description: District code (undotted e.g. 317101 or dotted e.g. 31.71.01)
+  - key: q
+    value: gambir
+    disabled: true
+    description: Optional substring filter across village names
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns level 4 villages', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+      });

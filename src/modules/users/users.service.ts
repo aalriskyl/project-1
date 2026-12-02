@@ -10,10 +10,14 @@ import type {
   CreateAdminUserBody,
   ListUsersQuery,
   PublicUser,
+  SelectUsersQuery,
   UpdateMeBody,
   UpdateUserStatusBody,
+  UserSelectOption,
 } from '@/modules/users/users.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+
+const MAX_USER_SELECT_ITEMS = 1_000;
 
 export interface UsersService {
   resolveAuthUser(userId: string): Promise<ActiveSessionUserState | null>;
@@ -21,6 +25,7 @@ export interface UsersService {
   updateMe(actor: AuthUser, input: UpdateMeBody): Promise<PublicUser>;
   getUserById(actor: AuthUser, targetUserId: string): Promise<PublicUser>;
   listUsers(actor: AuthUser, query: ListUsersQuery): Promise<CursorPage<PublicUser>>;
+  selectUsers(actor: AuthUser, query: SelectUsersQuery): Promise<readonly UserSelectOption[]>;
   createUser(actor: AuthUser, input: CreateAdminUserBody): Promise<PublicUser>;
   updateUserStatus(
     actor: AuthUser,
@@ -132,6 +137,33 @@ export function createUsersService(usersRepo: UsersRepository): UsersService {
           usersRepo.listCursor({ limit, ...(cursor !== undefined ? { cursor } : {}), ...filters }),
         serialize: serializeUser,
       });
+    },
+
+    async selectUsers(
+      actor: AuthUser,
+      query: SelectUsersQuery,
+    ): Promise<readonly UserSelectOption[]> {
+      assertAdminUser(actor);
+
+      const rows = await usersRepo.listCursor({
+        limit: MAX_USER_SELECT_ITEMS,
+        status: 'active',
+        ...(query.role !== undefined ? { role: query.role } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+      });
+
+      const options: UserSelectOption[] = rows.map((row) => ({
+        value: row.id,
+        label: row.displayName,
+        email: row.email,
+        role: row.role,
+      }));
+
+      if (query.q === undefined) {
+        options.sort((a, b) => a.label.localeCompare(b.label));
+      }
+
+      return options;
     },
 
     async createUser(actor: AuthUser, input: CreateAdminUserBody): Promise<PublicUser> {

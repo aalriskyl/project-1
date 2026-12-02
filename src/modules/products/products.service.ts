@@ -10,6 +10,7 @@ import { type ResponseCache, noopCache } from '@/lib/cache/cache.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { NotFoundError, ValidationError, type ValidationIssueDetail } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
 import { publicView } from '@/lib/api/response.ts';
 import {
   assertCursorOrPage,
@@ -34,6 +35,7 @@ import { mergeEffectiveSpecSchema } from '@/modules/catalog/catalog.service.ts';
 import type { ProductCardRow } from '@/types/products.types.ts';
 import { ProductCardSchema, ProductDetailSchema } from '@/modules/products/products.schema.ts';
 import type {
+  BulkUpdateProductsBody,
   CompareProductsQuery,
   CreateProductBody,
   GetProductDetailQuery,
@@ -44,11 +46,13 @@ import type {
   ProductCustomSpecItem,
   ProductDetail,
   ProductMediaItemInput,
+  ProductSelectOption,
   ProductSort,
   ProductSparepartLinkItem,
   ProductType,
   RecommendationsQuery,
   ReplaceSparepartsBody,
+  SelectProductsQuery,
   UpdateProductBody,
 } from '@/modules/products/products.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
@@ -61,6 +65,7 @@ import type {
 const COMPARE_MIN_ITEMS = 2;
 const COMPARE_MAX_ITEMS = 4;
 const DEFAULT_RELATED_LIMIT = 6;
+const MAX_PRODUCT_SELECT_ITEMS = 2_000;
 const PRODUCT_DETAIL_CACHE_TTL_SEC = 60;
 const PRODUCT_LIST_CACHE_TTL_SEC = 30;
 
@@ -213,6 +218,7 @@ function decodeProductSortCursor(rawCursor: string, sort: ProductSort): ProductS
 
 export interface ProductsService {
   listPublicProducts(query: ListProductsQuery): Promise<CursorPage<ProductCard>>;
+  selectPublicProducts(query: SelectProductsQuery): Promise<readonly ProductSelectOption[]>;
   getPublicProductBySlug(slug: string, query: GetProductDetailQuery): Promise<ProductDetail>;
   getPublicProductById(id: string): Promise<ProductDetail>;
   compareProducts(query: CompareProductsQuery): Promise<{
@@ -233,6 +239,8 @@ export interface ProductsService {
   createProduct(actor: AuthUser, input: CreateProductBody): Promise<ProductDetail>;
   updateProduct(actor: AuthUser, id: string, input: UpdateProductBody): Promise<ProductDetail>;
   deleteProduct(actor: AuthUser, id: string): Promise<void>;
+  bulkUpdateProducts(actor: AuthUser, input: BulkUpdateProductsBody): Promise<BulkUpdateResult>;
+  bulkDeleteProducts(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
   replaceProductSpareparts(
     actor: AuthUser,
     productId: string,
@@ -534,6 +542,33 @@ export function createProductsService(
         await cache.setJson(cacheKey, page, PRODUCT_LIST_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       }
       return page;
+    },
+
+    async selectPublicProducts(
+      query: SelectProductsQuery,
+    ): Promise<readonly ProductSelectOption[]> {
+      const sort = query.q !== undefined ? 'relevance' : 'newest';
+      const rows = await productsRepo.listPublicCursor({
+        limit: MAX_PRODUCT_SELECT_ITEMS,
+        sort,
+        ...(query.type !== undefined ? { productType: query.type } : {}),
+        ...(query.categoryId !== undefined ? { categoryId: query.categoryId } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+      });
+
+      const options: ProductSelectOption[] = rows.map((row) => ({
+        value: row.id,
+        label: row.name,
+        slug: row.slug,
+        sku: row.sku,
+        productType: normalizeProductType(row.productType),
+      }));
+
+      if (query.q === undefined) {
+        options.sort((a, b) => a.label.localeCompare(b.label));
+      }
+
+      return options;
     },
 
     async getPublicProductBySlug(
@@ -1004,6 +1039,74 @@ export function createProductsService(
 
       await productsRepo.softDeleteById(id, existing.deletedAt ?? new Date());
       await revalidator.notify(['products', 'articles', `product:${existing.slug}`, 'sitemap']);
+    },
+
+    async bulkUpdateProducts(
+      actor: AuthUser,
+      input: BulkUpdateProductsBody,
+    ): Promise<BulkUpdateResult> {
+      assertAdminUser(actor);
+
+      const nextActive = resolveActiveStateInput(input.data);
+      if (input.data.categoryId !== undefined) {
+        const schemaInfo = await resolveCategoryWithSchema(input.data.categoryId);
+        if (!schemaInfo.isHierarchyActive) {
+          throw new ValidationError('Target category is inactive', [
+            { field: 'data.categoryId', message: 'Cannot move products into an inactive category' },
+          ]);
+        }
+        const targets = await productsRepo.findByIds(input.ids);
+        if (targets.length !== input.ids.length) {
+          throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
+        }
+        for (const product of targets) {
+          validateSpecsAgainstSchema(product.specs, schemaInfo.effectiveSpecSchema);
+        }
+      }
+
+      const updated = await productsRepo.bulkUpdateByIds(
+        input.ids,
+        {
+          ...(input.data.categoryId !== undefined ? { categoryId: input.data.categoryId } : {}),
+          ...(input.data.brandSlug !== undefined ? { brandSlug: input.data.brandSlug } : {}),
+          ...(input.data.productType !== undefined ? { productType: input.data.productType } : {}),
+          ...(input.data.isFeatured !== undefined ? { isFeatured: input.data.isFeatured } : {}),
+          ...(input.data.requiresQuote !== undefined
+            ? { requiresQuote: input.data.requiresQuote }
+            : {}),
+          ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+        },
+        new Date(),
+      );
+
+      await revalidator.notify([
+        'products',
+        'articles',
+        ...updated.map((row) => `product:${row.slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        updatedCount: updated.length,
+        ids: updated.map((row) => row.id),
+      };
+    },
+
+    async bulkDeleteProducts(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
+      assertAdminUser(actor);
+
+      const deleted = await productsRepo.bulkSoftDeleteByIds(input.ids, new Date());
+      await revalidator.notify([
+        'products',
+        'articles',
+        ...deleted.map((row) => `product:${row.slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        deletedCount: deleted.length,
+        ids: deleted.map((row) => row.id),
+      };
     },
 
     async replaceProductSpareparts(

@@ -969,6 +969,72 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(true);
     },
 
+    bulkUpdateByIds(ids, patch, now) {
+      const idSet = new Set(ids);
+      const targets: CategoryRow[] = [];
+      for (const id of ids) {
+        const found = categoriesById.get(id);
+        if (found === undefined) {
+          return Promise.reject(
+            new NotFoundError('One or more categories were not found', 'CATEGORY_NOT_FOUND'),
+          );
+        }
+        targets.push(found);
+      }
+
+      if (patch.isActive === false) {
+        const hasExternalChild = [...categoriesById.values()].some(
+          (row) =>
+            row.parentId !== null &&
+            idSet.has(row.parentId) &&
+            !idSet.has(row.id) &&
+            isRecordActive(row),
+        );
+        if (hasExternalChild) {
+          return Promise.reject(
+            new ConflictError(
+              'Cannot deactivate a category that still has active subcategories outside this batch',
+              'CATEGORY_HAS_CHILDREN',
+            ),
+          );
+        }
+
+        const hasActiveProduct = [...productsById.values()].some(
+          (row) => idSet.has(row.categoryId) && isRecordActive(row),
+        );
+        if (hasActiveProduct) {
+          return Promise.reject(
+            new ConflictError(
+              'Cannot deactivate a category that still has active assigned products',
+              'CATEGORY_HAS_PRODUCTS',
+            ),
+          );
+        }
+      }
+
+      const result: { readonly id: string; readonly slug: string }[] = [];
+      for (const existing of targets) {
+        const updated: CategoryRow = {
+          ...existing,
+          ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
+          ...(patch.isActive !== undefined
+            ? {
+                isActive: patch.isActive,
+                deletedAt: patch.isActive ? null : (existing.deletedAt ?? now),
+              }
+            : {}),
+          updatedAt: now,
+        };
+        categoriesById.set(existing.id, updated);
+        result.push({ id: updated.id, slug: updated.slug });
+      }
+      return Promise.resolve(result);
+    },
+
+    bulkSoftDeleteByIds(ids, now) {
+      return this.bulkUpdateByIds(ids, { isActive: false }, now);
+    },
+
     listSitemapIndex() {
       const cats = [...categoriesById.values()]
         .filter((r) => isRecordActive(r) && !r.noIndex)
@@ -1478,6 +1544,53 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       productsById.set(id, { ...existing, isActive: false, deletedAt, updatedAt: deletedAt });
       return Promise.resolve(true);
     },
+
+    findByIds(ids): Promise<readonly ProductRow[]> {
+      return Promise.resolve(
+        ids.flatMap((id) => {
+          const found = productsById.get(id);
+          return found !== undefined ? [found] : [];
+        }),
+      );
+    },
+
+    bulkUpdateByIds(ids, patch, now) {
+      const targets: ProductRow[] = [];
+      for (const id of ids) {
+        const found = productsById.get(id);
+        if (found === undefined) {
+          return Promise.reject(
+            new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND'),
+          );
+        }
+        targets.push(found);
+      }
+      const result: { readonly id: string; readonly slug: string }[] = [];
+      for (const existing of targets) {
+        const updated: ProductRow = {
+          ...existing,
+          ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+          ...(patch.brandSlug !== undefined ? { brandSlug: patch.brandSlug } : {}),
+          ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
+          ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
+          ...(patch.requiresQuote !== undefined ? { requiresQuote: patch.requiresQuote } : {}),
+          ...(patch.isActive !== undefined
+            ? {
+                isActive: patch.isActive,
+                deletedAt: patch.isActive ? null : (existing.deletedAt ?? now),
+              }
+            : {}),
+          updatedAt: now,
+        };
+        productsById.set(existing.id, updated);
+        result.push({ id: updated.id, slug: updated.slug });
+      }
+      return Promise.resolve(result);
+    },
+
+    bulkSoftDeleteByIds(ids, now) {
+      return this.bulkUpdateByIds(ids, { isActive: false }, now);
+    },
   };
 
   const toReviewWithAuthor = (row: ProductReviewRow): ProductReviewWithAuthorRow => {
@@ -1757,6 +1870,91 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       recomputeProductRating(existing.productId);
       return Promise.resolve({ productId: existing.productId });
     },
+
+    bulkModerateAndSyncRatings(reviewIds, patch, now) {
+      const targets: ProductReviewRow[] = [];
+      for (const id of reviewIds) {
+        const found = reviewsById.get(id);
+        if (found === undefined) {
+          return Promise.reject(
+            new NotFoundError('One or more reviews were not found', 'REVIEW_NOT_FOUND'),
+          );
+        }
+        targets.push(found);
+      }
+
+      const idSet = new Set(reviewIds);
+      if (patch.isActive === true) {
+        const seenActiveKeys = new Set<string>();
+        for (const existing of targets) {
+          if (existing.orderId === null) {
+            const key = `${existing.productId}:${existing.userId}`;
+            const conflictsExisting = [...reviewsById.values()].some(
+              (other) =>
+                !idSet.has(other.id) &&
+                other.productId === existing.productId &&
+                other.userId === existing.userId &&
+                other.orderId === null &&
+                other.deletedAt === null,
+            );
+            if (conflictsExisting || seenActiveKeys.has(key)) {
+              return Promise.reject(
+                new ConflictError(
+                  'An active review by this user already exists for this product',
+                  'REVIEW_ALREADY_EXISTS',
+                ),
+              );
+            }
+            seenActiveKeys.add(key);
+          }
+        }
+      }
+
+      const affectedProductIds = new Set<string>();
+      for (const existing of targets) {
+        const nextActive = patch.isActive ?? existing.isActive;
+        const nextDeletedAt =
+          patch.isActive !== undefined
+            ? patch.isActive
+              ? null
+              : (existing.deletedAt ?? now)
+            : existing.deletedAt;
+        const nextPublished =
+          patch.isActive === false && patch.isPublished === undefined
+            ? false
+            : (patch.isPublished ?? existing.isPublished);
+        reviewsById.set(existing.id, {
+          ...existing,
+          isActive: nextActive,
+          isPublished: nextPublished,
+          deletedAt: nextDeletedAt,
+          updatedAt: now,
+        });
+        affectedProductIds.add(existing.productId);
+      }
+
+      const productSlugs: string[] = [];
+      for (const productId of affectedProductIds) {
+        recomputeProductRating(productId);
+        const prod = productsById.get(productId);
+        if (prod !== undefined) {
+          productSlugs.push(prod.slug);
+        }
+      }
+
+      return Promise.resolve({
+        ids: targets.map((row) => row.id),
+        productSlugs,
+      });
+    },
+
+    bulkDeleteAndSyncRatings(reviewIds, now) {
+      return this.bulkModerateAndSyncRatings(
+        reviewIds,
+        { isActive: false, isPublished: false },
+        now,
+      );
+    },
   };
 
   const queryPublishedArticles = (params: {
@@ -1993,6 +2191,49 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       }
       articlesById.set(id, { ...existing, isActive: false, deletedAt, updatedAt: deletedAt });
       return Promise.resolve(true);
+    },
+
+    bulkUpdateByIds(ids, patch, now) {
+      const targets: ArticleRow[] = [];
+      for (const id of ids) {
+        const found = articlesById.get(id);
+        if (found === undefined) {
+          return Promise.reject(
+            new NotFoundError('One or more articles were not found', 'ARTICLE_NOT_FOUND'),
+          );
+        }
+        targets.push(found);
+      }
+
+      const result: { readonly id: string; readonly slug: string }[] = [];
+      for (const existing of targets) {
+        const updated: ArticleRow = {
+          ...existing,
+          ...(patch.noIndex !== undefined ? { noIndex: patch.noIndex } : {}),
+          ...(patch.isPublished !== undefined
+            ? {
+                isPublished: patch.isPublished,
+                publishedAt: patch.isPublished
+                  ? (existing.publishedAt ?? now)
+                  : existing.publishedAt,
+              }
+            : {}),
+          ...(patch.isActive !== undefined
+            ? {
+                isActive: patch.isActive,
+                deletedAt: patch.isActive ? null : (existing.deletedAt ?? now),
+              }
+            : {}),
+          updatedAt: now,
+        };
+        articlesById.set(existing.id, updated);
+        result.push({ id: updated.id, slug: updated.slug });
+      }
+      return Promise.resolve(result);
+    },
+
+    bulkSoftDeleteByIds(ids, now) {
+      return this.bulkUpdateByIds(ids, { isActive: false }, now);
     },
   };
 

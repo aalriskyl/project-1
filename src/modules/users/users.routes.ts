@@ -9,11 +9,13 @@ import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import {
   CreateAdminUserBodySchema,
   ListUsersQuerySchema,
+  SelectUsersQuerySchema,
   UpdateMeBodySchema,
   UpdateUserStatusBodySchema,
   UserCursorPageSchema,
   UserEnvelopeSchema,
   UserIdParamSchema,
+  UserSelectListEnvelopeSchema,
 } from '@/modules/users/users.schema.ts';
 import type { UsersService } from '@/modules/users/users.service.ts';
 import type { AppEnv } from '@/types/app.ts';
@@ -147,6 +149,37 @@ const createUserRoute = createRoute({
   },
 });
 
+const selectUsersRoute = createRoute({
+  method: 'get',
+  path: '/select',
+  tags: ['Users'],
+  summary: 'Admin: Select Users (Dropdown)',
+  description:
+    'Lightweight unpaginated list of active users (`{ value, label, email, role }`) for admin select dropdowns. Supports optional `?role=` and `?q=` filters.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: SelectUsersQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Lightweight active user select options',
+      content: { 'application/json': { schema: UserSelectListEnvelopeSchema } },
+    },
+    401: {
+      description: 'Missing or invalid access token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid query parameters',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 const getUserByIdRoute = createRoute({
   method: 'get',
   path: '/{id}',
@@ -271,47 +304,56 @@ export function createUsersRoutes(
 
   router.use('*', authMiddleware);
 
-  return router
-    .openapi(getMeRoute, async (c) => {
-      const actor = getRequiredUser(c);
-      const data = await usersService.getMe(actor);
-      return c.json(ok(data, 'User profile retrieved successfully'), 200);
-    })
-    .openapi(updateMeRoute, async (c) => {
-      const actor = getRequiredUser(c);
-      const body = c.req.valid('json');
-      const data = await usersService.updateMe(actor, body);
-      return c.json(ok(data, 'User profile updated successfully'), 200);
-    })
-    .openapi(listUsersRoute, async (c) => {
-      const actor = getRequiredUser(c);
-      const query = c.req.valid('query');
-      const page = await usersService.listUsers(actor, query);
-      return c.json(okPage(page, 'Users retrieved successfully'), 200);
-    })
-    .openapi(createUserRoute, async (c) => {
-      const actor = getRequiredUser(c);
-      const body = c.req.valid('json');
-      const data = await usersService.createUser(actor, body);
-      return c.json(ok(data, 'User created successfully'), 201);
-    })
-    .openapi(getUserByIdRoute, async (c) => {
-      const actor = getRequiredUser(c);
-      const { id } = c.req.valid('param');
-      const data = await usersService.getUserById(actor, id);
-      return c.json(ok(data, 'User retrieved successfully'), 200);
-    })
-    .openapi(updateUserStatusRoute, async (c) => {
-      const actor = getRequiredUser(c);
-      const { id } = c.req.valid('param');
-      const body = c.req.valid('json');
-      const data = await usersService.updateUserStatus(actor, id, body);
-      return c.json(ok(data, 'User status updated successfully'), 200);
-    })
-    .openapi(deleteUserRoute, async (c) => {
-      const actor = getRequiredUser(c);
-      const { id } = c.req.valid('param');
-      await usersService.deleteUser(actor, id);
-      return c.body(null, 204);
-    });
+  return (
+    router
+      .openapi(getMeRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const data = await usersService.getMe(actor);
+        return c.json(ok(data, 'User profile retrieved successfully'), 200);
+      })
+      .openapi(updateMeRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const body = c.req.valid('json');
+        const data = await usersService.updateMe(actor, body);
+        return c.json(ok(data, 'User profile updated successfully'), 200);
+      })
+      .openapi(listUsersRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const query = c.req.valid('query');
+        const page = await usersService.listUsers(actor, query);
+        return c.json(okPage(page, 'Users retrieved successfully'), 200);
+      })
+      .openapi(createUserRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const body = c.req.valid('json');
+        const data = await usersService.createUser(actor, body);
+        return c.json(ok(data, 'User created successfully'), 201);
+      })
+      // Static segment (/select) MUST be registered before /{id}.
+      .openapi(selectUsersRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const query = c.req.valid('query');
+        const data = await usersService.selectUsers(actor, query);
+        return c.json(ok([...data], 'User select options retrieved successfully'), 200);
+      })
+      .openapi(getUserByIdRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const { id } = c.req.valid('param');
+        const data = await usersService.getUserById(actor, id);
+        return c.json(ok(data, 'User retrieved successfully'), 200);
+      })
+      .openapi(updateUserStatusRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const { id } = c.req.valid('param');
+        const body = c.req.valid('json');
+        const data = await usersService.updateUserStatus(actor, id, body);
+        return c.json(ok(data, 'User status updated successfully'), 200);
+      })
+      .openapi(deleteUserRoute, async (c) => {
+        const actor = getRequiredUser(c);
+        const { id } = c.req.valid('param');
+        await usersService.deleteUser(actor, id);
+        return c.body(null, 204);
+      })
+  );
 }

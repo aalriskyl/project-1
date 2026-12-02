@@ -4,7 +4,11 @@ import { ErrorResponseSchema, ForbiddenError, NotFoundError } from '@/lib/shared
 import { generateId } from '@/lib/auth/id.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
-import { UserCursorPageSchema, UserEnvelopeSchema } from '@/modules/users/users.schema.ts';
+import {
+  UserCursorPageSchema,
+  UserEnvelopeSchema,
+  UserSelectListEnvelopeSchema,
+} from '@/modules/users/users.schema.ts';
 import { createUsersService } from '@/modules/users/users.service.ts';
 import { createInMemoryDatastore } from '@/test/in-memory-repos.ts';
 
@@ -535,5 +539,66 @@ describe('Users HTTP routes (/v1/users)', () => {
     expect(ErrorResponseSchema.parse(await changeEmailRes.json()).errorCode).toBe(
       'PASSWORD_NOT_SET',
     );
+  });
+
+  test('serves admin-only GET /v1/users/select with role and q filters and excludes inactive users', async () => {
+    const { testApp, user1, user2, admin, user1Token, adminToken } = await setupFixture();
+
+    // Unauthenticated -> 401
+    expect((await testApp.request('/v1/users/select')).status).toBe(401);
+
+    // Non-admin user -> 403
+    expect(
+      (
+        await testApp.request('/v1/users/select', {
+          headers: { Authorization: `Bearer ${user1Token}` },
+        })
+      ).status,
+    ).toBe(403);
+
+    // Deactivate user2 to verify inactive users are excluded
+    const deactivateRes = await testApp.request(`/v1/users/${user2.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(deactivateRes.status).toBe(204);
+
+    const allRes = await testApp.request('/v1/users/select', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(allRes.status).toBe(200);
+    const allOptions = UserSelectListEnvelopeSchema.parse(await allRes.json()).data;
+    expect(allOptions).toEqual([
+      {
+        value: admin.id,
+        label: 'Admin User',
+        email: admin.email,
+        role: 'admin',
+      },
+      {
+        value: user1.id,
+        label: 'User One',
+        email: user1.email,
+        role: 'user',
+      },
+    ]);
+
+    const adminsOnly = UserSelectListEnvelopeSchema.parse(
+      await (
+        await testApp.request('/v1/users/select?role=admin', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json(),
+    ).data;
+    expect(adminsOnly.map((o) => o.value)).toEqual([admin.id]);
+
+    const searched = UserSelectListEnvelopeSchema.parse(
+      await (
+        await testApp.request('/v1/users/select?q=user1', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json(),
+    ).data;
+    expect(searched.map((o) => o.value)).toEqual([user1.id]);
   });
 });

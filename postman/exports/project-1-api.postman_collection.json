@@ -301,6 +301,9 @@
                   "  const json = pm.response.json();",
                   "  pm.expect(json.data.tokens.accessToken).to.be.a('string');",
                   "  pm.expect(json.data.tokens.refreshToken).to.be.a('string');",
+                  "  pm.environment.set('accessToken', json.data.tokens.accessToken);",
+                  "  pm.environment.set('refreshToken', json.data.tokens.refreshToken);",
+                  "  pm.environment.set('userId', json.data.user.id);",
                   "});"
                 ]
               }
@@ -334,7 +337,8 @@
                 "auth",
                 "google"
               ]
-            }
+            },
+            "description": "Sign in or auto-register with a Google Sign-In OpenID Connect ID token (auto-links verified emails to existing customer accounts; admin accounts require POST /v1/auth/google/link)."
           },
           "response": []
         },
@@ -922,6 +926,53 @@
           "response": []
         },
         {
+          "name": "Select Users (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 200 for admin or 403 for standard user', () => {",
+                  "  pm.expect([200, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/users/select",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "users",
+                "select"
+              ],
+              "query": [
+                {
+                  "key": "role",
+                  "value": "user",
+                  "description": "Optional role filter (user or admin)",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "admin",
+                  "description": "Optional fuzzy search query",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Admin-only lightweight unpaginated list of active users ({ value, label, email, role }) for UI select dropdowns."
+          },
+          "response": []
+        },
+        {
           "name": "Update User (Admin)",
           "event": [
             {
@@ -1084,6 +1135,61 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Select Categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns category select options', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0) {",
+                  "    pm.expect(json.data[0]).to.have.all.keys('value', 'label', 'slug', 'parentId');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/categories/select",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "categories",
+                "select"
+              ],
+              "query": [
+                {
+                  "key": "parentId",
+                  "value": "{{categoryId}}",
+                  "description": "Optional parent category UUID filter",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "genset",
+                  "description": "Optional fuzzy search query",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Lightweight flat list of active categories ({ value, label, slug, parentId }) for UI select dropdowns."
           },
           "response": []
         },
@@ -1451,6 +1557,67 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Select Products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns product select options', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0) {",
+                  "    pm.expect(json.data[0]).to.have.all.keys('value', 'label', 'slug', 'sku', 'productType');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/products/select",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "products",
+                "select"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "equipment",
+                  "description": "Optional product type filter (equipment or sparepart)",
+                  "disabled": true
+                },
+                {
+                  "key": "categoryId",
+                  "value": "{{categoryId}}",
+                  "description": "Optional category or parent category UUID filter",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "TPG30",
+                  "description": "Optional fuzzy search query",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Lightweight unpaginated list of active products ({ value, label, slug, sku, productType }) for UI select dropdowns."
           },
           "response": []
         },
@@ -2212,6 +2379,205 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "List Provinces (Named)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns all provinces array', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions/provinces",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions",
+                "provinces"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "jakarta",
+                  "description": "Optional substring filter across province names",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Named dropdown endpoint returning all 38 Indonesian provinces in one unpaginated response."
+          },
+          "response": []
+        },
+        {
+          "name": "List Cities",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns level 2 cities/regencies', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions/cities?provinceCode=31",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions",
+                "cities"
+              ],
+              "query": [
+                {
+                  "key": "provinceCode",
+                  "value": "31",
+                  "description": "2-digit province code (e.g. 31 for DKI Jakarta)"
+                },
+                {
+                  "key": "q",
+                  "value": "pusat",
+                  "description": "Optional substring filter across city/regency names",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List all kota/kabupaten inside a province in one unpaginated response (no dots required in the URL)."
+          },
+          "response": []
+        },
+        {
+          "name": "List Districts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns level 3 districts', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions/districts?cityCode=3171",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions",
+                "districts"
+              ],
+              "query": [
+                {
+                  "key": "cityCode",
+                  "value": "3171",
+                  "description": "City/regency code (undotted e.g. 3171 or dotted e.g. 31.71)"
+                },
+                {
+                  "key": "q",
+                  "value": "gambir",
+                  "description": "Optional substring filter across district names",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List all kecamatan inside a kota/kabupaten in one unpaginated response. Accepts undotted (3171) or dotted (31.71) codes."
+          },
+          "response": []
+        },
+        {
+          "name": "List Villages",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns level 4 villages', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/regions/villages?districtCode=317101",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "regions",
+                "villages"
+              ],
+              "query": [
+                {
+                  "key": "districtCode",
+                  "value": "317101",
+                  "description": "District code (undotted e.g. 317101 or dotted e.g. 31.71.01)"
+                },
+                {
+                  "key": "q",
+                  "value": "gambir",
+                  "description": "Optional substring filter across village names",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List all kelurahan/desa inside a kecamatan in one unpaginated response. Accepts undotted (317101) or dotted (31.71.01) codes."
           },
           "response": []
         },
@@ -3360,6 +3726,116 @@
                 }
               },
               "response": []
+            },
+            {
+              "name": "Bulk Update Categories",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk update summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.updatedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{categoryId}}\"],\n  \"data\": {\n    \"sortOrder\": 10\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/categories/bulk",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "categories",
+                    "bulk"
+                  ]
+                },
+                "description": "Atomically update status or sortOrder on up to 100 categories."
+              },
+              "response": []
+            },
+            {
+              "name": "Bulk Delete Categories",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk delete summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.deletedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{categoryId}}\"]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/categories/bulk-delete",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "categories",
+                    "bulk-delete"
+                  ]
+                },
+                "description": "Atomically soft-delete up to 100 categories (rejects with 409 if any selected category still has active products or active subcategories outside the batch)."
+              },
+              "response": []
             }
           ]
         },
@@ -3684,6 +4160,61 @@
               "response": []
             },
             {
+              "name": "Bulk Update Products",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk update summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.updatedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{productId}}\"],\n  \"data\": {\n    \"isFeatured\": true\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/products/bulk",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "products",
+                    "bulk"
+                  ]
+                },
+                "description": "Atomically update shared fields (status, categoryId, brandSlug, productType, isFeatured, requiresQuote) on up to 100 products."
+              },
+              "response": []
+            },
+            {
               "name": "Replace Product Spareparts",
               "event": [
                 {
@@ -3741,6 +4272,61 @@
                     }
                   ]
                 }
+              },
+              "response": []
+            },
+            {
+              "name": "Bulk Delete Products",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk delete summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.deletedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{productId}}\"]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/products/bulk-delete",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "products",
+                    "bulk-delete"
+                  ]
+                },
+                "description": "Atomically soft-delete up to 100 products (status=inactive, restorable via bulk or single PATCH)."
               },
               "response": []
             }
@@ -4052,6 +4638,116 @@
                 }
               },
               "response": []
+            },
+            {
+              "name": "Bulk Update Articles",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk update summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.updatedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{articleId}}\"],\n  \"data\": {\n    \"isPublished\": true\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/articles/bulk",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "articles",
+                    "bulk"
+                  ]
+                },
+                "description": "Atomically update isPublished, status, or noIndex on up to 100 SEO articles."
+              },
+              "response": []
+            },
+            {
+              "name": "Bulk Delete Articles",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk delete summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.deletedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{articleId}}\"]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/articles/bulk-delete",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "articles",
+                    "bulk-delete"
+                  ]
+                },
+                "description": "Atomically soft-delete up to 100 SEO articles."
+              },
+              "response": []
             }
           ]
         },
@@ -4255,6 +4951,116 @@
           "name": "Reviews",
           "description": "Admin product review moderation and deletion endpoints.",
           "item": [
+            {
+              "name": "Bulk Moderate Reviews",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk update summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.updatedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{reviewId}}\"],\n  \"data\": {\n    \"isPublished\": false\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/reviews/bulk",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "reviews",
+                    "bulk"
+                  ]
+                },
+                "description": "Atomically moderate (isPublished / status) up to 100 product reviews and recalculate affected product ratings."
+              },
+              "response": []
+            },
+            {
+              "name": "Bulk Delete Reviews",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk delete summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.deletedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{reviewId}}\"]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/reviews/bulk-delete",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "reviews",
+                    "bulk-delete"
+                  ]
+                },
+                "description": "Atomically soft-delete up to 100 product reviews and recalculate affected product ratings."
+              },
+              "response": []
+            },
             {
               "name": "List Admin Reviews",
               "event": [
@@ -4570,6 +5376,116 @@
                     }
                   ]
                 }
+              },
+              "response": []
+            },
+            {
+              "name": "Bulk Update Inquiries",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk update summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.updatedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{inquiryId}}\"],\n  \"data\": {\n    \"status\": \"contacted\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/inquiries/bulk",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "inquiries",
+                    "bulk"
+                  ]
+                },
+                "description": "Atomically update workflow status (new | contacted | closed) on up to 100 inquiries."
+              },
+              "response": []
+            },
+            {
+              "name": "Bulk Delete Inquiries",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns bulk delete summary', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.deletedCount).to.be.a('number');",
+                      "  pm.expect(json.data.ids).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"ids\": [\"{{inquiryId}}\"]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/inquiries/bulk-delete",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "inquiries",
+                    "bulk-delete"
+                  ]
+                },
+                "description": "Atomically delete up to 100 inquiries."
               },
               "response": []
             }

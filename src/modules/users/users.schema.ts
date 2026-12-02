@@ -171,3 +171,32 @@ export const ListUsersQuerySchema = AdminPaginationQuerySchema.extend({
 export type ListUsersQuery = z.infer<typeof ListUsersQuerySchema>;
 
 export const UserCursorPageSchema = createCursorPageSchema(UserSchema, 'UserCursorPage');
+
+export const SelectUsersQuerySchema = z.object({
+  role: z
+    .enum(USER_ROLES)
+    .optional()
+    .openapi({
+      param: { name: 'role', in: 'query' },
+      description: 'Filter active users by role (user or admin)',
+    }),
+  q: SearchQueryParamSchema,
+});
+
+export type SelectUsersQuery = z.infer<typeof SelectUsersQuerySchema>;
+
+export const UserSelectOptionSchema = z
+  .object({
+    value: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000001' }),
+    label: z.string().openapi({ example: 'Rapienuraim' }),
+    email: z.email().openapi({ example: 'ada@example.com' }),
+    role: z.enum(USER_ROLES).openapi({ example: 'user' }),
+  })
+  .openapi('UserSelectOption');
+
+export type UserSelectOption = z.infer<typeof UserSelectOptionSchema>;
+
+export const UserSelectListEnvelopeSchema = createSuccessEnvelopeSchema(
+  z.array(UserSelectOptionSchema),
+  'UserSelectListEnvelope',
+);

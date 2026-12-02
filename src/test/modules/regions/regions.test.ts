@@ -163,4 +163,66 @@ describe('Regions routes (read-only)', () => {
       expect(ErrorResponseSchema.parse(await res.json()).errorCode).toBe('ROUTE_NOT_FOUND');
     }
   });
+
+  test('supports unpaginated named endpoints (/provinces, /cities, /districts, /villages) and undotted codes everywhere', async () => {
+    const { testApp } = setup();
+
+    // Named provinces dropdown (returns flat unpaginated list, supports ?q= filter)
+    const provincesRes = await testApp.request('/v1/regions/provinces');
+    expect(provincesRes.status).toBe(200);
+    const provinces = RegionListEnvelopeSchema.parse(await provincesRes.json());
+    expect(provinces.data.map((r) => r.code)).toEqual(['31', '51']);
+
+    const filteredProvincesRes = await testApp.request('/v1/regions/provinces?q=jakarta');
+    expect(filteredProvincesRes.status).toBe(200);
+    expect(
+      RegionListEnvelopeSchema.parse(await filteredProvincesRes.json()).data.map((r) => r.code),
+    ).toEqual(['31']);
+
+    // Cities inside a province
+    const citiesRes = await testApp.request('/v1/regions/cities?provinceCode=31');
+    expect(citiesRes.status).toBe(200);
+    expect(RegionListEnvelopeSchema.parse(await citiesRes.json()).data.map((r) => r.code)).toEqual([
+      '31.71',
+    ]);
+
+    // Districts inside a city — both undotted (3171) and dotted (31.71) work identically
+    for (const cityCode of ['3171', '31.71']) {
+      const districtsRes = await testApp.request(`/v1/regions/districts?cityCode=${cityCode}`);
+      expect(districtsRes.status).toBe(200);
+      expect(
+        RegionListEnvelopeSchema.parse(await districtsRes.json()).data.map((r) => r.code),
+      ).toEqual(['31.71.01']);
+    }
+
+    // Villages inside a district — both undotted (317101) and dotted (31.71.01) work identically
+    for (const districtCode of ['317101', '31.71.01']) {
+      const villagesRes = await testApp.request(
+        `/v1/regions/villages?districtCode=${districtCode}`,
+      );
+      expect(villagesRes.status).toBe(200);
+      expect(
+        RegionListEnvelopeSchema.parse(await villagesRes.json()).data.map((r) => r.code),
+      ).toEqual(['31.71.01.1001']);
+    }
+
+    // Existing /{code} and /{code}/children also accept undotted codes
+    const undottedChildren = await testApp.request('/v1/regions/3171/children');
+    expect(undottedChildren.status).toBe(200);
+    expect(
+      RegionPageEnvelopeSchema.parse(await undottedChildren.json()).data.map((r) => r.code),
+    ).toEqual(['31.71.01']);
+
+    const undottedDetail = await testApp.request('/v1/regions/3171011001');
+    expect(undottedDetail.status).toBe(200);
+    const detail = RegionDetailEnvelopeSchema.parse(await undottedDetail.json()).data;
+    expect(detail.code).toBe('31.71.01.1001');
+    expect(detail.ancestors.map((a) => a.code)).toEqual(['31', '31.71', '31.71.01']);
+
+    // Validation: wrong level or invalid digit length -> 422; unknown code -> 404
+    expect((await testApp.request('/v1/regions/districts?cityCode=31')).status).toBe(422);
+    expect((await testApp.request('/v1/regions/villages?districtCode=3171')).status).toBe(422);
+    expect((await testApp.request('/v1/regions/317')).status).toBe(422);
+    expect((await testApp.request('/v1/regions/cities?provinceCode=99')).status).toBe(404);
+  });
 });

@@ -1,0 +1,22 @@
+$kind: http-request
+name: 'Select Users (Admin)'
+method: GET
+url: '{{baseUrl}}/v1/users/select'
+order: 4500
+description: 'Admin-only lightweight unpaginated list of active users ({ value, label, email, role }) for UI select dropdowns.'
+queryParams:
+  - key: role
+    value: user
+    disabled: true
+    description: Optional role filter (user or admin)
+  - key: q
+    value: admin
+    disabled: true
+    description: Optional fuzzy search query
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Returns 200 for admin or 403 for standard user', () => {
+        pm.expect([200, 403]).to.include(pm.response.code);
+      });

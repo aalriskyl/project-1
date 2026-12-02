@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
 import { isAllowedAssetImageUrl, isAllowedAssetVideoUrl } from '@/lib/shared/asset-url.ts';
 import {
   AdminPaginationQuerySchema,
@@ -27,7 +28,7 @@ export type ProductType = (typeof PRODUCT_TYPES)[number];
 
 export const ProductTypeSchema = z.enum(PRODUCT_TYPES);
 
-const RESERVED_PRODUCT_SLUGS = new Set(['compare', 'recommendations']);
+const RESERVED_PRODUCT_SLUGS = new Set(['compare', 'recommendations', 'select']);
 
 const ProductSlugSchema = createSlugSchema(280).refine(
   (slug) => !RESERVED_PRODUCT_SLUGS.has(slug),
@@ -677,3 +678,63 @@ export const CompareProductsEnvelopeSchema = createSuccessEnvelopeSchema(
   }),
   'CompareProductsEnvelope',
 );
+
+export const SelectProductsQuerySchema = z.object({
+  type: ProductTypeSchema.optional().openapi({
+    param: { name: 'type', in: 'query' },
+    description: 'Filter by product type (equipment or sparepart)',
+  }),
+  categoryId: z
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: 'categoryId', in: 'query' },
+      description: 'Filter by category or parent category UUID',
+    }),
+  q: SearchQueryParamSchema,
+});
+
+export type SelectProductsQuery = z.infer<typeof SelectProductsQuerySchema>;
+
+export const ProductSelectOptionSchema = z
+  .object({
+    value: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000401' }),
+    label: z
+      .string()
+      .openapi({ example: 'Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins' }),
+    slug: z
+      .string()
+      .openapi({ example: 'genset-30-kva-silent-diesel-tsuzumi-tpg30-powered-by-perkins' }),
+    sku: z.string().nullable().openapi({ example: 'TPG30-SILENT' }),
+    productType: ProductTypeSchema.openapi({ example: 'equipment' }),
+  })
+  .openapi('ProductSelectOption');
+
+export type ProductSelectOption = z.infer<typeof ProductSelectOptionSchema>;
+
+export const ProductSelectListEnvelopeSchema = createSuccessEnvelopeSchema(
+  z.array(ProductSelectOptionSchema),
+  'ProductSelectListEnvelope',
+);
+
+export const BulkUpdateProductsDataSchema = z
+  .strictObject({
+    categoryId: z.uuid().optional(),
+    brandSlug: BrandSlugSchema.nullable().optional(),
+    productType: ProductTypeSchema.optional(),
+    isFeatured: z.boolean().optional(),
+    requiresQuote: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+    status: RecordStatusSchema.optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  })
+  .openapi('BulkUpdateProductsData');
+
+export const BulkUpdateProductsBodySchema = createBulkUpdateBodySchema(
+  BulkUpdateProductsDataSchema,
+  'BulkUpdateProductsBody',
+);
+
+export type BulkUpdateProductsBody = z.infer<typeof BulkUpdateProductsBodySchema>;

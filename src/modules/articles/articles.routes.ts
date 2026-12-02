@@ -3,6 +3,11 @@ import { createNamedRoute } from '@/lib/api/openapi.ts';
 
 const createRoute = createNamedRoute('articles');
 import type { MiddlewareHandler } from 'hono';
+import {
+  BulkDeleteBodySchema,
+  BulkDeleteEnvelopeSchema,
+  BulkUpdateEnvelopeSchema,
+} from '@/lib/api/bulk.ts';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
@@ -13,6 +18,7 @@ import {
   ArticleDetailEnvelopeSchema,
   ArticleIdParamSchema,
   ArticleSlugParamSchema,
+  BulkUpdateArticlesBodySchema,
   CreateArticleBodySchema,
   GetArticleQuerySchema,
   ListAdminArticlesQuerySchema,
@@ -248,6 +254,81 @@ const deleteArticleRoute = createRoute({
   },
 });
 
+const bulkUpdateArticlesRoute = createRoute({
+  method: 'patch',
+  path: '/bulk',
+  tags: ['Admin - Articles'],
+  summary: 'Admin: Bulk Update Articles',
+  description:
+    'Atomically update `isPublished`, `status`, or `noIndex` on up to 100 articles in a single transaction.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkUpdateArticlesBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Articles updated',
+      content: { 'application/json': { schema: BulkUpdateEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more articles not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const bulkDeleteArticlesRoute = createRoute({
+  method: 'post',
+  path: '/bulk-delete',
+  tags: ['Admin - Articles'],
+  summary: 'Admin: Bulk Delete Articles',
+  description: 'Atomically soft-delete up to 100 articles in a single transaction.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkDeleteBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Articles soft-deleted',
+      content: { 'application/json': { schema: BulkDeleteEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more articles not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 export function createPublicArticlesRoutes(articlesService: ArticlesService) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
@@ -276,12 +357,25 @@ export function createAdminArticlesRoutes(
   router.use('*', authMiddleware);
   router.use('*', requireAdmin);
 
+  // Static segments (/bulk, /bulk-delete) MUST be registered before /{id}.
   return router
     .openapi(listAdminArticlesRoute, async (c) => {
       const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await articlesService.listAdminArticles(actor, query);
       return c.json(okPage(page, 'Articles retrieved successfully'), 200);
+    })
+    .openapi(bulkUpdateArticlesRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await articlesService.bulkUpdateArticles(actor, body);
+      return c.json(ok(data, 'Articles updated successfully'), 200);
+    })
+    .openapi(bulkDeleteArticlesRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await articlesService.bulkDeleteArticles(actor, body);
+      return c.json(ok(data, 'Articles deleted successfully'), 200);
     })
     .openapi(getAdminArticleByIdRoute, async (c) => {
       const actor = getRequiredUser(c);

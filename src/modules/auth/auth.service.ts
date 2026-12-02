@@ -207,10 +207,24 @@ export function createAuthService(
         if (!isRecordActive(existingByEmail)) {
           throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
         }
-        throw new ConflictError(
-          'Sign in to your existing account before linking Google',
-          'GOOGLE_LINK_REQUIRED',
+        // Admin accounts require explicit authenticated linking to prevent privilege escalation.
+        if (existingByEmail.role === 'admin') {
+          throw new ConflictError(
+            'Sign in to your existing admin account before linking Google',
+            'GOOGLE_LINK_REQUIRED',
+          );
+        }
+        const { rawRefreshToken, record } = buildRefreshTokenCandidate(
+          existingByEmail.id,
+          generateId(),
+          refreshTokenTtlSec,
         );
+        const linked = await authRepo.linkGoogleSubAndInsertRefreshToken({
+          userId: existingByEmail.id,
+          googleSub: identity.sub,
+          refreshToken: record,
+        });
+        return buildSessionResponse(linked, rawRefreshToken);
       }
 
       const userId = generateId();

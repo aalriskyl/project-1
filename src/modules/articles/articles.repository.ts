@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, ne, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, type SQL, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { articles } from '@/db/schema/articles.ts';
 import { users } from '@/db/schema/users.ts';
@@ -9,7 +9,7 @@ import {
   buildStatusFilterConditions,
   isUniqueViolation,
 } from '@/lib/shared/db-helpers.ts';
-import { ConflictError } from '@/lib/shared/errors.ts';
+import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { buildFuzzySearchCondition } from '@/lib/api/search.ts';
 import { withMediaMutation } from '@/modules/media/media-attachments.repository.ts';
 import type {
@@ -432,6 +432,71 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
         return row ?? null;
       });
       return deleted !== null;
+    },
+
+    async bulkUpdateByIds(ids, patch, now) {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db.transaction(async (tx) => {
+        const idList = [...ids];
+        const existing = await tx
+          .select({ id: articles.id })
+          .from(articles)
+          .where(inArray(articles.id, idList));
+        if (existing.length !== idList.length) {
+          throw new NotFoundError('One or more articles were not found', 'ARTICLE_NOT_FOUND');
+        }
+
+        return tx
+          .update(articles)
+          .set({
+            ...(patch.noIndex !== undefined ? { noIndex: patch.noIndex } : {}),
+            ...(patch.isPublished !== undefined
+              ? {
+                  isPublished: patch.isPublished,
+                  ...(patch.isPublished
+                    ? { publishedAt: sql`coalesce(${articles.publishedAt}, ${now})` }
+                    : {}),
+                }
+              : {}),
+            ...(patch.isActive !== undefined
+              ? {
+                  isActive: patch.isActive,
+                  deletedAt: patch.isActive ? null : sql`coalesce(${articles.deletedAt}, ${now})`,
+                }
+              : {}),
+            updatedAt: now,
+          })
+          .where(inArray(articles.id, idList))
+          .returning({ id: articles.id, slug: articles.slug });
+      });
+    },
+
+    async bulkSoftDeleteByIds(ids, now) {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db.transaction(async (tx) => {
+        const idList = [...ids];
+        const existing = await tx
+          .select({ id: articles.id })
+          .from(articles)
+          .where(inArray(articles.id, idList));
+        if (existing.length !== idList.length) {
+          throw new NotFoundError('One or more articles were not found', 'ARTICLE_NOT_FOUND');
+        }
+
+        return tx
+          .update(articles)
+          .set({
+            isActive: false,
+            deletedAt: sql`coalesce(${articles.deletedAt}, ${now})`,
+            updatedAt: now,
+          })
+          .where(inArray(articles.id, idList))
+          .returning({ id: articles.id, slug: articles.slug });
+      });
     },
   };
 }

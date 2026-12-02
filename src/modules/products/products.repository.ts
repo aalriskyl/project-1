@@ -25,7 +25,7 @@ import {
   buildStatusFilterConditions,
   extractPostgresError,
 } from '@/lib/shared/db-helpers.ts';
-import { ConflictError } from '@/lib/shared/errors.ts';
+import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { buildFuzzySearchCondition, escapeLikePattern } from '@/lib/api/search.ts';
 import { withMediaMutation } from '@/modules/media/media-attachments.repository.ts';
 import type { ProductSpecFilter } from '@/modules/products/products.schema.ts';
@@ -664,6 +664,75 @@ export function createProductsRepository(db: Database): ProductsRepository {
         return row ?? null;
       });
       return deleted !== null;
+    },
+
+    async findByIds(ids: readonly string[]): Promise<readonly ProductRow[]> {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db
+        .select()
+        .from(products)
+        .where(inArray(products.id, [...ids]));
+    },
+
+    async bulkUpdateByIds(ids, patch, now) {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ id: products.id })
+          .from(products)
+          .where(inArray(products.id, [...ids]));
+        if (existing.length !== ids.length) {
+          throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
+        }
+
+        return tx
+          .update(products)
+          .set({
+            ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+            ...(patch.brandSlug !== undefined ? { brandSlug: patch.brandSlug } : {}),
+            ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
+            ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
+            ...(patch.requiresQuote !== undefined ? { requiresQuote: patch.requiresQuote } : {}),
+            ...(patch.isActive !== undefined
+              ? {
+                  isActive: patch.isActive,
+                  deletedAt: patch.isActive ? null : sql`coalesce(${products.deletedAt}, ${now})`,
+                }
+              : {}),
+            updatedAt: now,
+          })
+          .where(inArray(products.id, [...ids]))
+          .returning({ id: products.id, slug: products.slug });
+      });
+    },
+
+    async bulkSoftDeleteByIds(ids, now) {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ id: products.id })
+          .from(products)
+          .where(inArray(products.id, [...ids]));
+        if (existing.length !== ids.length) {
+          throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
+        }
+
+        return tx
+          .update(products)
+          .set({
+            isActive: false,
+            deletedAt: sql`coalesce(${products.deletedAt}, ${now})`,
+            updatedAt: now,
+          })
+          .where(inArray(products.id, [...ids]))
+          .returning({ id: products.id, slug: products.slug });
+      });
     },
   };
 }

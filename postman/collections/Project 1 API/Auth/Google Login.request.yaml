@@ -2,6 +2,7 @@ $kind: http-request
 method: POST
 url: '{{baseUrl}}/v1/auth/google'
 order: 2500
+description: 'Sign in or auto-register with a Google Sign-In OpenID Connect ID token (auto-links verified emails to existing customer accounts; admin accounts require POST /v1/auth/google/link).'
 headers:
   - key: Content-Type
     value: application/json
@@ -22,4 +23,7 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.data.tokens.accessToken).to.be.a('string');
         pm.expect(json.data.tokens.refreshToken).to.be.a('string');
+        pm.environment.set('accessToken', json.data.tokens.accessToken);
+        pm.environment.set('refreshToken', json.data.tokens.refreshToken);
+        pm.environment.set('userId', json.data.user.id);
       });

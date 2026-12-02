@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
 import { AssetImageUrlSchema } from '@/lib/shared/asset-url.ts';
 import {
   AdminPaginationQuerySchema,
@@ -219,3 +220,22 @@ export const ArticleDetailEnvelopeSchema = createSuccessEnvelopeSchema(
   ArticleDetailSchema,
   'ArticleDetailEnvelope',
 );
+
+export const BulkUpdateArticlesDataSchema = z
+  .strictObject({
+    isPublished: z.boolean().optional(),
+    noIndex: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+    status: RecordStatusSchema.optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  })
+  .openapi('BulkUpdateArticlesData');
+
+export const BulkUpdateArticlesBodySchema = createBulkUpdateBodySchema(
+  BulkUpdateArticlesDataSchema,
+  'BulkUpdateArticlesBody',
+);
+
+export type BulkUpdateArticlesBody = z.infer<typeof BulkUpdateArticlesBodySchema>;

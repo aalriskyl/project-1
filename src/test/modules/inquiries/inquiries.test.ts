@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createApp } from '@/app.ts';
 import type { InquiryRow } from '@/db/schema/inquiries.ts';
+import { NotFoundError } from '@/lib/shared/errors.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
 import type { InquiriesRepository } from '@/types/inquiries.types.ts';
@@ -59,6 +60,37 @@ class FakeInquiriesRepository implements InquiriesRepository {
     const updated = { ...row, status, updatedAt: now };
     this.rows.set(id, updated);
     return Promise.resolve(updated);
+  }
+
+  bulkUpdateStatus(ids: readonly string[], status: InquiryRow['status'], now: Date) {
+    for (const id of ids) {
+      if (!this.rows.has(id)) {
+        return Promise.reject(
+          new NotFoundError('One or more inquiries were not found', 'RESOURCE_NOT_FOUND'),
+        );
+      }
+    }
+    for (const id of ids) {
+      const existing = this.rows.get(id);
+      if (existing !== undefined) {
+        this.rows.set(id, { ...existing, status, updatedAt: now });
+      }
+    }
+    return Promise.resolve([...ids]);
+  }
+
+  bulkDeleteByIds(ids: readonly string[]) {
+    for (const id of ids) {
+      if (!this.rows.has(id)) {
+        return Promise.reject(
+          new NotFoundError('One or more inquiries were not found', 'RESOURCE_NOT_FOUND'),
+        );
+      }
+    }
+    for (const id of ids) {
+      this.rows.delete(id);
+    }
+    return Promise.resolve([...ids]);
   }
 }
 

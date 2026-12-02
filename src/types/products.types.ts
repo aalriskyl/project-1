@@ -166,4 +166,17 @@ export interface ProductsRepository {
   create(input: CreateProductRecord): Promise<ProductRow>;
   updateById(id: string, patch: UpdateProductRecord): Promise<ProductRow | null>;
   softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  findByIds(ids: readonly string[]): Promise<readonly ProductRow[]>;
+  bulkUpdateByIds(
+    ids: readonly string[],
+    patch: Pick<
+      UpdateProductRecord,
+      'categoryId' | 'brandSlug' | 'productType' | 'isFeatured' | 'requiresQuote' | 'isActive'
+    >,
+    now: Date,
+  ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
+  bulkSoftDeleteByIds(
+    ids: readonly string[],
+    now: Date,
+  ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
 }

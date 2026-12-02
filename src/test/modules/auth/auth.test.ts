@@ -190,6 +190,13 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
             displayName: 'Other Sub',
           });
         }
+        if (idToken === 'valid-google-token-admin') {
+          return Promise.resolve({
+            sub: 'google-sub-admin-1',
+            email: 'admin@example.com',
+            displayName: 'Admin User',
+          });
+        }
         return Promise.reject(
           new UnauthorizedError('Invalid Google token', 'INVALID_GOOGLE_TOKEN'),
         );
@@ -240,7 +247,7 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
   });
 
   test('POST /register, /login, /google account linking, /forgot-password + /reset-password session revocation, and /logout', async () => {
-    const { testApp, sentEmails } = setupTestApp();
+    const { testApp, sentEmails, store } = setupTestApp();
 
     const registerRes = await testApp.request('/v1/auth/register', {
       method: 'POST',
@@ -275,16 +282,59 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
     });
     expect(pwLoginOnGoogleOnly.status).toBe(401);
 
-    const implicitLink = await testApp.request('/v1/auth/google', {
+    // Verified Google email auto-links to existing unlinked customer account on first Google login
+    const autoLinkedRes = await testApp.request('/v1/auth/google', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken: 'valid-google-token-existing-ada' }),
     });
-    expect(implicitLink.status).toBe(409);
+    expect(autoLinkedRes.status).toBe(200);
+    const autoLinked = AuthSessionEnvelopeSchema.parse(await autoLinkedRes.json());
+    expect(autoLinked.data.user.id).toBe(registerJson.data.user.id);
+
+    // Different Google sub for an already-linked account is still rejected with 409
+    const googleMismatchRes = await testApp.request('/v1/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'valid-google-token-different-sub-ada' }),
+    });
+    expect(googleMismatchRes.status).toBe(409);
+    expect(ErrorResponseSchema.parse(await googleMismatchRes.json()).errorCode).toBe(
+      'GOOGLE_SUB_MISMATCH',
+    );
+
+    // Admin accounts still require explicit authenticated linking via POST /v1/auth/google/link
+    store.seedUser({
+      id: generateId(),
+      email: 'admin@example.com',
+      passwordHash: await hashPassword('admin-strong-password-2026'),
+      displayName: 'Admin User',
+      role: 'admin',
+    });
+    const adminImplicitRes = await testApp.request('/v1/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'valid-google-token-admin' }),
+    });
+    expect(adminImplicitRes.status).toBe(409);
+    expect(ErrorResponseSchema.parse(await adminImplicitRes.json()).errorCode).toBe(
+      'GOOGLE_LINK_REQUIRED',
+    );
+
+    const adminLoginRes = await testApp.request('/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'admin@example.com',
+        password: 'admin-strong-password-2026',
+      }),
+    });
+    const adminSession = AuthSessionEnvelopeSchema.parse(await adminLoginRes.json());
+
     const linkRequest = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: 'valid-google-token-existing-ada' }),
+      body: JSON.stringify({ idToken: 'valid-google-token-admin' }),
     };
     expect((await testApp.request('/v1/auth/google/link', linkRequest)).status).toBe(401);
     expect(
@@ -304,28 +354,21 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
           ...linkRequest,
           headers: {
             ...linkRequest.headers,
-            Authorization: `Bearer ${registerJson.data.tokens.accessToken}`,
+            Authorization: `Bearer ${adminSession.data.tokens.accessToken}`,
           },
           body: JSON.stringify({ idToken: 'short' }),
         })
       ).status,
     ).toBe(422);
-    const googleLinkRes = await testApp.request('/v1/auth/google/link', {
+    const adminLinkRes = await testApp.request('/v1/auth/google/link', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${registerJson.data.tokens.accessToken}`,
+        Authorization: `Bearer ${adminSession.data.tokens.accessToken}`,
       },
-      body: JSON.stringify({ idToken: 'valid-google-token-existing-ada' }),
+      body: JSON.stringify({ idToken: 'valid-google-token-admin' }),
     });
-    expect(googleLinkRes.status).toBe(200);
-
-    const googleMismatchRes = await testApp.request('/v1/auth/google', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: 'valid-google-token-different-sub-ada' }),
-    });
-    expect(googleMismatchRes.status).toBe(409);
+    expect(adminLinkRes.status).toBe(200);
 
     // Forgot password -> cooldown suppresses rapid duplicate emails while returning 202
     const forgotRes = await testApp.request('/v1/auth/forgot-password', {

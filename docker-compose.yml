@@ -81,6 +81,9 @@ services:
       JWT_ACCESS_SECRET: local-dev-only-secret-change-in-production-min-32-chars
       JWT_ISSUER: project-1-api
       JWT_AUDIENCE: project-1-client
+      # Google Sign-In (optional): to enable POST /v1/auth/google in this stack, add a line
+      # `GOOGLE_OAUTH_CLIENT_ID: your-google-client-id.apps.googleusercontent.com` here.
+      # Do not set it to an empty string: env.ts requires at least 10 characters when present.
 
 volumes:
   pgdata:

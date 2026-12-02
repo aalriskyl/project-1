@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
 import {
   AdminPaginationQuerySchema,
   CreatedFromQuerySchema,
@@ -151,3 +152,10 @@ export const ProductReviewCursorPageSchema = createCursorPageSchema(
   ProductReviewSchema,
   'ProductReviewCursorPage',
 );
+
+export const BulkModerateReviewsBodySchema = createBulkUpdateBodySchema(
+  ModerateReviewBodySchema,
+  'BulkModerateReviewsBody',
+);
+
+export type BulkModerateReviewsBody = z.infer<typeof BulkModerateReviewsBodySchema>;

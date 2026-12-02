@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { productReviews } from '@/db/schema/product-reviews.ts';
 import { products } from '@/db/schema/products.ts';
@@ -501,6 +501,78 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
         await recomputeProductRatingTx(tx, softDeleted.productId);
         return softDeleted;
       });
+    },
+
+    async bulkModerateAndSyncRatings(reviewIds, patch, now) {
+      if (reviewIds.length === 0) {
+        return { ids: [], productSlugs: [] };
+      }
+
+      try {
+        return await db.transaction(async (tx) => {
+          const idList = [...reviewIds];
+          const targets = await tx
+            .select({ id: productReviews.id, productId: productReviews.productId })
+            .from(productReviews)
+            .where(inArray(productReviews.id, idList));
+          if (targets.length !== idList.length) {
+            throw new NotFoundError('One or more reviews were not found', 'REVIEW_NOT_FOUND');
+          }
+
+          const uniqueProductIds = [...new Set(targets.map((row) => row.productId))].sort();
+          const lockedProducts = await tx
+            .select({ id: products.id, slug: products.slug })
+            .from(products)
+            .where(inArray(products.id, uniqueProductIds))
+            .orderBy(asc(products.id))
+            .for('update');
+
+          const updated = await tx
+            .update(productReviews)
+            .set({
+              updatedAt: now,
+              ...(patch.isPublished !== undefined ? { isPublished: patch.isPublished } : {}),
+              ...(patch.isActive !== undefined
+                ? {
+                    isActive: patch.isActive,
+                    ...(patch.isActive === false && patch.isPublished === undefined
+                      ? { isPublished: false }
+                      : {}),
+                    deletedAt: patch.isActive
+                      ? null
+                      : sql`coalesce(${productReviews.deletedAt}, ${now})`,
+                  }
+                : {}),
+            })
+            .where(inArray(productReviews.id, idList))
+            .returning({ id: productReviews.id });
+
+          for (const productId of uniqueProductIds) {
+            await recomputeProductRatingTx(tx, productId);
+          }
+
+          return {
+            ids: updated.map((row) => row.id),
+            productSlugs: lockedProducts.map((row) => row.slug),
+          };
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError(
+            'An active review by this user already exists for this product',
+            'REVIEW_ALREADY_EXISTS',
+          );
+        }
+        throw err;
+      }
+    },
+
+    async bulkDeleteAndSyncRatings(reviewIds, now) {
+      return this.bulkModerateAndSyncRatings(
+        reviewIds,
+        { isActive: false, isPublished: false },
+        now,
+      );
     },
   };
 }

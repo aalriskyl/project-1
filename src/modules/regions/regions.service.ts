@@ -2,12 +2,16 @@ import type { CursorPage } from '@/lib/api/pagination.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import type { RegionRow } from '@/db/schema/regions.ts';
 import type {
+  NamedRegionListQuery,
   Region,
   RegionDetail,
   RegionListQuery,
   RegionSearchQuery,
 } from '@/modules/regions/regions.schema.ts';
 import type { RegionsRepository } from '@/types/regions.types.ts';
+
+/** Safety ceiling above the largest Kepmendagri parent (108 villages in one district). */
+const MAX_ALL_REGION_CHILDREN = 500;
 
 export interface RegionsService {
   listRegions(
@@ -16,6 +20,8 @@ export interface RegionsService {
     parentCode?: string,
   ): Promise<CursorPage<Region>>;
   listRegionChildren(code: string, query: RegionListQuery): Promise<CursorPage<Region>>;
+  listAllProvinces(query?: NamedRegionListQuery): Promise<readonly Region[]>;
+  listAllChildren(code: string, query?: NamedRegionListQuery): Promise<readonly Region[]>;
   getRegion(code: string): Promise<RegionDetail>;
   searchRegions(query: RegionSearchQuery): Promise<readonly Region[]>;
 }
@@ -72,6 +78,28 @@ export function createRegionsService(repo: RegionsRepository): RegionsService {
         };
       }
       return listRegions(query, parent.level + 1, code);
+    },
+
+    async listAllProvinces(query = {}) {
+      const rows = await repo.list({
+        level: 1,
+        ...(query.q !== undefined ? { q: query.q } : {}),
+        limit: MAX_ALL_REGION_CHILDREN,
+      });
+      return rows.map(serializeRegion);
+    },
+
+    async listAllChildren(code, query = {}) {
+      const parent = await repo.findByCode(code);
+      if (parent === null) throw new NotFoundError('Region not found', 'REGION_NOT_FOUND');
+      if (parent.level >= 4) return [];
+      const rows = await repo.list({
+        level: parent.level + 1,
+        parentCode: code,
+        ...(query.q !== undefined ? { q: query.q } : {}),
+        limit: MAX_ALL_REGION_CHILDREN,
+      });
+      return rows.map(serializeRegion);
     },
 
     async getRegion(code) {

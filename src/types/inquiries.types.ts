@@ -35,4 +35,10 @@ export interface InquiriesRepository {
     readonly filter?: InquiryListFilter | undefined;
   }): Promise<{ readonly items: readonly InquiryRow[]; readonly total: number }>;
   updateStatus(id: string, status: InquiryStatus, now: Date): Promise<InquiryRow | null>;
+  bulkUpdateStatus(
+    ids: readonly string[],
+    status: InquiryStatus,
+    now: Date,
+  ): Promise<readonly string[]>;
+  bulkDeleteByIds(ids: readonly string[]): Promise<readonly string[]>;
 }

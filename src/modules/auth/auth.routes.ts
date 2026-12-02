@@ -92,6 +92,8 @@ const googleLoginRoute = createRoute({
   path: '/google',
   tags: ['Auth'],
   summary: 'Authenticate or register using a Google Sign-In ID token (verified via JWKS)',
+  description:
+    'Verifies a Google OpenID Connect ID token via Google JWKS. Logs in existing Google users, auto-registers new customer accounts, and auto-links verified emails to existing unlinked customer accounts (admin accounts still require explicit authenticated linking via `POST /v1/auth/google/link`).',
   request: {
     body: {
       required: true,
@@ -113,7 +115,7 @@ const googleLoginRoute = createRoute({
     },
     409: {
       description:
-        'Existing account requires explicit authenticated linking, or identity conflicts',
+        'Admin account requires explicit authenticated linking (`GOOGLE_LINK_REQUIRED`), or account is already linked to a different Google identity (`GOOGLE_SUB_MISMATCH`)',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
     422: {
@@ -131,6 +133,8 @@ const googleLinkRoute = createRoute({
   ...googleLoginRoute,
   path: '/google/link',
   summary: 'Link Google to the authenticated account with a matching email',
+  description:
+    'Explicitly link a Google identity to the currently authenticated account (required for admin accounts).',
   security: [{ BearerAuth: [] }],
 });
 

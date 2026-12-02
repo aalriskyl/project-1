@@ -3,12 +3,18 @@ import { createNamedRoute } from '@/lib/api/openapi.ts';
 
 const createRoute = createNamedRoute('products');
 import type { MiddlewareHandler } from 'hono';
+import {
+  BulkDeleteBodySchema,
+  BulkDeleteEnvelopeSchema,
+  BulkUpdateEnvelopeSchema,
+} from '@/lib/api/bulk.ts';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import {
+  BulkUpdateProductsBodySchema,
   COMPARE_SLUGS_REMOVAL_DATE,
   COMPARE_SLUGS_SUNSET_HTTP_DATE,
   CompareProductsEnvelopeSchema,
@@ -22,10 +28,12 @@ import {
   ProductCursorPageSchema,
   ProductDetailEnvelopeSchema,
   ProductIdParamSchema,
+  ProductSelectListEnvelopeSchema,
   ProductSlugParamSchema,
   ProductSparepartsListEnvelopeSchema,
   RecommendationsQuerySchema,
   ReplaceSparepartsBodySchema,
+  SelectProductsQuerySchema,
   SparepartCursorPageSchema,
   UpdateProductBodySchema,
 } from '@/modules/products/products.schema.ts';
@@ -49,6 +57,28 @@ const listProductsRoute = createRoute({
     },
     422: {
       description: 'Invalid filter or pagination parameters',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const selectProductsRoute = createRoute({
+  method: 'get',
+  path: '/select',
+  tags: ['Products'],
+  summary: 'Select Products (Dropdown)',
+  description:
+    'Lightweight unpaginated list of active products (`{ value, label, slug, sku, productType }`) for UI select dropdowns. Supports optional `?type=`, `?categoryId=`, and `?q=` filters.',
+  request: {
+    query: SelectProductsQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Lightweight product select options',
+      content: { 'application/json': { schema: ProductSelectListEnvelopeSchema } },
+    },
+    422: {
+      description: 'Invalid filter query parameter',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -365,6 +395,81 @@ const deleteProductRoute = createRoute({
   },
 });
 
+const bulkUpdateProductsRoute = createRoute({
+  method: 'patch',
+  path: '/bulk',
+  tags: ['Admin - Products'],
+  summary: 'Admin: Bulk Update Products',
+  description:
+    'Atomically update shared fields (`status`, `categoryId`, `brandSlug`, `productType`, `isFeatured`, `requiresQuote`) on up to 100 products in a single transaction.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkUpdateProductsBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Products updated',
+      content: { 'application/json': { schema: BulkUpdateEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more products (or target category) not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation or category specSchema check failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const bulkDeleteProductsRoute = createRoute({
+  method: 'post',
+  path: '/bulk-delete',
+  tags: ['Admin - Products'],
+  summary: 'Admin: Bulk Delete Products',
+  description: 'Atomically soft-delete up to 100 products in a single transaction.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkDeleteBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Products soft-deleted',
+      content: { 'application/json': { schema: BulkDeleteEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more products not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 const replaceSparepartsRoute = createRoute({
   method: 'put',
   path: '/{id}/spareparts',
@@ -412,12 +517,17 @@ export function createPublicProductsRoutes(productsService: ProductsService) {
 
   router.use('*', publicCache({ maxAgeSec: 60, sMaxAgeSec: 300, staleWhileRevalidateSec: 300 }));
 
-  // Static segments (/compare, /recommendations) MUST be registered before /{slug}.
+  // Static segments (/select, /compare, /recommendations) MUST be registered before /{slug}.
   return router
     .openapi(listProductsRoute, async (c) => {
       const query = c.req.valid('query');
       const page = await productsService.listPublicProducts(query);
       return c.json(okPage(page, 'Products retrieved successfully'), 200);
+    })
+    .openapi(selectProductsRoute, async (c) => {
+      const query = c.req.valid('query');
+      const data = await productsService.selectPublicProducts(query);
+      return c.json(ok([...data], 'Product select options retrieved successfully'), 200);
     })
     .openapi(compareProductsRoute, async (c) => {
       const query = c.req.valid('query');
@@ -465,12 +575,25 @@ export function createAdminProductsRoutes(
   router.use('*', authMiddleware);
   router.use('*', requireAdmin);
 
+  // Static segments (/bulk, /bulk-delete) MUST be registered before /{id}.
   return router
     .openapi(listAdminProductsRoute, async (c) => {
       const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await productsService.listAdminProducts(actor, query);
       return c.json(okPage(page, 'Products retrieved successfully'), 200);
+    })
+    .openapi(bulkUpdateProductsRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await productsService.bulkUpdateProducts(actor, body);
+      return c.json(ok(data, 'Products updated successfully'), 200);
+    })
+    .openapi(bulkDeleteProductsRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await productsService.bulkDeleteProducts(actor, body);
+      return c.json(ok(data, 'Products deleted successfully'), 200);
     })
     .openapi(getAdminProductRoute, async (c) => {
       const actor = getRequiredUser(c);

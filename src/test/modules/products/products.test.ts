@@ -13,6 +13,7 @@ import {
   CompareProductsEnvelopeSchema,
   ProductCursorPageSchema,
   ProductDetailEnvelopeSchema,
+  ProductSelectListEnvelopeSchema,
 } from '@/modules/products/products.schema.ts';
 import { createProductsService } from '@/modules/products/products.service.ts';
 import { createUsersService } from '@/modules/users/users.service.ts';
@@ -857,5 +858,116 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
       await (await testApp.request('/v1/products?type=equipment&q=sparepart')).json(),
     );
     expect(searchRes.data).toHaveLength(0);
+  });
+
+  test('serves lightweight unpaginated GET /v1/products/select with type, categoryId, and q filters', async () => {
+    const { testApp, adminToken } = await setupApp();
+    const authHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const rootCatRes = await testApp.request('/v1/admin/categories', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ name: 'Genset Select Root' }),
+    });
+    const rootCat = CategoryEnvelopeSchema.parse(await rootCatRes.json()).data;
+
+    const otherCatRes = await testApp.request('/v1/admin/categories', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ name: 'Sparepart Filters' }),
+    });
+    const otherCat = CategoryEnvelopeSchema.parse(await otherCatRes.json()).data;
+
+    // Reserved slug "select" must be rejected on product creation
+    const reservedSlugRes = await testApp.request('/v1/admin/products', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        categoryId: rootCat.id,
+        name: 'Reserved Select Product',
+        slug: 'select',
+        priceIdr: 1_000_000,
+      }),
+    });
+    expect(reservedSlugRes.status).toBe(422);
+
+    const eqRes = await testApp.request('/v1/admin/products', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        categoryId: rootCat.id,
+        name: 'Genset Perkins 50 kVA',
+        sku: 'TPG-50',
+        productType: 'equipment',
+        priceIdr: 200_000_000,
+      }),
+    });
+    expect(eqRes.status).toBe(201);
+    const eq = ProductDetailEnvelopeSchema.parse(await eqRes.json()).data;
+
+    const spRes = await testApp.request('/v1/admin/products', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        categoryId: otherCat.id,
+        name: 'Filter Oli Perkins',
+        sku: 'FLT-OIL-01',
+        productType: 'sparepart',
+        priceIdr: 250_000,
+      }),
+    });
+    expect(spRes.status).toBe(201);
+    const sp = ProductDetailEnvelopeSchema.parse(await spRes.json()).data;
+
+    // Inactive product must be excluded from /select
+    const inactiveRes = await testApp.request('/v1/admin/products', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        categoryId: rootCat.id,
+        name: 'Archived Genset',
+        status: 'inactive',
+        priceIdr: 50_000_000,
+      }),
+    });
+    expect(inactiveRes.status).toBe(201);
+
+    const allRes = await testApp.request('/v1/products/select');
+    expect(allRes.status).toBe(200);
+    const allOptions = ProductSelectListEnvelopeSchema.parse(await allRes.json()).data;
+    expect(allOptions).toEqual([
+      {
+        value: sp.id,
+        label: 'Filter Oli Perkins',
+        slug: sp.slug,
+        sku: 'FLT-OIL-01',
+        productType: 'sparepart',
+      },
+      {
+        value: eq.id,
+        label: 'Genset Perkins 50 kVA',
+        slug: eq.slug,
+        sku: 'TPG-50',
+        productType: 'equipment',
+      },
+    ]);
+
+    const sparepartsOnly = ProductSelectListEnvelopeSchema.parse(
+      await (await testApp.request('/v1/products/select?type=sparepart')).json(),
+    ).data;
+    expect(sparepartsOnly.map((o) => o.value)).toEqual([sp.id]);
+
+    const byCategory = ProductSelectListEnvelopeSchema.parse(
+      await (await testApp.request(`/v1/products/select?categoryId=${rootCat.id}`)).json(),
+    ).data;
+    expect(byCategory.map((o) => o.value)).toEqual([eq.id]);
+
+    const byQuery = ProductSelectListEnvelopeSchema.parse(
+      await (await testApp.request('/v1/products/select?q=filter+oli')).json(),
+    ).data;
+    expect(byQuery.map((o) => o.value)).toEqual([sp.id]);
   });
 });

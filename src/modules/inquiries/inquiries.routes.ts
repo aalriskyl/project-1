@@ -2,12 +2,18 @@ import { OpenAPIHono, z } from '@hono/zod-openapi';
 import { createNamedRoute } from '@/lib/api/openapi.ts';
 
 const createRoute = createNamedRoute('inquiries');
+import {
+  BulkDeleteBodySchema,
+  BulkDeleteEnvelopeSchema,
+  BulkUpdateEnvelopeSchema,
+} from '@/lib/api/bulk.ts';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import type { MiddlewareHandler } from 'hono';
 import {
+  BulkUpdateInquiriesBodySchema,
   CreateInquiryBodySchema,
   CreateInquiryHeadersSchema,
   InquiryDetailEnvelopeSchema,
@@ -128,6 +134,81 @@ const updateInquiryStatusRoute = createRoute({
   },
 });
 
+const bulkUpdateInquiriesRoute = createRoute({
+  method: 'patch',
+  path: '/bulk',
+  tags: ['Admin - Inquiries'],
+  summary: 'Admin: Bulk Update Inquiry Status',
+  description:
+    'Atomically update workflow `status` (`new` | `contacted` | `closed`) on up to 100 inquiries in a single transaction.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkUpdateInquiriesBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Inquiries updated',
+      content: { 'application/json': { schema: BulkUpdateEnvelopeSchema } },
+    },
+    401: {
+      description: 'Missing or invalid access token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin role required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more inquiries not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const bulkDeleteInquiriesRoute = createRoute({
+  method: 'post',
+  path: '/bulk-delete',
+  tags: ['Admin - Inquiries'],
+  summary: 'Admin: Bulk Delete Inquiries',
+  description: 'Atomically delete up to 100 inquiries in a single transaction.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkDeleteBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Inquiries deleted',
+      content: { 'application/json': { schema: BulkDeleteEnvelopeSchema } },
+    },
+    401: {
+      description: 'Missing or invalid access token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin role required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more inquiries not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 export function createPublicInquiriesRoutes(
   inquiriesService: InquiriesService,
   rateLimiter: MiddlewareHandler<AppEnv>,
@@ -149,11 +230,22 @@ export function createAdminInquiriesRoutes(
   router.use('*', authMiddleware);
   router.use('*', requireAdmin);
 
+  // Static segments (/bulk, /bulk-delete) MUST be registered before /{id}.
   return router
     .openapi(listAdminInquiriesRoute, async (c) => {
       const actor = getRequiredUser(c);
       const page = await inquiriesService.listAdmin(actor, c.req.valid('query'));
       return c.json(okPage(page, 'Inquiries retrieved successfully'), 200);
+    })
+    .openapi(bulkUpdateInquiriesRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const data = await inquiriesService.bulkUpdateStatus(actor, c.req.valid('json'));
+      return c.json(ok(data, 'Inquiries updated successfully'), 200);
+    })
+    .openapi(bulkDeleteInquiriesRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const data = await inquiriesService.bulkDelete(actor, c.req.valid('json'));
+      return c.json(ok(data, 'Inquiries deleted successfully'), 200);
     })
     .openapi(updateInquiryStatusRoute, async (c) => {
       const actor = getRequiredUser(c);

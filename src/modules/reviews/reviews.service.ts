@@ -2,6 +2,7 @@ import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
 import {
   buildCursorPage,
   type CursorPage,
@@ -14,6 +15,7 @@ import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { ProductsRepository } from '@/types/products.types.ts';
 
 import type {
+  BulkModerateReviewsBody,
   CreateProductReviewBody,
   ListAdminReviewsQuery,
   ListProductReviewsQuery,
@@ -50,6 +52,8 @@ export interface ReviewsService {
     body: ModerateReviewBody,
   ): Promise<PublicProductReview>;
   deleteReview(actor: AuthUser, reviewId: string): Promise<void>;
+  bulkModerateReviews(actor: AuthUser, input: BulkModerateReviewsBody): Promise<BulkUpdateResult>;
+  bulkDeleteReviews(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
 }
 
 function serializeReview(row: ProductReviewWithAuthorRow): PublicProductReview {
@@ -251,6 +255,50 @@ export function createReviewsService(
       if (product !== null) {
         await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
       }
+    },
+
+    async bulkModerateReviews(
+      actor: AuthUser,
+      input: BulkModerateReviewsBody,
+    ): Promise<BulkUpdateResult> {
+      assertAdminUser(actor);
+
+      const nextActive = resolveActiveStateInput(input.data);
+      const result = await reviewsRepo.bulkModerateAndSyncRatings(
+        input.ids,
+        {
+          ...(input.data.isPublished !== undefined ? { isPublished: input.data.isPublished } : {}),
+          ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+        },
+        new Date(),
+      );
+
+      await revalidator.notify([
+        'products',
+        ...result.productSlugs.map((slug) => `product:${slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        updatedCount: result.ids.length,
+        ids: [...result.ids],
+      };
+    },
+
+    async bulkDeleteReviews(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
+      assertAdminUser(actor);
+
+      const result = await reviewsRepo.bulkDeleteAndSyncRatings(input.ids, new Date());
+      await revalidator.notify([
+        'products',
+        ...result.productSlugs.map((slug) => `product:${slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        deletedCount: result.ids.length,
+        ids: [...result.ids],
+      };
     },
   };
 }

@@ -92,4 +92,13 @@ export interface ArticlesRepository {
   create(input: CreateArticleRecord): Promise<ArticleDetailRow>;
   updateById(id: string, patch: UpdateArticleRecord): Promise<ArticleDetailRow | null>;
   softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  bulkUpdateByIds(
+    ids: readonly string[],
+    patch: Pick<UpdateArticleRecord, 'isPublished' | 'noIndex' | 'isActive'>,
+    now: Date,
+  ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
+  bulkSoftDeleteByIds(
+    ids: readonly string[],
+    now: Date,
+  ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
 }

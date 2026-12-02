@@ -1,8 +1,9 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { mailOutbox } from '@/db/schema/mail-outbox.ts';
 import { inquiries } from '@/db/schema/inquiries.ts';
 import { buildDescCursorCondition, isUniqueViolation } from '@/lib/shared/db-helpers.ts';
+import { NotFoundError } from '@/lib/shared/errors.ts';
 import type { InquiriesRepository, InquiryListFilter } from '@/types/inquiries.types.ts';
 
 export function createInquiriesRepository(db: Database): InquiriesRepository {
@@ -81,6 +82,49 @@ export function createInquiriesRepository(db: Database): InquiriesRepository {
         .where(eq(inquiries.id, id))
         .returning();
       return updated ?? null;
+    },
+
+    async bulkUpdateStatus(ids, status, now) {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db.transaction(async (tx) => {
+        const idList = [...ids];
+        const existing = await tx
+          .select({ id: inquiries.id })
+          .from(inquiries)
+          .where(inArray(inquiries.id, idList));
+        if (existing.length !== idList.length) {
+          throw new NotFoundError('One or more inquiries were not found', 'RESOURCE_NOT_FOUND');
+        }
+        const updated = await tx
+          .update(inquiries)
+          .set({ status, updatedAt: now })
+          .where(inArray(inquiries.id, idList))
+          .returning({ id: inquiries.id });
+        return updated.map((row) => row.id);
+      });
+    },
+
+    async bulkDeleteByIds(ids) {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db.transaction(async (tx) => {
+        const idList = [...ids];
+        const existing = await tx
+          .select({ id: inquiries.id })
+          .from(inquiries)
+          .where(inArray(inquiries.id, idList));
+        if (existing.length !== idList.length) {
+          throw new NotFoundError('One or more inquiries were not found', 'RESOURCE_NOT_FOUND');
+        }
+        const deleted = await tx
+          .delete(inquiries)
+          .where(inArray(inquiries.id, idList))
+          .returning({ id: inquiries.id });
+        return deleted.map((row) => row.id);
+      });
     },
   };
 }

@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@/db/client.ts';
 import { articles } from '@/db/schema/articles.ts';
@@ -10,7 +22,7 @@ import {
   buildStatusFilterConditions,
   isUniqueViolation,
 } from '@/lib/shared/db-helpers.ts';
-import { ConflictError } from '@/lib/shared/errors.ts';
+import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { buildFuzzyRelevanceScoreSql, buildFuzzySearchCondition } from '@/lib/api/search.ts';
 import { withMediaMutation } from '@/modules/media/media-attachments.repository.ts';
 import type {
@@ -401,6 +413,80 @@ export function createCatalogRepository(db: Database): CatalogRepository {
         return row ?? null;
       });
       return deleted !== null;
+    },
+
+    async bulkUpdateByIds(ids, patch, now) {
+      if (ids.length === 0) {
+        return [];
+      }
+      return db.transaction(async (tx) => {
+        const idList = [...ids];
+        const existing = await tx
+          .select({ id: categories.id })
+          .from(categories)
+          .where(inArray(categories.id, idList));
+        if (existing.length !== idList.length) {
+          throw new NotFoundError('One or more categories were not found', 'CATEGORY_NOT_FOUND');
+        }
+
+        if (patch.isActive === false) {
+          const [activeChild] = await tx
+            .select({ id: categories.id })
+            .from(categories)
+            .where(
+              and(
+                inArray(categories.parentId, idList),
+                notInArray(categories.id, idList),
+                eq(categories.isActive, true),
+                isNull(categories.deletedAt),
+              ),
+            )
+            .limit(1);
+          if (activeChild !== undefined) {
+            throw new ConflictError(
+              'Cannot deactivate a category that still has active subcategories outside this batch',
+              'CATEGORY_HAS_CHILDREN',
+            );
+          }
+
+          const [activeProduct] = await tx
+            .select({ id: products.id })
+            .from(products)
+            .where(
+              and(
+                inArray(products.categoryId, idList),
+                eq(products.isActive, true),
+                isNull(products.deletedAt),
+              ),
+            )
+            .limit(1);
+          if (activeProduct !== undefined) {
+            throw new ConflictError(
+              'Cannot deactivate a category that still has active assigned products',
+              'CATEGORY_HAS_PRODUCTS',
+            );
+          }
+        }
+
+        return tx
+          .update(categories)
+          .set({
+            ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
+            ...(patch.isActive !== undefined
+              ? {
+                  isActive: patch.isActive,
+                  deletedAt: patch.isActive ? null : sql`coalesce(${categories.deletedAt}, ${now})`,
+                }
+              : {}),
+            updatedAt: now,
+          })
+          .where(inArray(categories.id, idList))
+          .returning({ id: categories.id, slug: categories.slug });
+      });
+    },
+
+    async bulkSoftDeleteByIds(ids, now) {
+      return this.bulkUpdateByIds(ids, { isActive: false }, now);
     },
 
     async listSitemapIndex() {

@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
 import { AssetImageUrlSchema } from '@/lib/shared/asset-url.ts';
 import {
   AdminPaginationQuerySchema,
@@ -43,7 +44,14 @@ export const SpecSchemaArraySchema = z
     message: 'specSchema keys must be unique within a category',
   });
 
+const RESERVED_CATEGORY_SLUGS = new Set(['select']);
+
 const SlugInputSchema = createSlugSchema(140);
+
+const WritableCategorySlugSchema = SlugInputSchema.refine(
+  (slug) => !RESERVED_CATEGORY_SLUGS.has(slug),
+  'This slug is reserved by the API',
+);
 
 // Keep the v1 component name stable for generated clients; it mirrors CategorySummaryRef.
 export const CategoryParentSummarySchema = z
@@ -165,7 +173,7 @@ export const CreateCategoryBodySchema = z
   .strictObject({
     parentId: z.uuid().nullable().optional(),
     name: z.string().trim().min(1).max(120).openapi({ example: 'Genset Silent' }),
-    slug: SlugInputSchema.optional(),
+    slug: WritableCategorySlugSchema.optional(),
     description: z.string().trim().max(5_000).nullable().optional(),
     ...SeoMetadataCreateFields,
     imageUrl: AssetImageUrlSchema.nullable().optional(),
@@ -183,7 +191,7 @@ export const UpdateCategoryBodySchema = z
   .strictObject({
     parentId: z.uuid().nullable().optional(),
     name: z.string().trim().min(1).max(120).optional(),
-    slug: SlugInputSchema.optional(),
+    slug: WritableCategorySlugSchema.optional(),
     description: z.string().trim().max(5_000).nullable().optional(),
     ...SeoMetadataUpdateFields,
     imageUrl: AssetImageUrlSchema.nullable().optional(),
@@ -214,6 +222,53 @@ export const CategoryListEnvelopeSchema = createSuccessEnvelopeSchema(
   z.array(z.union([CategoryTreeNodeSchema, CategorySchema])),
   'CategoryListEnvelope',
 );
+
+export const SelectCategoriesQuerySchema = z.object({
+  parentId: z
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: 'parentId', in: 'query' },
+      description: 'Filter subcategories belonging to a specific parent category UUID',
+    }),
+  q: SearchQueryParamSchema,
+});
+
+export type SelectCategoriesQuery = z.infer<typeof SelectCategoriesQuerySchema>;
+
+export const CategorySelectOptionSchema = z
+  .object({
+    value: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000101' }),
+    label: z.string().openapi({ example: 'Genset Silent' }),
+    slug: z.string().openapi({ example: 'genset-silent' }),
+    parentId: z.uuid().nullable().openapi({ example: null }),
+  })
+  .openapi('CategorySelectOption');
+
+export type CategorySelectOption = z.infer<typeof CategorySelectOptionSchema>;
+
+export const CategorySelectListEnvelopeSchema = createSuccessEnvelopeSchema(
+  z.array(CategorySelectOptionSchema),
+  'CategorySelectListEnvelope',
+);
+
+export const BulkUpdateCategoriesDataSchema = z
+  .strictObject({
+    sortOrder: z.number().int().min(0).max(100_000).optional(),
+    isActive: z.boolean().optional(),
+    status: RecordStatusSchema.optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  })
+  .openapi('BulkUpdateCategoriesData');
+
+export const BulkUpdateCategoriesBodySchema = createBulkUpdateBodySchema(
+  BulkUpdateCategoriesDataSchema,
+  'BulkUpdateCategoriesBody',
+);
+
+export type BulkUpdateCategoriesBody = z.infer<typeof BulkUpdateCategoriesBodySchema>;
 
 export const CategoryCursorPageSchema = createCursorPageSchema(
   CategorySchema,

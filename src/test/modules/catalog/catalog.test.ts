@@ -10,6 +10,7 @@ import {
   CategoryDetailEnvelopeSchema,
   CategoryEnvelopeSchema,
   CategoryListEnvelopeSchema,
+  CategorySelectListEnvelopeSchema,
   SitemapResponseSchema,
 } from '@/modules/catalog/catalog.schema.ts';
 import { createCatalogService } from '@/modules/catalog/catalog.service.ts';
@@ -417,5 +418,44 @@ describe('Catalog & SEO HTTP routes (/v1/categories, /v1/admin/categories, /v1/s
     expect(restoredSub.isActive).toBe(true);
     expect(restoredSub.deletedAt).toBeNull();
     expect((await testApp.request('/v1/categories/hand-mixer')).status).toBe(200);
+
+    // Reserved slug "select" must be rejected on category creation
+    const reservedCatRes = await testApp.request('/v1/admin/categories', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Reserved Select', slug: 'select' }),
+    });
+    expect(reservedCatRes.status).toBe(422);
+
+    // Lightweight flat select endpoint (/v1/categories/select)
+    const selectAllRes = await testApp.request('/v1/categories/select');
+    expect(selectAllRes.status).toBe(200);
+    const selectAll = CategorySelectListEnvelopeSchema.parse(await selectAllRes.json()).data;
+    expect(selectAll.some((o) => o.value === rootCreated.data.id && o.parentId === null)).toBe(
+      true,
+    );
+    expect(
+      selectAll.some(
+        (o) =>
+          o.value === subCreated.id &&
+          o.label === 'Hand Mixer' &&
+          o.slug === 'hand-mixer' &&
+          o.parentId === rootCreated.data.id,
+      ),
+    ).toBe(true);
+
+    const selectChildrenRes = await testApp.request(
+      `/v1/categories/select?parentId=${rootCreated.data.id}`,
+    );
+    expect(selectChildrenRes.status).toBe(200);
+    const selectChildren = CategorySelectListEnvelopeSchema.parse(
+      await selectChildrenRes.json(),
+    ).data;
+    expect(selectChildren.map((o) => o.value)).toEqual([subCreated.id]);
+
+    const selectSearchRes = await testApp.request('/v1/categories/select?q=hand');
+    expect(selectSearchRes.status).toBe(200);
+    const selectSearch = CategorySelectListEnvelopeSchema.parse(await selectSearchRes.json()).data;
+    expect(selectSearch.map((o) => o.value)).toEqual([subCreated.id]);
   });
 });

@@ -258,7 +258,7 @@
             }
           },
           "409": {
-            "description": "Existing account requires explicit authenticated linking, or identity conflicts",
+            "description": "Admin account requires explicit authenticated linking (`GOOGLE_LINK_REQUIRED`), or account is already linked to a different Google identity (`GOOGLE_SUB_MISMATCH`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -312,6 +312,7 @@
           "Auth"
         ],
         "summary": "Authenticate or register using a Google Sign-In ID token (verified via JWKS)",
+        "description": "Verifies a Google OpenID Connect ID token via Google JWKS. Logs in existing Google users, auto-registers new customer accounts, and auto-links verified emails to existing unlinked customer accounts (admin accounts still require explicit authenticated linking via `POST /v1/auth/google/link`).",
         "operationId": "authPostGoogle",
         "requestBody": {
           "required": true,
@@ -359,7 +360,7 @@
             }
           },
           "409": {
-            "description": "Existing account requires explicit authenticated linking, or identity conflicts",
+            "description": "Admin account requires explicit authenticated linking (`GOOGLE_LINK_REQUIRED`), or account is already linked to a different Google identity (`GOOGLE_SUB_MISMATCH`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -418,6 +419,7 @@
           "Auth"
         ],
         "summary": "Link Google to the authenticated account with a matching email",
+        "description": "Explicitly link a Google identity to the currently authenticated account (required for admin accounts).",
         "operationId": "authPostGoogleLink",
         "requestBody": {
           "required": true,
@@ -1309,6 +1311,120 @@
         }
       }
     },
+    "/v1/users/select": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Lightweight active user select options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSelectListEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Users"
+        ],
+        "summary": "Admin: Select Users (Dropdown)",
+        "description": "Lightweight unpaginated list of active users (`{ value, label, email, role }`) for admin select dropdowns. Supports optional `?role=` and `?q=` filters.",
+        "operationId": "usersGetSelect",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "user",
+                "admin"
+              ],
+              "description": "Filter active users by role (user or admin)"
+            },
+            "required": false,
+            "description": "Filter active users by role (user or admin)",
+            "name": "role",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
     "/v1/users/{id}": {
       "get": {
         "responses": {
@@ -1758,6 +1874,92 @@
             "required": false,
             "description": "When true returns only top-level categories; when false returns only subcategories",
             "name": "rootOnly",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/categories/select": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Lightweight category select options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategorySelectListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Catalog"
+        ],
+        "summary": "Select Categories (Dropdown)",
+        "description": "Lightweight flat list of active categories (`{ value, label, slug, parentId }`) for UI select dropdowns. Supports optional `?parentId=` and `?q=` filters.",
+        "operationId": "catalogGetSelect",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Filter subcategories belonging to a specific parent category UUID"
+            },
+            "required": false,
+            "description": "Filter subcategories belonging to a specific parent category UUID",
+            "name": "parentId",
             "in": "query"
           },
           {
@@ -2576,6 +2778,106 @@
             "required": false,
             "description": "Dynamic JSONB spec filters as comma-separated `key:op:value` (or `key:value` for `eq`). Operators: `eq`, `gt`, `gte`, `lt`, `lte`, `contains`.",
             "name": "specs",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/products/select": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Lightweight product select options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductSelectListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Products"
+        ],
+        "summary": "Select Products (Dropdown)",
+        "description": "Lightweight unpaginated list of active products (`{ value, label, slug, sku, productType }`) for UI select dropdowns. Supports optional `?type=`, `?categoryId=`, and `?q=` filters.",
+        "operationId": "productsGetSelect",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "equipment",
+                "sparepart"
+              ],
+              "description": "Filter by product type (equipment or sparepart)"
+            },
+            "required": false,
+            "description": "Filter by product type (equipment or sparepart)",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Filter by category or parent category UUID"
+            },
+            "required": false,
+            "description": "Filter by category or parent category UUID",
+            "name": "categoryId",
             "in": "query"
           },
           {
@@ -3825,14 +4127,11 @@
           {
             "schema": {
               "type": "string",
-              "minLength": 2,
-              "maxLength": 13,
-              "pattern": "^\\d+(?:\\.\\d+){0,3}$",
-              "description": "Region code returned as nextCursor from the previous page",
+              "description": "Region code returned as nextCursor from the previous page (dotted or undotted)",
               "example": "31"
             },
             "required": false,
-            "description": "Region code returned as nextCursor from the previous page",
+            "description": "Region code returned as nextCursor from the previous page (dotted or undotted)",
             "name": "cursor",
             "in": "query"
           },
@@ -3859,6 +4158,369 @@
             "required": false,
             "description": "Fuzzy text search query (supports typos and partial substring matches)",
             "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/regions/provinces": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "All provinces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "List All Provinces (Provinsi)",
+        "description": "Returns all 38 Indonesian provinces in a single array (no pagination limit) for select dropdowns. Supports optional `?q=` filtering.",
+        "operationId": "regionsGetProvinces",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/regions/cities": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "All cities/regencies in the province",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionListEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Province not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid provinceCode or query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "List All Cities / Regencies (Kota/Kabupaten)",
+        "description": "Returns all kota/kabupaten inside a province (`?provinceCode=31`) with no pagination limit for select dropdowns.",
+        "operationId": "regionsGetCities",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Province code (2 digits, e.g. 31)",
+              "example": "31"
+            },
+            "required": true,
+            "description": "Province code (2 digits, e.g. 31)",
+            "name": "provinceCode",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/regions/districts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "All districts in the city/regency",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionListEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "City/regency not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid cityCode or query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "List All Districts (Kecamatan)",
+        "description": "Returns all kecamatan inside a kota/kabupaten (`?cityCode=3171` or `?cityCode=31.71`) with no pagination limit.",
+        "operationId": "regionsGetDistricts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "City/regency code (undotted e.g. 3171 or dotted e.g. 31.71)",
+              "example": "3171"
+            },
+            "required": true,
+            "description": "City/regency code (undotted e.g. 3171 or dotted e.g. 31.71)",
+            "name": "cityCode",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/regions/villages": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "All villages in the district",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionListEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "District not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid districtCode or query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Regions"
+        ],
+        "summary": "List All Villages (Kelurahan/Desa)",
+        "description": "Returns all kelurahan/desa inside a kecamatan (`?districtCode=317101` or `?districtCode=31.71.01`) with no pagination limit.",
+        "operationId": "regionsGetVillages",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "District (kecamatan) code (undotted e.g. 317101 or dotted e.g. 31.71.01)",
+              "example": "317101"
+            },
+            "required": true,
+            "description": "District (kecamatan) code (undotted e.g. 317101 or dotted e.g. 31.71.01)",
+            "name": "districtCode",
             "in": "query"
           }
         ]
@@ -4018,31 +4680,28 @@
           "Regions"
         ],
         "summary": "List Region Children",
-        "description": "List the direct children of a region (e.g. regencies of a province).",
+        "description": "List the direct children of a region (accepts both dotted e.g. `31.71` and undotted e.g. `3171`).",
         "operationId": "regionsGetCodeChildren",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "minLength": 2,
-              "maxLength": 13,
-              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+              "description": "Region code (undotted e.g. 3171011001 or dotted e.g. 31.71.01.1001)",
+              "example": "3171"
             },
             "required": true,
+            "description": "Region code (undotted e.g. 3171011001 or dotted e.g. 31.71.01.1001)",
             "name": "code",
             "in": "path"
           },
           {
             "schema": {
               "type": "string",
-              "minLength": 2,
-              "maxLength": 13,
-              "pattern": "^\\d+(?:\\.\\d+){0,3}$",
-              "description": "Region code returned as nextCursor from the previous page",
+              "description": "Region code returned as nextCursor from the previous page (dotted or undotted)",
               "example": "31"
             },
             "required": false,
-            "description": "Region code returned as nextCursor from the previous page",
+            "description": "Region code returned as nextCursor from the previous page (dotted or undotted)",
             "name": "cursor",
             "in": "query"
           },
@@ -4142,17 +4801,17 @@
           "Regions"
         ],
         "summary": "Get Region",
-        "description": "Resolve a region code and its full ancestor chain.",
+        "description": "Resolve a region code (dotted e.g. `31.71.01.1001` or undotted e.g. `3171011001`) and its full ancestor chain.",
         "operationId": "regionsGetCode",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "minLength": 2,
-              "maxLength": 13,
-              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+              "description": "Region code (undotted e.g. 3171011001 or dotted e.g. 31.71.01.1001)",
+              "example": "3171"
             },
             "required": true,
+            "description": "Region code (undotted e.g. 3171011001 or dotted e.g. 31.71.01.1001)",
             "name": "code",
             "in": "path"
           }
@@ -4450,6 +5109,240 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateCategoryBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/categories/bulk": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Categories updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkUpdateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more categories not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Category still has active subcategories or assigned products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Catalog"
+        ],
+        "summary": "Admin: Bulk Update Categories",
+        "description": "Atomically update `status` or `sortOrder` on up to 100 categories in a single transaction. Deactivating rejects with 409 if any selected category still has active products or active subcategories outside the batch.",
+        "operationId": "admincatalogPatchBulk",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpdateCategoriesBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/categories/bulk-delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Categories soft-deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more categories not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Category still has active subcategories or assigned products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Catalog"
+        ],
+        "summary": "Admin: Bulk Delete Categories",
+        "description": "Atomically soft-delete up to 100 categories in a single transaction (rejected with 409 if any selected category still has active products or active subcategories outside the batch).",
+        "operationId": "admincatalogPostBulkDelete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteBody"
               }
             }
           }
@@ -5175,6 +6068,220 @@
         }
       }
     },
+    "/v1/admin/products/bulk": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Products updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkUpdateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more products (or target category) not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation or category specSchema check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Products"
+        ],
+        "summary": "Admin: Bulk Update Products",
+        "description": "Atomically update shared fields (`status`, `categoryId`, `brandSlug`, `productType`, `isFeatured`, `requiresQuote`) on up to 100 products in a single transaction.",
+        "operationId": "adminproductsPatchBulk",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpdateProductsBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/products/bulk-delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Products soft-deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more products not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Products"
+        ],
+        "summary": "Admin: Bulk Delete Products",
+        "description": "Atomically soft-delete up to 100 products in a single transaction.",
+        "operationId": "adminproductsPostBulkDelete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteBody"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/products/{id}": {
       "get": {
         "responses": {
@@ -5853,6 +6960,230 @@
         ]
       }
     },
+    "/v1/admin/reviews/bulk": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Reviews updated and product ratings recalculated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkUpdateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more reviews not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Restoring a review would duplicate an active review for the same user/product",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Reviews"
+        ],
+        "summary": "Admin: Bulk Moderate Reviews",
+        "description": "Atomically publish/unpublish or activate/deactivate up to 100 reviews and recalculate rating rollups for every affected product.",
+        "operationId": "adminreviewsPatchBulk",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkModerateReviewsBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/reviews/bulk-delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Reviews soft-deleted and product ratings recalculated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more reviews not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Reviews"
+        ],
+        "summary": "Admin: Bulk Delete Reviews",
+        "description": "Atomically soft-delete up to 100 product reviews and recalculate rating rollups for every affected product.",
+        "operationId": "adminreviewsPostBulkDelete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteBody"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/reviews/{id}": {
       "patch": {
         "responses": {
@@ -6403,6 +7734,220 @@
         }
       }
     },
+    "/v1/admin/articles/bulk": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Articles updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkUpdateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more articles not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Articles"
+        ],
+        "summary": "Admin: Bulk Update Articles",
+        "description": "Atomically update `isPublished`, `status`, or `noIndex` on up to 100 articles in a single transaction.",
+        "operationId": "adminarticlesPatchBulk",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpdateArticlesBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/articles/bulk-delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Articles soft-deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more articles not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Articles"
+        ],
+        "summary": "Admin: Bulk Delete Articles",
+        "description": "Atomically soft-delete up to 100 articles in a single transaction.",
+        "operationId": "adminarticlesPostBulkDelete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteBody"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/articles/{id}": {
       "get": {
         "responses": {
@@ -6886,6 +8431,220 @@
             "in": "query"
           }
         ]
+      }
+    },
+    "/v1/admin/inquiries/bulk": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Inquiries updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkUpdateEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more inquiries not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Inquiries"
+        ],
+        "summary": "Admin: Bulk Update Inquiry Status",
+        "description": "Atomically update workflow `status` (`new` | `contacted` | `closed`) on up to 100 inquiries in a single transaction.",
+        "operationId": "admininquiriesPatchBulk",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpdateInquiriesBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/inquiries/bulk-delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Inquiries deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One or more inquiries not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Inquiries"
+        ],
+        "summary": "Admin: Bulk Delete Inquiries",
+        "description": "Atomically delete up to 100 inquiries in a single transaction.",
+        "operationId": "admininquiriesPostBulkDelete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteBody"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/inquiries/{id}": {
@@ -9953,6 +11712,65 @@
         ],
         "additionalProperties": false
       },
+      "UserSelectListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserSelectOption"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "UserSelectOption": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000001"
+          },
+          "label": {
+            "type": "string",
+            "example": "Rapienuraim"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "ada@example.com"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "example": "user"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "email",
+          "role"
+        ]
+      },
       "UpdateUserStatusBody": {
         "type": "object",
         "properties": {
@@ -10265,6 +12083,64 @@
           "status",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "CategorySelectListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategorySelectOption"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CategorySelectOption": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000101"
+          },
+          "label": {
+            "type": "string",
+            "example": "Genset Silent"
+          },
+          "slug": {
+            "type": "string",
+            "example": "genset-silent"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "example": null
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "slug",
+          "parentId"
         ]
       },
       "CategoryDetailEnvelope": {
@@ -10808,6 +12684,72 @@
           "id",
           "name",
           "slug"
+        ]
+      },
+      "ProductSelectListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSelectOption"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "ProductSelectOption": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000401"
+          },
+          "label": {
+            "type": "string",
+            "example": "Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins"
+          },
+          "slug": {
+            "type": "string",
+            "example": "genset-30-kva-silent-diesel-tsuzumi-tpg30-powered-by-perkins"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "TPG30-SILENT"
+          },
+          "productType": {
+            "type": "string",
+            "enum": [
+              "equipment",
+              "sparepart"
+            ],
+            "example": "equipment"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "slug",
+          "sku",
+          "productType"
         ]
       },
       "CompareProductsEnvelope": {
@@ -12175,6 +14117,149 @@
           "meta"
         ]
       },
+      "BulkUpdateEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/BulkUpdateResult"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "BulkUpdateResult": {
+        "type": "object",
+        "properties": {
+          "updatedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "updatedCount",
+          "ids"
+        ]
+      },
+      "BulkUpdateCategoriesBody": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "data": {
+            "$ref": "#/components/schemas/BulkUpdateCategoriesData"
+          }
+        },
+        "required": [
+          "ids",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "BulkUpdateCategoriesData": {
+        "type": "object",
+        "properties": {
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkDeleteEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/BulkDeleteResult"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "BulkDeleteResult": {
+        "type": "object",
+        "properties": {
+          "deletedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "deletedCount",
+          "ids"
+        ]
+      },
+      "BulkDeleteBody": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      },
       "CategoryEnvelope": {
         "type": "object",
         "properties": {
@@ -12399,6 +14484,66 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100000
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkUpdateProductsBody": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "data": {
+            "$ref": "#/components/schemas/BulkUpdateProductsData"
+          }
+        },
+        "required": [
+          "ids",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "BulkUpdateProductsData": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "brandSlug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "productType": {
+            "type": "string",
+            "enum": [
+              "equipment",
+              "sparepart"
+            ]
+          },
+          "isFeatured": {
+            "type": "boolean"
+          },
+          "requiresQuote": {
+            "type": "boolean"
           },
           "isActive": {
             "type": "boolean"
@@ -12821,10 +14966,72 @@
         ],
         "additionalProperties": false
       },
+      "BulkModerateReviewsBody": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "data": {
+            "$ref": "#/components/schemas/ModerateReviewBody"
+          }
+        },
+        "required": [
+          "ids",
+          "data"
+        ],
+        "additionalProperties": false
+      },
       "ModerateReviewBody": {
         "type": "object",
         "properties": {
           "isPublished": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkUpdateArticlesBody": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "data": {
+            "$ref": "#/components/schemas/BulkUpdateArticlesData"
+          }
+        },
+        "required": [
+          "ids",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "BulkUpdateArticlesData": {
+        "type": "object",
+        "properties": {
+          "isPublished": {
+            "type": "boolean"
+          },
+          "noIndex": {
             "type": "boolean"
           },
           "isActive": {
@@ -13157,6 +15364,40 @@
           }
         ]
       },
+      "BulkUpdateInquiriesBody": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "data": {
+            "$ref": "#/components/schemas/UpdateInquiryStatusBody"
+          }
+        },
+        "required": [
+          "ids",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateInquiryStatusBody": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/InquiryStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
       "InquiryDetailEnvelope": {
         "type": "object",
         "properties": {
@@ -13179,18 +15420,6 @@
           "success",
           "data"
         ]
-      },
-      "UpdateInquiryStatusBody": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/InquiryStatus"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "additionalProperties": false
       },
       "CompletedUploadEnvelope": {
         "type": "object",

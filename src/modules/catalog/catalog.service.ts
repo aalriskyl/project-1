@@ -3,6 +3,7 @@ import type { SpecFieldDefRow } from '@/db/schema/categories.ts';
 import { noopCache, type ResponseCache } from '@/lib/cache/cache.ts';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
 import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
@@ -13,14 +14,17 @@ import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/a
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { CatalogRepository, CategoryWithParentRow } from '@/types/catalog.types.ts';
 import {
+  type BulkUpdateCategoriesBody,
   type CategoryDetail,
   CategorySchema,
+  type CategorySelectOption,
   type CategoryTreeNode,
   CategoryTreeNodeSchema,
   type CreateCategoryBody,
   type ListAdminCategoriesQuery,
   type ListCategoriesQuery,
   type PublicCategory,
+  type SelectCategoriesQuery,
   type SitemapData,
   type SitemapPageData,
   type SitemapPageQuery,
@@ -52,6 +56,7 @@ export interface CatalogService {
   listPublicCategories(
     query: ListCategoriesQuery,
   ): Promise<readonly (PublicCategory | CategoryTreeNode)[]>;
+  selectPublicCategories(query: SelectCategoriesQuery): Promise<readonly CategorySelectOption[]>;
   getPublicCategoryBySlug(slug: string): Promise<CategoryDetail>;
   getSitemap(): Promise<SitemapData>;
   getSitemapPage(query: SitemapPageQuery): Promise<SitemapPageData>;
@@ -63,6 +68,8 @@ export interface CatalogService {
   createCategory(actor: AuthUser, input: CreateCategoryBody): Promise<PublicCategory>;
   updateCategory(actor: AuthUser, id: string, input: UpdateCategoryBody): Promise<PublicCategory>;
   deleteCategory(actor: AuthUser, id: string): Promise<void>;
+  bulkUpdateCategories(actor: AuthUser, input: BulkUpdateCategoriesBody): Promise<BulkUpdateResult>;
+  bulkDeleteCategories(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
 }
 
 function serializeSpecField(field: SpecFieldDefRow): SpecFieldDef {
@@ -253,6 +260,32 @@ export function createCatalogService(
         await cache.setJson(cacheKey, tree, CATEGORIES_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       }
       return tree;
+    },
+
+    async selectPublicCategories(
+      query: SelectCategoriesQuery,
+    ): Promise<readonly CategorySelectOption[]> {
+      const hasFilter = query.q !== undefined || query.parentId !== undefined;
+      const rows = await catalogRepo.listActive(
+        hasFilter
+          ? {
+              ...(query.q !== undefined ? { query: query.q } : {}),
+              ...(query.parentId !== undefined ? { parentId: query.parentId } : {}),
+            }
+          : undefined,
+      );
+
+      return rows
+        .filter(
+          (row) =>
+            row.parentId === null || (row.parentIsActive === true && row.parentDeletedAt === null),
+        )
+        .map((row) => ({
+          value: row.id,
+          label: row.name,
+          slug: row.slug,
+          parentId: row.parentId,
+        }));
     },
 
     async getPublicCategoryBySlug(slug: string): Promise<CategoryDetail> {
@@ -554,6 +587,50 @@ export function createCatalogService(
 
       await catalogRepo.softDeleteById(id, existing.deletedAt ?? new Date());
       await revalidator.notify(['categories', `category:${existing.slug}`, 'sitemap']);
+    },
+
+    async bulkUpdateCategories(
+      actor: AuthUser,
+      input: BulkUpdateCategoriesBody,
+    ): Promise<BulkUpdateResult> {
+      assertAdminUser(actor);
+
+      const nextActive = resolveActiveStateInput(input.data);
+      const updated = await catalogRepo.bulkUpdateByIds(
+        input.ids,
+        {
+          ...(input.data.sortOrder !== undefined ? { sortOrder: input.data.sortOrder } : {}),
+          ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+        },
+        new Date(),
+      );
+
+      await revalidator.notify([
+        'categories',
+        ...updated.map((row) => `category:${row.slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        updatedCount: updated.length,
+        ids: updated.map((row) => row.id),
+      };
+    },
+
+    async bulkDeleteCategories(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
+      assertAdminUser(actor);
+
+      const deleted = await catalogRepo.bulkSoftDeleteByIds(input.ids, new Date());
+      await revalidator.notify([
+        'categories',
+        ...deleted.map((row) => `category:${row.slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        deletedCount: deleted.length,
+        ids: deleted.map((row) => row.id),
+      };
     },
   };
 }

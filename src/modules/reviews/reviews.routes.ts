@@ -3,6 +3,11 @@ import { createNamedRoute } from '@/lib/api/openapi.ts';
 
 const createRoute = createNamedRoute('reviews');
 import type { MiddlewareHandler } from 'hono';
+import {
+  BulkDeleteBodySchema,
+  BulkDeleteEnvelopeSchema,
+  BulkUpdateEnvelopeSchema,
+} from '@/lib/api/bulk.ts';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
@@ -10,6 +15,7 @@ import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import { ProductIdParamSchema } from '@/modules/products/products.schema.ts';
 import {
+  BulkModerateReviewsBodySchema,
   CreateProductReviewBodySchema,
   ListAdminReviewsQuerySchema,
   ListProductReviewsQuerySchema,
@@ -299,6 +305,86 @@ const deleteReviewRoute = createRoute({
   },
 });
 
+const bulkModerateReviewsRoute = createRoute({
+  method: 'patch',
+  path: '/bulk',
+  tags: ['Admin - Reviews'],
+  summary: 'Admin: Bulk Moderate Reviews',
+  description:
+    'Atomically publish/unpublish or activate/deactivate up to 100 reviews and recalculate rating rollups for every affected product.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkModerateReviewsBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Reviews updated and product ratings recalculated',
+      content: { 'application/json': { schema: BulkUpdateEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more reviews not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Restoring a review would duplicate an active review for the same user/product',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const bulkDeleteReviewsRoute = createRoute({
+  method: 'post',
+  path: '/bulk-delete',
+  tags: ['Admin - Reviews'],
+  summary: 'Admin: Bulk Delete Reviews',
+  description:
+    'Atomically soft-delete up to 100 product reviews and recalculate rating rollups for every affected product.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: BulkDeleteBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Reviews soft-deleted and product ratings recalculated',
+      content: { 'application/json': { schema: BulkDeleteEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'One or more reviews not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 export function createAdminReviewsRoutes(
   reviewsService: ReviewsService,
   authMiddleware: MiddlewareHandler<AppEnv> = requireAuth,
@@ -308,12 +394,25 @@ export function createAdminReviewsRoutes(
   router.use('*', authMiddleware);
   router.use('*', requireAdmin);
 
+  // Static segments (/bulk, /bulk-delete) MUST be registered before /{id}.
   return router
     .openapi(listAdminReviewsRoute, async (c) => {
       const actor = getRequiredUser(c);
       const query = c.req.valid('query');
       const page = await reviewsService.listAdminReviews(actor, query);
       return c.json(okPage(page, 'Product reviews retrieved successfully'), 200);
+    })
+    .openapi(bulkModerateReviewsRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await reviewsService.bulkModerateReviews(actor, body);
+      return c.json(ok(data, 'Product reviews updated successfully'), 200);
+    })
+    .openapi(bulkDeleteReviewsRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await reviewsService.bulkDeleteReviews(actor, body);
+      return c.json(ok(data, 'Product reviews deleted successfully'), 200);
     })
     .openapi(moderateReviewRoute, async (c) => {
       const actor = getRequiredUser(c);

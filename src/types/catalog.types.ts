@@ -83,6 +83,15 @@ export interface CatalogRepository {
   create(input: CreateCategoryRecord): Promise<CategoryRow>;
   updateById(id: string, patch: UpdateCategoryRecord): Promise<CategoryRow | null>;
   softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  bulkUpdateByIds(
+    ids: readonly string[],
+    patch: Pick<UpdateCategoryRecord, 'sortOrder' | 'isActive'>,
+    now: Date,
+  ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
+  bulkSoftDeleteByIds(
+    ids: readonly string[],
+    now: Date,
+  ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
   listSitemapIndex(): Promise<{
     readonly categories: readonly SitemapRow[];
     readonly products: readonly SitemapRow[];

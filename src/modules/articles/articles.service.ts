@@ -3,6 +3,7 @@ import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
 import {
   assertCursorOrPage,
   buildCursorPage,
@@ -27,6 +28,7 @@ import { ArticleDetailSchema } from '@/modules/articles/articles.schema.ts';
 import type {
   ArticleDetail,
   ArticleSummary,
+  BulkUpdateArticlesBody,
   CreateArticleBody,
   GetArticleQuery,
   ListAdminArticlesQuery,
@@ -56,6 +58,8 @@ export interface ArticlesService {
   createArticle(actor: AuthUser, input: CreateArticleBody): Promise<ArticleDetail>;
   updateArticle(actor: AuthUser, id: string, input: UpdateArticleBody): Promise<ArticleDetail>;
   deleteArticle(actor: AuthUser, id: string): Promise<void>;
+  bulkUpdateArticles(actor: AuthUser, input: BulkUpdateArticlesBody): Promise<BulkUpdateResult>;
+  bulkDeleteArticles(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
 }
 
 export function serializeArticleSummary(row: ArticleSummaryRow): ArticleSummary {
@@ -383,6 +387,51 @@ export function createArticlesService(
 
       await articlesRepo.softDeleteById(id, existing.deletedAt ?? new Date());
       await revalidator.notify(['articles', `article:${existing.slug}`, 'sitemap']);
+    },
+
+    async bulkUpdateArticles(
+      actor: AuthUser,
+      input: BulkUpdateArticlesBody,
+    ): Promise<BulkUpdateResult> {
+      assertAdminUser(actor);
+
+      const nextActive = resolveActiveStateInput(input.data);
+      const updated = await articlesRepo.bulkUpdateByIds(
+        input.ids,
+        {
+          ...(input.data.isPublished !== undefined ? { isPublished: input.data.isPublished } : {}),
+          ...(input.data.noIndex !== undefined ? { noIndex: input.data.noIndex } : {}),
+          ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+        },
+        new Date(),
+      );
+
+      await revalidator.notify([
+        'articles',
+        ...updated.map((row) => `article:${row.slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        updatedCount: updated.length,
+        ids: updated.map((row) => row.id),
+      };
+    },
+
+    async bulkDeleteArticles(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
+      assertAdminUser(actor);
+
+      const deleted = await articlesRepo.bulkSoftDeleteByIds(input.ids, new Date());
+      await revalidator.notify([
+        'articles',
+        ...deleted.map((row) => `article:${row.slug}`),
+        'sitemap',
+      ]);
+
+      return {
+        deletedCount: deleted.length,
+        ids: deleted.map((row) => row.id),
+      };
     },
   };
 }

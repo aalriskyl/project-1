@@ -1,6 +1,7 @@
 import { hashTokenSha256 } from '@/lib/auth/crypto.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import type { CursorPage } from '@/lib/api/pagination.ts';
 import { paginateAdminList } from '@/lib/api/pagination.ts';
@@ -8,6 +9,7 @@ import { encryptInquiryMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { InquiryRow } from '@/db/schema/inquiries.ts';
 import {
+  type BulkUpdateInquiriesBody,
   type CreateInquiryBody,
   type Inquiry,
   type ListAdminInquiriesQuery,
@@ -33,6 +35,8 @@ export interface InquiriesService {
   submit(body: CreateInquiryBody, idempotencyKey: string): Promise<InquiryReceipt>;
   listAdmin(actor: AuthUser, query: ListAdminInquiriesQuery): Promise<CursorPage<Inquiry>>;
   updateStatus(actor: AuthUser, id: string, input: UpdateInquiryStatusBody): Promise<Inquiry>;
+  bulkUpdateStatus(actor: AuthUser, input: BulkUpdateInquiriesBody): Promise<BulkUpdateResult>;
+  bulkDelete(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
 }
 
 export function serializeInquiryReceipt(row: InquiryRow): InquiryReceipt {
@@ -168,6 +172,28 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         throw new NotFoundError('Inquiry not found', 'RESOURCE_NOT_FOUND');
       }
       return serializeInquiry(updated);
+    },
+
+    async bulkUpdateStatus(actor, input) {
+      assertAdminUser(actor);
+      const ids = await deps.inquiriesRepo.bulkUpdateStatus(
+        input.ids,
+        input.data.status,
+        new Date(),
+      );
+      return {
+        updatedCount: ids.length,
+        ids: [...ids],
+      };
+    },
+
+    async bulkDelete(actor, input) {
+      assertAdminUser(actor);
+      const ids = await deps.inquiriesRepo.bulkDeleteByIds(input.ids);
+      return {
+        deletedCount: ids.length,
+        ids: [...ids],
+      };
     },
   };
 }

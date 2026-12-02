@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
 import { AdminPaginationQuerySchema, createCursorPageSchema } from '@/lib/api/pagination.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 
@@ -100,3 +101,10 @@ export const UpdateInquiryStatusBodySchema = z
   .openapi('UpdateInquiryStatusBody');
 
 export type UpdateInquiryStatusBody = z.infer<typeof UpdateInquiryStatusBodySchema>;
+
+export const BulkUpdateInquiriesBodySchema = createBulkUpdateBodySchema(
+  UpdateInquiryStatusBodySchema,
+  'BulkUpdateInquiriesBody',
+);
+
+export type BulkUpdateInquiriesBody = z.infer<typeof BulkUpdateInquiriesBodySchema>;
