@@ -34,6 +34,7 @@ function toUserEntity(row: {
   role: string;
   tokenVersion: number;
   isActive: boolean;
+  emailVerifiedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -47,6 +48,7 @@ function toUserEntity(row: {
     role: normalizeRole(row.role),
     tokenVersion: row.tokenVersion,
     isActive: row.isActive,
+    emailVerifiedAt: row.emailVerifiedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     deletedAt: row.deletedAt,
@@ -65,6 +67,7 @@ export function createUsersRepository(db: Database): UsersRepository {
     role: users.role,
     tokenVersion: users.tokenVersion,
     isActive: users.isActive,
+    emailVerifiedAt: users.emailVerifiedAt,
     createdAt: users.createdAt,
     updatedAt: users.updatedAt,
     deletedAt: users.deletedAt,
@@ -128,6 +131,7 @@ export function createUsersRepository(db: Database): UsersRepository {
             address: input.address,
             role: input.role,
             isActive: input.isActive,
+            emailVerifiedAt: new Date(),
             deletedAt: input.deletedAt,
           })
           .returning(publicColumns);

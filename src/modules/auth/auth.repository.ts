@@ -1,13 +1,15 @@
 import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
+import { emailVerificationTokens } from '@/db/schema/email-verification-tokens.ts';
 import { mailOutbox, type NewMailDelivery } from '@/db/schema/mail-outbox.ts';
 import { passwordResetTokens } from '@/db/schema/password-reset-tokens.ts';
 import { refreshTokens } from '@/db/schema/refresh-tokens.ts';
 import { users } from '@/db/schema/users.ts';
 import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
-import { ConflictError, UnauthorizedError } from '@/lib/shared/errors.ts';
+import { ConflictError, ForbiddenError, UnauthorizedError } from '@/lib/shared/errors.ts';
 import type {
   AuthRepository,
+  NewEmailVerificationTokenInput,
   NewPasswordResetTokenInput,
   NewRefreshTokenInput,
   RefreshTokenWithUser,
@@ -29,10 +31,41 @@ export function createAuthRepository(db: Database): AuthRepository {
     role: users.role,
     isActive: users.isActive,
     tokenVersion: users.tokenVersion,
+    emailVerifiedAt: users.emailVerifiedAt,
     createdAt: users.createdAt,
     updatedAt: users.updatedAt,
     deletedAt: users.deletedAt,
   };
+
+  function toUserEntity(row: {
+    id: string;
+    email: string;
+    phone: string | null;
+    address: string | null;
+    displayName: string;
+    role: string;
+    isActive: boolean;
+    tokenVersion: number;
+    emailVerifiedAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+    deletedAt: Date | null;
+  }): UserEntity {
+    return {
+      id: row.id,
+      email: row.email,
+      phone: row.phone,
+      address: row.address,
+      displayName: row.displayName,
+      role: normalizeRole(row.role),
+      isActive: row.isActive,
+      tokenVersion: row.tokenVersion,
+      emailVerifiedAt: row.emailVerifiedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      deletedAt: row.deletedAt,
+    };
+  }
 
   return {
     async findUserByIdWithCredentials(id: string): Promise<UserWithCredentials | null> {
@@ -51,19 +84,9 @@ export function createAuthRepository(db: Database): AuthRepository {
       }
 
       return {
-        id: row.id,
-        email: row.email,
-        phone: row.phone,
-        address: row.address,
-        displayName: row.displayName,
-        role: normalizeRole(row.role),
-        isActive: row.isActive,
-        tokenVersion: row.tokenVersion,
+        ...toUserEntity(row),
         passwordHash: row.passwordHash,
         googleSub: row.googleSub,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        deletedAt: row.deletedAt,
       };
     },
 
@@ -84,19 +107,9 @@ export function createAuthRepository(db: Database): AuthRepository {
       }
 
       return {
-        id: row.id,
-        email: row.email,
-        phone: row.phone,
-        address: row.address,
-        displayName: row.displayName,
-        role: normalizeRole(row.role),
-        isActive: row.isActive,
-        tokenVersion: row.tokenVersion,
+        ...toUserEntity(row),
         passwordHash: row.passwordHash,
         googleSub: row.googleSub,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        deletedAt: row.deletedAt,
       };
     },
 
@@ -107,26 +120,15 @@ export function createAuthRepository(db: Database): AuthRepository {
         .where(eq(users.googleSub, googleSub))
         .limit(1);
 
-      if (row === undefined) {
-        return null;
-      }
-
-      return {
-        id: row.id,
-        email: row.email,
-        phone: row.phone,
-        address: row.address,
-        displayName: row.displayName,
-        role: normalizeRole(row.role),
-        isActive: row.isActive,
-        tokenVersion: row.tokenVersion,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        deletedAt: row.deletedAt,
-      };
+      return row !== undefined ? toUserEntity(row) : null;
     },
 
-    async createUserWithRefreshToken({ user, refreshToken }): Promise<UserEntity> {
+    async createUserWithRefreshToken({
+      user,
+      refreshToken,
+      verificationToken,
+      verificationDelivery,
+    }): Promise<UserEntity> {
       try {
         return await db.transaction(async (tx) => {
           const [created] = await tx
@@ -140,6 +142,7 @@ export function createAuthRepository(db: Database): AuthRepository {
               address: user.address ?? null,
               displayName: user.displayName,
               role: user.role,
+              emailVerifiedAt: user.emailVerifiedAt ?? null,
             })
             .returning(userPublicCols);
 
@@ -155,19 +158,20 @@ export function createAuthRepository(db: Database): AuthRepository {
             expiresAt: refreshToken.expiresAt,
           });
 
-          return {
-            id: created.id,
-            email: created.email,
-            phone: created.phone,
-            address: created.address,
-            displayName: created.displayName,
-            role: normalizeRole(created.role),
-            isActive: created.isActive,
-            tokenVersion: created.tokenVersion,
-            createdAt: created.createdAt,
-            updatedAt: created.updatedAt,
-            deletedAt: created.deletedAt,
-          };
+          if (verificationToken !== undefined) {
+            await tx.insert(emailVerificationTokens).values({
+              id: verificationToken.id,
+              userId: verificationToken.userId,
+              tokenHash: verificationToken.tokenHash,
+              expiresAt: verificationToken.expiresAt,
+            });
+          }
+
+          if (verificationDelivery !== undefined) {
+            await tx.insert(mailOutbox).values(verificationDelivery);
+          }
+
+          return toUserEntity(created);
         });
       } catch (err) {
         if (isUniqueViolation(err)) {
@@ -187,9 +191,14 @@ export function createAuthRepository(db: Database): AuthRepository {
     }): Promise<UserEntity> {
       try {
         return await db.transaction(async (tx) => {
+          const now = new Date();
           const [updated] = await tx
             .update(users)
-            .set({ googleSub, updatedAt: new Date() })
+            .set({
+              googleSub,
+              emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, ${now})`,
+              updatedAt: now,
+            })
             .where(
               and(
                 eq(users.id, userId),
@@ -215,19 +224,7 @@ export function createAuthRepository(db: Database): AuthRepository {
             expiresAt: refreshToken.expiresAt,
           });
 
-          return {
-            id: updated.id,
-            email: updated.email,
-            phone: updated.phone,
-            address: updated.address,
-            displayName: updated.displayName,
-            role: normalizeRole(updated.role),
-            isActive: updated.isActive,
-            tokenVersion: updated.tokenVersion,
-            createdAt: updated.createdAt,
-            updatedAt: updated.updatedAt,
-            deletedAt: updated.deletedAt,
-          };
+          return toUserEntity(updated);
         });
       } catch (err) {
         if (isUniqueViolation(err)) {
@@ -276,19 +273,7 @@ export function createAuthRepository(db: Database): AuthRepository {
 
       return {
         token: row.token,
-        user: {
-          id: row.user.id,
-          email: row.user.email,
-          phone: row.user.phone,
-          address: row.user.address,
-          displayName: row.user.displayName,
-          role: normalizeRole(row.user.role),
-          isActive: row.user.isActive,
-          tokenVersion: row.user.tokenVersion,
-          createdAt: row.user.createdAt,
-          updatedAt: row.user.updatedAt,
-          deletedAt: row.user.deletedAt,
-        },
+        user: toUserEntity(row.user),
       };
     },
 
@@ -488,12 +473,103 @@ export function createAuthRepository(db: Database): AuthRepository {
       });
     },
 
+    async createEmailVerificationToken(
+      input: NewEmailVerificationTokenInput,
+      delivery?: NewMailDelivery,
+    ): Promise<void> {
+      await db.transaction(async (tx) => {
+        await tx.insert(emailVerificationTokens).values({
+          id: input.id,
+          userId: input.userId,
+          tokenHash: input.tokenHash,
+          expiresAt: input.expiresAt,
+        });
+        if (delivery !== undefined) {
+          await tx.insert(mailOutbox).values(delivery);
+        }
+      });
+    },
+
+    async hasRecentEmailVerificationToken(userId: string, since: Date): Promise<boolean> {
+      const [row] = await db
+        .select({ id: emailVerificationTokens.id })
+        .from(emailVerificationTokens)
+        .where(
+          and(
+            eq(emailVerificationTokens.userId, userId),
+            gt(emailVerificationTokens.createdAt, since),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
+    async consumeEmailVerificationTokenAndCreateSession({
+      tokenHash,
+      refreshToken,
+      now,
+    }): Promise<UserEntity | null> {
+      return db.transaction(async (tx) => {
+        const [consumed] = await tx
+          .update(emailVerificationTokens)
+          .set({ usedAt: now })
+          .where(
+            and(
+              eq(emailVerificationTokens.tokenHash, tokenHash),
+              isNull(emailVerificationTokens.usedAt),
+              gt(emailVerificationTokens.expiresAt, now),
+            ),
+          )
+          .returning({ userId: emailVerificationTokens.userId });
+
+        if (consumed === undefined) {
+          return null;
+        }
+
+        const [updatedUser] = await tx
+          .update(users)
+          .set({
+            emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, ${now})`,
+            updatedAt: now,
+          })
+          .where(
+            and(eq(users.id, consumed.userId), eq(users.isActive, true), isNull(users.deletedAt)),
+          )
+          .returning(userPublicCols);
+
+        if (updatedUser === undefined) {
+          throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
+        }
+
+        await tx
+          .update(emailVerificationTokens)
+          .set({ usedAt: now })
+          .where(
+            and(
+              eq(emailVerificationTokens.userId, consumed.userId),
+              isNull(emailVerificationTokens.usedAt),
+            ),
+          );
+
+        await tx.insert(refreshTokens).values({
+          id: refreshToken.id,
+          userId: updatedUser.id,
+          familyId: refreshToken.familyId,
+          tokenHash: refreshToken.tokenHash,
+          expiresAt: refreshToken.expiresAt,
+        });
+
+        return toUserEntity(updatedUser);
+      });
+    },
+
     async pruneExpiredAuthRecords(
       cutoff: Date,
       batchLimit = 500,
     ): Promise<{
       readonly refreshTokensDeleted: number;
       readonly passwordResetTokensDeleted: number;
+      readonly emailVerificationTokensDeleted: number;
     }> {
       const doomedRefresh = await db
         .select({ id: refreshTokens.id })
@@ -547,7 +623,40 @@ export function createAuthRepository(db: Database): AuthRepository {
                 .returning({ id: passwordResetTokens.id })
             ).length;
 
-      return { refreshTokensDeleted, passwordResetTokensDeleted };
+      const doomedVerification = await db
+        .select({ id: emailVerificationTokens.id })
+        .from(emailVerificationTokens)
+        .where(
+          or(
+            lt(emailVerificationTokens.expiresAt, cutoff),
+            and(
+              isNotNull(emailVerificationTokens.usedAt),
+              lt(emailVerificationTokens.usedAt, cutoff),
+            ),
+          ),
+        )
+        .limit(batchLimit);
+
+      const emailVerificationTokensDeleted =
+        doomedVerification.length === 0
+          ? 0
+          : (
+              await db
+                .delete(emailVerificationTokens)
+                .where(
+                  inArray(
+                    emailVerificationTokens.id,
+                    doomedVerification.map((r) => r.id),
+                  ),
+                )
+                .returning({ id: emailVerificationTokens.id })
+            ).length;
+
+      return {
+        refreshTokensDeleted,
+        passwordResetTokensDeleted,
+        emailVerificationTokensDeleted,
+      };
     },
   };
 }

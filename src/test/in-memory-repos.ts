@@ -2,12 +2,13 @@ import { collectMediaStrings } from '@/modules/media/media-attachments.repositor
 import { env } from '@/config/env.ts';
 import type { ArticleRow } from '@/db/schema/articles.ts';
 import type { CategoryRow } from '@/db/schema/categories.ts';
+import type { EmailVerificationTokenRow } from '@/db/schema/email-verification-tokens.ts';
 import type { MediaUploadRow } from '@/db/schema/media-uploads.ts';
 import type { PasswordResetTokenRow } from '@/db/schema/password-reset-tokens.ts';
 import type { NewProductReviewRow, ProductReviewRow } from '@/db/schema/product-reviews.ts';
 import type { ProductRow } from '@/db/schema/products.ts';
 import { extractReferencedObjectPaths } from '@/lib/shared/asset-url.ts';
-import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
+import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors.ts';
 import { computeRelevanceScore, matchesFuzzyInMemory } from '@/lib/api/search.ts';
 import { isRecordActive, type RecordStatus } from '@/lib/api/status.ts';
 import type {
@@ -112,6 +113,7 @@ export interface InMemoryDatastore {
     readonly displayName: string;
     readonly role?: UserRole;
     readonly isActive?: boolean;
+    readonly emailVerifiedAt?: Date | null;
     readonly createdAt?: Date;
   }): UserEntity;
   seedMediaUpload(params: {
@@ -145,6 +147,7 @@ function toPublicEntity(stored: StoredUser): UserEntity {
     displayName: stored.displayName,
     role: stored.role,
     isActive: stored.isActive,
+    emailVerifiedAt: stored.emailVerifiedAt,
     tokenVersion: stored.tokenVersion,
     createdAt: stored.createdAt,
     updatedAt: stored.updatedAt,
@@ -156,6 +159,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
   const usersById = new Map<string, StoredUser>();
   const tokensById = new Map<string, RefreshTokenEntity>();
   const resetTokensById = new Map<string, PasswordResetTokenRow>();
+  const verificationTokensById = new Map<string, EmailVerificationTokenRow>();
   const categoriesById = new Map<string, CategoryRow>();
   const productsById = new Map<string, ProductRow>();
   const sparepartsByParent = new Map<
@@ -316,7 +320,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(null);
     },
 
-    createUserWithRefreshToken({ user, refreshToken }): Promise<UserEntity> {
+    createUserWithRefreshToken({ user, refreshToken, verificationToken }): Promise<UserEntity> {
       if (findStoredByEmail(user.email) !== null) {
         return Promise.reject(
           new ConflictError('An account with this email already exists', 'EMAIL_ALREADY_EXISTS'),
@@ -334,6 +338,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         displayName: user.displayName,
         role: user.role,
         isActive: true,
+        emailVerifiedAt: user.emailVerifiedAt ?? null,
         tokenVersion: 1,
         createdAt: now,
         updatedAt: now,
@@ -341,6 +346,16 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       };
       usersById.set(stored.id, stored);
       insertToken(refreshToken);
+      if (verificationToken !== undefined) {
+        verificationTokensById.set(verificationToken.id, {
+          id: verificationToken.id,
+          userId: verificationToken.userId,
+          tokenHash: verificationToken.tokenHash,
+          expiresAt: verificationToken.expiresAt,
+          usedAt: null,
+          createdAt: now,
+        });
+      }
 
       return Promise.resolve(toPublicEntity(stored));
     },
@@ -361,10 +376,12 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           );
         }
       }
+      const now = new Date();
       const updated: StoredUser = {
         ...existing,
         googleSub,
-        updatedAt: new Date(),
+        emailVerifiedAt: existing.emailVerifiedAt ?? now,
+        updatedAt: now,
       };
       usersById.set(userId, updated);
       insertToken(refreshToken);
@@ -542,6 +559,80 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(true);
     },
 
+    createEmailVerificationToken(input): Promise<void> {
+      verificationTokensById.set(input.id, {
+        id: input.id,
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt,
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      return Promise.resolve();
+    },
+
+    hasRecentEmailVerificationToken(userId: string, since: Date): Promise<boolean> {
+      const nowMs = Date.now();
+      for (const vt of verificationTokensById.values()) {
+        if (
+          vt.userId === userId &&
+          vt.usedAt === null &&
+          vt.expiresAt.getTime() > nowMs &&
+          vt.createdAt.getTime() > since.getTime()
+        ) {
+          return Promise.resolve(true);
+        }
+      }
+      return Promise.resolve(false);
+    },
+
+    consumeEmailVerificationTokenAndCreateSession({
+      tokenHash,
+      refreshToken,
+      now,
+    }): Promise<UserEntity | null> {
+      let target: EmailVerificationTokenRow | undefined;
+      for (const vt of verificationTokensById.values()) {
+        if (
+          vt.tokenHash === tokenHash &&
+          vt.usedAt === null &&
+          vt.expiresAt.getTime() > now.getTime()
+        ) {
+          target = vt;
+          break;
+        }
+      }
+      if (target === undefined) {
+        return Promise.resolve(null);
+      }
+
+      const user = usersById.get(target.userId);
+      if (user === undefined) {
+        return Promise.resolve(null);
+      }
+      if (!isRecordActive(user)) {
+        return Promise.reject(
+          new ForbiddenError('Account has been deactivated', 'ACCOUNT_INACTIVE'),
+        );
+      }
+
+      const updated: StoredUser = {
+        ...user,
+        emailVerifiedAt: user.emailVerifiedAt ?? now,
+        updatedAt: now,
+      };
+      usersById.set(user.id, updated);
+
+      for (const [id, vt] of verificationTokensById.entries()) {
+        if (vt.userId === user.id && vt.usedAt === null) {
+          verificationTokensById.set(id, { ...vt, usedAt: now });
+        }
+      }
+
+      insertToken({ ...refreshToken, userId: user.id });
+      return Promise.resolve(toPublicEntity(updated));
+    },
+
     pruneExpiredAuthRecords(cutoff: Date, batchLimit = 500) {
       let refreshTokensDeleted = 0;
       for (const [id, tok] of tokensById.entries()) {
@@ -565,7 +656,22 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           passwordResetTokensDeleted += 1;
         }
       }
-      return Promise.resolve({ refreshTokensDeleted, passwordResetTokensDeleted });
+      let emailVerificationTokensDeleted = 0;
+      for (const [id, vt] of verificationTokensById.entries()) {
+        if (emailVerificationTokensDeleted >= batchLimit) break;
+        if (
+          vt.expiresAt.getTime() < cutoff.getTime() ||
+          (vt.usedAt !== null && vt.usedAt.getTime() < cutoff.getTime())
+        ) {
+          verificationTokensById.delete(id);
+          emailVerificationTokensDeleted += 1;
+        }
+      }
+      return Promise.resolve({
+        refreshTokensDeleted,
+        passwordResetTokensDeleted,
+        emailVerificationTokensDeleted,
+      });
     },
   };
 
@@ -597,6 +703,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         displayName: input.displayName,
         role: input.role,
         isActive: input.isActive,
+        emailVerifiedAt: now,
         tokenVersion: 1,
         createdAt: now,
         updatedAt: now,
@@ -2338,6 +2445,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         displayName: params.displayName,
         role: params.role ?? 'user',
         isActive: params.isActive ?? true,
+        emailVerifiedAt: params.emailVerifiedAt !== undefined ? params.emailVerifiedAt : createdAt,
         tokenVersion: 1,
         createdAt,
         updatedAt: createdAt,

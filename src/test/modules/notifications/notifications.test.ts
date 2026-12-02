@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import pino from 'pino';
 import { z } from 'zod';
-import { encryptMail, decryptMail } from '@/lib/integrations/mail-outbox-crypto.ts';
+import {
+  buildEmailVerificationTemplate,
+  buildPasswordResetTemplate,
+} from '@/lib/integrations/email-templates.ts';
+import {
+  decryptMail,
+  decryptOutboxMail,
+  encryptEmailVerificationMail,
+  encryptMail,
+} from '@/lib/integrations/mail-outbox-crypto.ts';
 import { createGmailMailProvider, createMailProvider } from '@/lib/integrations/mailer.ts';
 import { createNotificationsService } from '@/modules/notifications/notifications.service.ts';
 import type { NotificationsRepository } from '@/types/notifications.types.ts';
@@ -60,6 +69,9 @@ describe('Durable password-reset delivery', () => {
         sendPasswordResetEmail(input) {
           keys.push(input.idempotencyKey);
           return fail ? Promise.reject(new Error('provider failure')) : Promise.resolve();
+        },
+        sendEmailVerificationEmail() {
+          return Promise.resolve();
         },
         sendInquiryEmail() {
           return Promise.resolve();
@@ -191,5 +203,147 @@ describe('Durable password-reset delivery', () => {
         fetch: failingFetch,
       }).sendPasswordResetEmail(email),
     ).rejects.toMatchObject({ code: 'MAIL_DELIVERY_FAILED' });
+  });
+
+  test('renders escaped HTML email templates with CTA button and dispatches v3 verification outbox jobs', async () => {
+    const verifyInput = {
+      to: 'budi@example.com',
+      displayName: 'Budi <script>alert(1)</script> & Co',
+      verifyUrl: 'https://tsuzumi.example.com/auth/verify-email?token=abc&mode=web',
+      expiresInHours: 24,
+    };
+
+    const verifyTpl = buildEmailVerificationTemplate(verifyInput);
+    expect(verifyTpl.subject).toContain('Verify your');
+    expect(verifyTpl.html).toContain('Verify Email Address');
+    expect(verifyTpl.html).toContain(
+      'href="https://tsuzumi.example.com/auth/verify-email?token=abc&amp;mode=web"',
+    );
+    expect(verifyTpl.html).toContain('Budi &lt;script&gt;alert(1)&lt;/script&gt; &amp; Co');
+    expect(verifyTpl.html).not.toContain('<script>');
+    expect(verifyTpl.text).toContain(verifyInput.verifyUrl);
+
+    const resetTpl = buildPasswordResetTemplate({
+      displayName: 'Ada <b>Admin</b>',
+      resetUrl: 'https://tsuzumi.example.com/reset-password?token=xyz',
+      expiresInMinutes: 30,
+    });
+    expect(resetTpl.html).toContain('Reset Password');
+    expect(resetTpl.html).toContain('Ada &lt;b&gt;Admin&lt;/b&gt;');
+    expect(resetTpl.text).toContain('30 minutes');
+
+    // Resend provider sends both html and text payloads
+    const resendPayloads: Array<Record<string, unknown>> = [];
+    const resendFetch: typeof fetch = Object.assign(
+      (_input: RequestInfo | URL, init?: RequestInit) => {
+        resendPayloads.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return Promise.resolve(new Response(JSON.stringify({ id: 'resend-1' }), { status: 200 }));
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const resend = createMailProvider({
+      from: 'Tsuzumi Japan <no-reply@example.com>',
+      apiKey: 're_test_key',
+      fetch: resendFetch,
+    });
+    await resend.sendEmailVerificationEmail(verifyInput);
+    expect(resendPayloads).toHaveLength(1);
+    expect(typeof resendPayloads[0]?.html).toBe('string');
+    expect(String(resendPayloads[0]?.html)).toContain('Verify Email Address');
+    expect(typeof resendPayloads[0]?.text).toBe('string');
+
+    // Gmail provider encodes multipart/alternative MIME with text/plain + text/html parts
+    const gmailMimes: string[] = [];
+    const gmailFetch: typeof fetch = Object.assign(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === 'https://oauth2.googleapis.com/token') {
+          return Promise.resolve(
+            new Response(JSON.stringify({ access_token: 'tok-html', expires_in: 3600 }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        const bodyObj = z.object({ raw: z.string() }).parse(JSON.parse(String(init?.body ?? '{}')));
+        gmailMimes.push(Buffer.from(bodyObj.raw, 'base64url').toString('utf8'));
+        return Promise.resolve(new Response(JSON.stringify({ id: 'gmail-1' }), { status: 200 }));
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const gmail = createGmailMailProvider({
+      clientId: 'cid',
+      clientSecret: 'csec',
+      refreshToken: 'rtok',
+      from: 'Tsuzumi Japan <no-reply@example.com>',
+      fetch: gmailFetch,
+    });
+    await gmail.sendEmailVerificationEmail(verifyInput);
+    expect(gmailMimes).toHaveLength(1);
+    const rawMime = gmailMimes[0] ?? '';
+    expect(rawMime).toContain('Content-Type: multipart/alternative; boundary=');
+    expect(rawMime).toContain('Content-Type: text/plain; charset="UTF-8"');
+    expect(rawMime).toContain('Content-Type: text/html; charset="UTF-8"');
+    const htmlPartMatch =
+      /Content-Type: text\/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=]+)/.exec(
+        rawMime,
+      );
+    expect(htmlPartMatch).not.toBeNull();
+    const decodedHtml = Buffer.from(htmlPartMatch?.[1] ?? '', 'base64').toString('utf8');
+    expect(decodedHtml).toContain('Verify Email Address');
+    expect(decodedHtml).toContain('href="https://tsuzumi.example.com/auth/verify-email');
+
+    // Outbox v3 encrypt/decrypt round-trip + notifications worker dispatch
+    const encrypted = await encryptEmailVerificationMail(verifyInput, key);
+    expect(encrypted.startsWith('v3.')).toBe(true);
+    expect(encrypted).not.toContain('abc&mode');
+    const decoded = await decryptOutboxMail(encrypted, key);
+    expect(decoded).toEqual({ kind: 'email-verification', input: verifyInput });
+
+    const now = new Date('2026-01-01T00:00:00Z');
+    let row: MailOutboxRow | null = {
+      id: '01936c8e-7f2a-7000-8000-000000000222',
+      payload: encrypted,
+      attempts: 1,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+      nextAttemptAt: now,
+      leaseId: '01936c8e-7f2a-7000-8000-000000000223',
+      leaseUntil: new Date(now.getTime() + 30_000),
+      finishedAt: null,
+    };
+    const delivered: Array<{ readonly to: string; readonly idempotencyKey?: string }> = [];
+    const repo: NotificationsRepository = {
+      enqueue: () => Promise.resolve(),
+      claim: () => Promise.resolve(row),
+      retry: () => Promise.resolve(),
+      finish() {
+        row = null;
+        return Promise.resolve();
+      },
+      pruneFinished: () => Promise.resolve(0),
+    };
+    const worker = createNotificationsService(
+      repo,
+      {
+        sendPasswordResetEmail: () => Promise.resolve(),
+        sendEmailVerificationEmail(input) {
+          delivered.push({ to: input.to, idempotencyKey: input.idempotencyKey });
+          return Promise.resolve();
+        },
+        sendInquiryEmail: () => Promise.resolve(),
+      },
+      key,
+      pino({ level: 'silent' }),
+      () => now,
+    );
+    expect(await worker.processNext()).toBe(true);
+    expect(delivered).toEqual([
+      {
+        to: 'budi@example.com',
+        idempotencyKey: 'email-verification/01936c8e-7f2a-7000-8000-000000000222',
+      },
+    ]);
   });
 });

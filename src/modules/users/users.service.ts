@@ -44,6 +44,8 @@ export function serializeUser(entity: UserEntity): PublicUser {
     phone: entity.phone,
     address: entity.address,
     role: entity.role,
+    emailVerified: entity.emailVerifiedAt !== null,
+    emailVerifiedAt: entity.emailVerifiedAt !== null ? entity.emailVerifiedAt.toISOString() : null,
     isActive: isRecordActive(entity),
     status: toRecordStatus(entity),
     deletedAt: entity.deletedAt !== null ? entity.deletedAt.toISOString() : null,

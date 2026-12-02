@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { type Env, env, resolveMailProviderKind } from '@/config/env.ts';
+import {
+  buildEmailVerificationTemplate,
+  buildPasswordResetTemplate,
+} from '@/lib/integrations/email-templates.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import { ServiceUnavailableError } from '@/lib/shared/errors.ts';
 
@@ -8,6 +12,14 @@ export interface PasswordResetEmailInput {
   readonly displayName: string;
   readonly resetUrl: string;
   readonly expiresInMinutes: number;
+  readonly idempotencyKey?: string;
+}
+
+export interface EmailVerificationEmailInput {
+  readonly to: string;
+  readonly displayName: string;
+  readonly verifyUrl: string;
+  readonly expiresInHours: number;
   readonly idempotencyKey?: string;
 }
 
@@ -21,6 +33,7 @@ export interface InquiryEmailInput {
 
 export interface MailProvider {
   sendPasswordResetEmail(input: PasswordResetEmailInput): Promise<void>;
+  sendEmailVerificationEmail(input: EmailVerificationEmailInput): Promise<void>;
   sendInquiryEmail(input: InquiryEmailInput): Promise<void>;
 }
 
@@ -52,23 +65,6 @@ const GoogleOAuthTokenResponseSchema = z.object({
   expires_in: z.number().positive(),
 });
 
-function buildPasswordResetMessage(input: PasswordResetEmailInput): {
-  readonly subject: string;
-  readonly text: string;
-} {
-  return {
-    subject: 'Reset your Tsuzumi Japan password',
-    text: [
-      `Hello ${input.displayName},`,
-      '',
-      `Use the link below to reset your password (valid for ${input.expiresInMinutes} minutes):`,
-      input.resetUrl,
-      '',
-      'If you did not request this, you can safely ignore this email.',
-    ].join('\n'),
-  };
-}
-
 function sanitizeHeaderValue(value: string): string {
   return value.replaceAll('\r', '').replaceAll('\n', '').replaceAll('\0', '');
 }
@@ -90,18 +86,48 @@ function buildRawMimeMessage(input: {
   readonly replyTo?: string;
   readonly subject: string;
   readonly text: string;
+  readonly html?: string;
 }): string {
-  const headers = [
+  const baseHeaders = [
     `From: ${sanitizeHeaderValue(input.from)}`,
     `To: ${sanitizeHeaderValue(input.to)}`,
     ...(input.replyTo !== undefined ? [`Reply-To: ${sanitizeHeaderValue(input.replyTo)}`] : []),
     `Subject: ${encodeMimeSubject(input.subject)}`,
     'MIME-Version: 1.0',
+  ];
+
+  if (input.html === undefined) {
+    const headers = [
+      ...baseHeaders,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+    ];
+    const bodyBase64 = Buffer.from(input.text, 'utf8').toString('base64');
+    const mime = `${headers.join('\r\n')}\r\n\r\n${bodyBase64}`;
+    return Buffer.from(mime, 'utf8').toString('base64url');
+  }
+
+  const boundary = `tsuzumi_alt_${crypto.randomUUID().replaceAll('-', '')}`;
+  const textBase64 = Buffer.from(input.text, 'utf8').toString('base64');
+  const htmlBase64 = Buffer.from(input.html, 'utf8').toString('base64');
+  const mime = [
+    ...baseHeaders,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: base64',
-  ];
-  const bodyBase64 = Buffer.from(input.text, 'utf8').toString('base64');
-  const mime = `${headers.join('\r\n')}\r\n\r\n${bodyBase64}`;
+    '',
+    textBase64,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    htmlBase64,
+    '',
+    `--${boundary}--`,
+  ].join('\r\n');
   return Buffer.from(mime, 'utf8').toString('base64url');
 }
 
@@ -123,7 +149,7 @@ export function createMailProvider(
         );
       }
 
-      const { subject, text } = buildPasswordResetMessage(input);
+      const { subject, text, html } = buildPasswordResetTemplate(input);
 
       const response = await (config.fetch ?? fetch)(RESEND_ENDPOINT, {
         method: 'POST',
@@ -139,6 +165,7 @@ export function createMailProvider(
           to: [input.to],
           subject,
           text,
+          html,
         }),
         signal: AbortSignal.timeout(config.timeoutMs ?? MAIL_TIMEOUT_MS),
       });
@@ -146,6 +173,45 @@ export function createMailProvider(
       await response.body?.cancel();
       if (!response.ok) {
         logger.error({ status: response.status }, 'resend password reset email failed');
+        throw new ServiceUnavailableError(
+          'Email provider rejected delivery',
+          'MAIL_DELIVERY_FAILED',
+        );
+      }
+    },
+
+    async sendEmailVerificationEmail(input: EmailVerificationEmailInput): Promise<void> {
+      if (config.apiKey === undefined) {
+        throw new ServiceUnavailableError(
+          'Email delivery is not configured',
+          'MAIL_NOT_CONFIGURED',
+        );
+      }
+
+      const { subject, text, html } = buildEmailVerificationTemplate(input);
+
+      const response = await (config.fetch ?? fetch)(RESEND_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          'Content-Type': 'application/json',
+          ...(input.idempotencyKey !== undefined
+            ? { 'Idempotency-Key': input.idempotencyKey }
+            : {}),
+        },
+        body: JSON.stringify({
+          from: config.from,
+          to: [input.to],
+          subject,
+          text,
+          html,
+        }),
+        signal: AbortSignal.timeout(config.timeoutMs ?? MAIL_TIMEOUT_MS),
+      });
+
+      await response.body?.cancel();
+      if (!response.ok) {
+        logger.error({ status: response.status }, 'resend email verification email failed');
         throw new ServiceUnavailableError(
           'Email provider rejected delivery',
           'MAIL_DELIVERY_FAILED',
@@ -296,7 +362,10 @@ export function createGmailMailProvider(config: GmailMailConfig): MailProvider {
     });
   }
 
-  async function sendRaw(raw: string, kind: 'password-reset' | 'inquiry'): Promise<void> {
+  async function sendRaw(
+    raw: string,
+    kind: 'password-reset' | 'email-verification' | 'inquiry',
+  ): Promise<void> {
     let token = await getAccessToken(false);
     let response = await postGmailMessage(raw, token);
 
@@ -327,14 +396,38 @@ export function createGmailMailProvider(config: GmailMailConfig): MailProvider {
         );
       }
 
-      const { subject, text } = buildPasswordResetMessage(input);
+      const { subject, text, html } = buildPasswordResetTemplate(input);
       const raw = buildRawMimeMessage({
         from: config.from,
         to: input.to,
         subject,
         text,
+        html,
       });
       await sendRaw(raw, 'password-reset');
+    },
+
+    async sendEmailVerificationEmail(input: EmailVerificationEmailInput): Promise<void> {
+      if (
+        config.clientId === undefined ||
+        config.clientSecret === undefined ||
+        config.refreshToken === undefined
+      ) {
+        throw new ServiceUnavailableError(
+          'Email delivery is not configured',
+          'MAIL_NOT_CONFIGURED',
+        );
+      }
+
+      const { subject, text, html } = buildEmailVerificationTemplate(input);
+      const raw = buildRawMimeMessage({
+        from: config.from,
+        to: input.to,
+        subject,
+        text,
+        html,
+      });
+      await sendRaw(raw, 'email-verification');
     },
 
     async sendInquiryEmail(input: InquiryEmailInput): Promise<void> {

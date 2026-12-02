@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { InquiryEmailInput, PasswordResetEmailInput } from '@/lib/integrations/mailer.ts';
+import type {
+  EmailVerificationEmailInput,
+  InquiryEmailInput,
+  PasswordResetEmailInput,
+} from '@/lib/integrations/mailer.ts';
 
 const PasswordResetPayloadSchema = z.object({
   to: z.email(),
@@ -15,8 +19,16 @@ const InquiryPayloadSchema = z.object({
   text: z.string().min(1),
 });
 
+const EmailVerificationPayloadSchema = z.object({
+  to: z.email(),
+  displayName: z.string(),
+  verifyUrl: z.url(),
+  expiresInHours: z.number().positive(),
+});
+
 const PASSWORD_RESET_AAD = 'password-reset:v1';
 const INQUIRY_AAD = 'inquiry:v1';
+const EMAIL_VERIFICATION_AAD = 'email-verification:v1';
 
 async function importKey(hex: string): Promise<CryptoKey> {
   if (!/^[a-fA-F0-9]{64}$/.test(hex)) throw new Error('Invalid mail outbox encryption key');
@@ -75,11 +87,19 @@ export async function encryptInquiryMail(
   return seal(input, INQUIRY_AAD, 'v2', hexKey);
 }
 
+export async function encryptEmailVerificationMail(
+  input: EmailVerificationEmailInput,
+  hexKey: string,
+): Promise<string> {
+  return seal(input, EMAIL_VERIFICATION_AAD, 'v3', hexKey);
+}
+
 export type OutboxMessage =
   | { readonly kind: 'password-reset'; readonly input: PasswordResetEmailInput }
-  | { readonly kind: 'inquiry'; readonly input: InquiryEmailInput };
+  | { readonly kind: 'inquiry'; readonly input: InquiryEmailInput }
+  | { readonly kind: 'email-verification'; readonly input: EmailVerificationEmailInput };
 
-/** Decrypts either legacy password-reset jobs or RFQ notification jobs. */
+/** Decrypts password-reset, RFQ inquiry, or email-verification jobs. */
 export async function decryptOutboxMail(payload: string, hexKey: string): Promise<OutboxMessage> {
   const version = payload.split('.')[0];
   if (version === 'v1') {
@@ -89,6 +109,14 @@ export async function decryptOutboxMail(payload: string, hexKey: string): Promis
     return {
       kind: 'inquiry',
       input: InquiryPayloadSchema.parse(await unseal(payload, INQUIRY_AAD, 'v2', hexKey)),
+    };
+  }
+  if (version === 'v3') {
+    return {
+      kind: 'email-verification',
+      input: EmailVerificationPayloadSchema.parse(
+        await unseal(payload, EMAIL_VERIFICATION_AAD, 'v3', hexKey),
+      ),
     };
   }
   throw new Error('Unknown encrypted mail payload version');

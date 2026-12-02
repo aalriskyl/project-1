@@ -15,6 +15,7 @@ export interface UserEntity extends SoftDeletableEntity {
   readonly displayName: string;
   readonly role: UserRole;
   readonly tokenVersion: number;
+  readonly emailVerifiedAt: Date | null;
 }
 
 export interface UserWithCredentials extends UserEntity {

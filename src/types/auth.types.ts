@@ -11,6 +11,7 @@ export interface NewUserInput {
   readonly address?: string | null;
   readonly displayName: string;
   readonly role: UserRole;
+  readonly emailVerifiedAt?: Date | null;
 }
 
 export interface NewRefreshTokenInput {
@@ -22,6 +23,13 @@ export interface NewRefreshTokenInput {
 }
 
 export interface NewPasswordResetTokenInput {
+  readonly id: string;
+  readonly userId: string;
+  readonly tokenHash: string;
+  readonly expiresAt: Date;
+}
+
+export interface NewEmailVerificationTokenInput {
   readonly id: string;
   readonly userId: string;
   readonly tokenHash: string;
@@ -51,6 +59,8 @@ export interface AuthRepository {
   createUserWithRefreshToken(params: {
     readonly user: NewUserInput;
     readonly refreshToken: NewRefreshTokenInput;
+    readonly verificationToken?: NewEmailVerificationTokenInput;
+    readonly verificationDelivery?: NewMailDelivery;
   }): Promise<UserEntity>;
   linkGoogleSubAndInsertRefreshToken(params: {
     readonly userId: string;
@@ -86,11 +96,22 @@ export interface AuthRepository {
     readonly passwordHash: string;
     readonly now: Date;
   }): Promise<boolean>;
+  createEmailVerificationToken(
+    input: NewEmailVerificationTokenInput,
+    delivery?: NewMailDelivery,
+  ): Promise<void>;
+  hasRecentEmailVerificationToken(userId: string, since: Date): Promise<boolean>;
+  consumeEmailVerificationTokenAndCreateSession(params: {
+    readonly tokenHash: string;
+    readonly refreshToken: Omit<NewRefreshTokenInput, 'userId'>;
+    readonly now: Date;
+  }): Promise<UserEntity | null>;
   pruneExpiredAuthRecords(
     cutoff: Date,
     batchLimit?: number,
   ): Promise<{
     readonly refreshTokensDeleted: number;
     readonly passwordResetTokensDeleted: number;
+    readonly emailVerificationTokensDeleted?: number;
   }>;
 }

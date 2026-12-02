@@ -10,7 +10,10 @@ import {
 import { type GoogleTokenVerifier, googleTokenVerifier } from '@/lib/integrations/google-oauth.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { type JwtConfig, signAccessToken } from '@/lib/auth/jwt.ts';
-import { encryptMail } from '@/lib/integrations/mail-outbox-crypto.ts';
+import {
+  encryptEmailVerificationMail,
+  encryptMail,
+} from '@/lib/integrations/mail-outbox-crypto.ts';
 import { type MailProvider } from '@/lib/integrations/mailer.ts';
 import { hashPassword, verifyAgainstDummyPassword, verifyPassword } from '@/lib/auth/password.ts';
 import { isRecordActive } from '@/lib/api/status.ts';
@@ -24,7 +27,9 @@ import type {
   LogoutBody,
   RefreshBody,
   RegisterBody,
+  ResendVerificationBody,
   ResetPasswordBody,
+  VerifyEmailBody,
 } from '@/modules/auth/auth.schema.ts';
 import type { UserEntity } from '@/types/users.types.ts';
 import { serializeUser } from '@/modules/users/users.service.ts';
@@ -32,12 +37,15 @@ import type { AuthUser } from '@/types/app.ts';
 
 const GENERIC_FORGOT_PASSWORD_MESSAGE =
   'If an account exists for that email, a password reset link has been sent.';
+const GENERIC_RESEND_VERIFICATION_MESSAGE =
+  'If an unverified account exists for that email, a verification link has been sent.';
 const DEFAULT_FORGOT_PASSWORD_COOLDOWN_MS = 60_000;
 const DEFAULT_FORGOT_PASSWORD_MIN_DURATION_MS = 50;
 
 export interface AuthServiceOptions {
   readonly refreshTokenTtlSec?: number;
   readonly passwordResetTtlSec?: number;
+  readonly emailVerificationTtlSec?: number;
   readonly forgotPasswordCooldownMs?: number;
   readonly forgotPasswordMinDurationMs?: number;
   readonly appPublicUrl?: string;
@@ -49,6 +57,8 @@ export interface AuthServiceOptions {
 export interface AuthService {
   register(input: RegisterBody): Promise<AuthSession>;
   login(input: LoginBody): Promise<AuthSession>;
+  verifyEmail(input: VerifyEmailBody): Promise<AuthSession>;
+  resendVerification(input: ResendVerificationBody): Promise<{ readonly message: string }>;
   googleLogin(input: GoogleLoginBody): Promise<AuthSession>;
   linkGoogle(actor: AuthUser, input: GoogleLoginBody): Promise<AuthSession>;
   forgotPassword(input: ForgotPasswordBody): Promise<{ readonly message: string }>;
@@ -86,6 +96,7 @@ export function createAuthService(
 ): AuthService {
   const refreshTokenTtlSec = options.refreshTokenTtlSec ?? env.REFRESH_TOKEN_TTL_SEC;
   const passwordResetTtlSec = options.passwordResetTtlSec ?? env.PASSWORD_RESET_TTL_SEC;
+  const emailVerificationTtlSec = options.emailVerificationTtlSec ?? env.EMAIL_VERIFICATION_TTL_SEC;
   const forgotPasswordCooldownMs =
     options.forgotPasswordCooldownMs ?? DEFAULT_FORGOT_PASSWORD_COOLDOWN_MS;
   const forgotPasswordMinDurationMs =
@@ -139,6 +150,28 @@ export function createAuthService(
         familyId,
         refreshTokenTtlSec,
       );
+      const rawVerificationToken = generateOpaqueToken();
+      const verificationId = generateId();
+      const verificationExpiresAt = new Date(Date.now() + emailVerificationTtlSec * 1000);
+      const verificationEmail = {
+        to: input.email,
+        displayName: resolvedName,
+        verifyUrl: `${appPublicUrl}/auth/verify-email?token=${encodeURIComponent(rawVerificationToken)}`,
+        expiresInHours: Math.max(1, Math.round(emailVerificationTtlSec / 3600)),
+      };
+      const verificationDelivery =
+        mailer === undefined &&
+        env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined &&
+        isMailDeliveryConfigured(env)
+          ? {
+              id: verificationId,
+              payload: await encryptEmailVerificationMail(
+                verificationEmail,
+                env.MAIL_OUTBOX_ENCRYPTION_KEY,
+              ),
+              expiresAt: verificationExpiresAt,
+            }
+          : undefined;
 
       const createdUser = await authRepo.createUserWithRefreshToken({
         user: {
@@ -149,9 +182,21 @@ export function createAuthService(
           address: input.address ?? null,
           displayName: resolvedName,
           role: 'user',
+          emailVerifiedAt: null,
         },
         refreshToken: record,
+        verificationToken: {
+          id: verificationId,
+          userId,
+          tokenHash: hashTokenSha256(rawVerificationToken),
+          expiresAt: verificationExpiresAt,
+        },
+        ...(verificationDelivery !== undefined ? { verificationDelivery } : {}),
       });
+
+      if (mailer !== undefined) {
+        await mailer.sendEmailVerificationEmail(verificationEmail);
+      }
 
       return buildSessionResponse(createdUser, rawRefreshToken);
     },
@@ -172,6 +217,13 @@ export function createAuthService(
         throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
       }
 
+      if (existing.emailVerifiedAt === null) {
+        throw new ForbiddenError(
+          'Please verify your email address before signing in',
+          'EMAIL_NOT_VERIFIED',
+        );
+      }
+
       const familyId = generateId();
       const { rawRefreshToken, record } = buildRefreshTokenCandidate(
         existing.id,
@@ -182,6 +234,102 @@ export function createAuthService(
       await authRepo.insertRefreshToken(record);
 
       return buildSessionResponse(existing, rawRefreshToken);
+    },
+
+    async verifyEmail(input: VerifyEmailBody): Promise<AuthSession> {
+      const now = new Date();
+      const rawRefreshToken = generateOpaqueToken();
+      const verifiedUser = await authRepo.consumeEmailVerificationTokenAndCreateSession({
+        tokenHash: hashTokenSha256(input.token),
+        refreshToken: {
+          id: generateId(),
+          familyId: generateId(),
+          tokenHash: hashTokenSha256(rawRefreshToken),
+          expiresAt: new Date(now.getTime() + refreshTokenTtlSec * 1000),
+        },
+        now,
+      });
+
+      if (verifiedUser === null) {
+        throw new UnauthorizedError(
+          'Email verification link is invalid or has expired',
+          'INVALID_VERIFICATION_TOKEN',
+        );
+      }
+
+      return buildSessionResponse(verifiedUser, rawRefreshToken);
+    },
+
+    async resendVerification(input: ResendVerificationBody): Promise<{ readonly message: string }> {
+      if (
+        mailer === undefined &&
+        (env.MAIL_OUTBOX_ENCRYPTION_KEY === undefined || !isMailDeliveryConfigured(env))
+      ) {
+        throw new ServiceUnavailableError(
+          'Verification email delivery is not configured',
+          'MAIL_NOT_CONFIGURED',
+        );
+      }
+
+      const startedAt = Date.now();
+      const finish = async (): Promise<{ readonly message: string }> => {
+        if (forgotPasswordMinDurationMs > 0) {
+          const remaining = forgotPasswordMinDurationMs - (Date.now() - startedAt);
+          if (remaining > 0) {
+            await Bun.sleep(remaining);
+          }
+        }
+        return { message: GENERIC_RESEND_VERIFICATION_MESSAGE };
+      };
+
+      const existing = await authRepo.findUserByEmailWithCredentials(input.email);
+      if (existing === null || !isRecordActive(existing) || existing.emailVerifiedAt !== null) {
+        return finish();
+      }
+
+      if (
+        forgotPasswordCooldownMs > 0 &&
+        (await authRepo.hasRecentEmailVerificationToken(
+          existing.id,
+          new Date(Date.now() - forgotPasswordCooldownMs),
+        ))
+      ) {
+        return finish();
+      }
+
+      const rawToken = generateOpaqueToken();
+      const tokenId = generateId();
+      const expiresAt = new Date(Date.now() + emailVerificationTtlSec * 1000);
+      const email = {
+        to: existing.email,
+        displayName: existing.displayName,
+        verifyUrl: `${appPublicUrl}/auth/verify-email?token=${encodeURIComponent(rawToken)}`,
+        expiresInHours: Math.max(1, Math.round(emailVerificationTtlSec / 3600)),
+      };
+      const delivery =
+        mailer === undefined && env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined
+          ? {
+              id: tokenId,
+              payload: await encryptEmailVerificationMail(email, env.MAIL_OUTBOX_ENCRYPTION_KEY),
+              expiresAt,
+            }
+          : undefined;
+
+      await authRepo.createEmailVerificationToken(
+        {
+          id: tokenId,
+          userId: existing.id,
+          tokenHash: hashTokenSha256(rawToken),
+          expiresAt,
+        },
+        delivery,
+      );
+
+      if (mailer !== undefined) {
+        await mailer.sendEmailVerificationEmail(email);
+      }
+
+      return finish();
     },
 
     async googleLogin(input: GoogleLoginBody): Promise<AuthSession> {
@@ -245,6 +393,7 @@ export function createAuthService(
             googleSub: identity.sub,
             displayName: identity.displayName,
             role: 'user',
+            emailVerifiedAt: new Date(),
           },
           refreshToken: record,
         });

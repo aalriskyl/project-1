@@ -3,6 +3,7 @@ export * from '@/db/schema/commerce.ts';
 export * from '@/db/schema/inquiries.ts';
 export * from '@/db/schema/categories.ts';
 export * from '@/db/schema/media-uploads.ts';
+export * from '@/db/schema/email-verification-tokens.ts';
 export * from '@/db/schema/password-reset-tokens.ts';
 export * from '@/db/schema/product-reviews.ts';
 export * from '@/db/schema/products.ts';

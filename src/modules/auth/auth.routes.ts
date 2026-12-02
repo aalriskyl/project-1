@@ -15,7 +15,10 @@ import {
   LogoutBodySchema,
   RefreshBodySchema,
   RegisterBodySchema,
+  ResendVerificationBodySchema,
+  ResendVerificationEnvelopeSchema,
   ResetPasswordBodySchema,
+  VerifyEmailBodySchema,
 } from '@/modules/auth/auth.schema.ts';
 import type { AuthService } from '@/modules/auth/auth.service.ts';
 import type { AppEnv } from '@/types/app.ts';
@@ -73,6 +76,44 @@ const loginRoute = createRoute({
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
     403: {
+      description:
+        'Account has been deactivated or email is not yet verified (`EMAIL_NOT_VERIFIED`)',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    429: {
+      description: 'Auth rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const verifyEmailRoute = createRoute({
+  method: 'post',
+  path: '/verify-email',
+  tags: ['Auth'],
+  summary: 'Verify email address using a single-use token',
+  description:
+    'Consumes the single-use verification token sent to the user via HTML email, marks the account email as verified, and issues a fresh session token pair.',
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: VerifyEmailBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Email verified and session issued',
+      content: { 'application/json': { schema: AuthSessionEnvelopeSchema } },
+    },
+    401: {
+      description: 'Invalid, expired, or already-used verification token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
       description: 'Account has been deactivated',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
@@ -82,6 +123,39 @@ const loginRoute = createRoute({
     },
     429: {
       description: 'Auth rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const resendVerificationRoute = createRoute({
+  method: 'post',
+  path: '/resend-verification',
+  tags: ['Auth'],
+  summary: 'Resend email verification link',
+  description:
+    'Queues a fresh HTML verification email (with 60s per-account cooldown) if an active, unverified account exists for the email. Always returns 202 to prevent account enumeration.',
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: ResendVerificationBodySchema } },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Verification email queued if unverified account exists',
+      content: { 'application/json': { schema: ResendVerificationEnvelopeSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    429: {
+      description: 'Auth rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    503: {
+      description: 'Email delivery is not configured',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -324,6 +398,16 @@ export function createAuthRoutes(
       const body = c.req.valid('json');
       const data = await authService.login(body);
       return c.json(ok(data, 'Logged in successfully'), 200);
+    })
+    .openapi(verifyEmailRoute, async (c) => {
+      const body = c.req.valid('json');
+      const data = await authService.verifyEmail(body);
+      return c.json(ok(data, 'Email verified successfully'), 200);
+    })
+    .openapi(resendVerificationRoute, async (c) => {
+      const body = c.req.valid('json');
+      const data = await authService.resendVerification(body);
+      return c.json(ok(data, data.message), 202);
     })
     .openapi(googleLoginRoute, async (c) => {
       const body = c.req.valid('json');

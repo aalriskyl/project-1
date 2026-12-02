@@ -10,8 +10,14 @@ import {
 import type { GoogleTokenVerifier } from '@/lib/integrations/google-oauth.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { hashPassword } from '@/lib/auth/password.ts';
-import type { PasswordResetEmailInput } from '@/lib/integrations/mailer.ts';
-import { AuthSessionEnvelopeSchema } from '@/modules/auth/auth.schema.ts';
+import type {
+  EmailVerificationEmailInput,
+  PasswordResetEmailInput,
+} from '@/lib/integrations/mailer.ts';
+import {
+  AuthSessionEnvelopeSchema,
+  ResendVerificationEnvelopeSchema,
+} from '@/modules/auth/auth.schema.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
 import { createUsersService } from '@/modules/users/users.service.ts';
 import { createInMemoryDatastore } from '@/test/in-memory-repos.ts';
@@ -125,6 +131,9 @@ describe('AuthService (unit)', () => {
           sentEmails.push(input);
           return Promise.resolve();
         },
+        sendEmailVerificationEmail() {
+          return Promise.resolve();
+        },
         sendInquiryEmail() {
           return Promise.resolve();
         },
@@ -166,6 +175,7 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
   function setupTestApp(authRateLimitMax: number = 30) {
     const store = createInMemoryDatastore();
     const sentEmails: PasswordResetEmailInput[] = [];
+    const sentVerificationEmails: EmailVerificationEmailInput[] = [];
 
     const mockGoogleVerifier: GoogleTokenVerifier = {
       verifyIdToken(idToken) {
@@ -211,6 +221,10 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
             sentEmails.push(input);
             return Promise.resolve();
           },
+          sendEmailVerificationEmail(input) {
+            sentVerificationEmails.push(input);
+            return Promise.resolve();
+          },
           sendInquiryEmail() {
             return Promise.resolve();
           },
@@ -221,7 +235,7 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
       authRateLimitMax,
     });
 
-    return { testApp, sentEmails, store };
+    return { testApp, sentEmails, sentVerificationEmails, store };
   }
 
   test('POST /login rejects a deactivated account with 403 ACCOUNT_INACTIVE', async () => {
@@ -524,6 +538,112 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
       body: JSON.stringify({ refreshToken: finalLoginJson.data.tokens.refreshToken }),
     });
     expect(logoutRes.status).toBe(204);
+  });
+
+  test('email verification lifecycle: blocks login until verified, supports resend cooldown, and consumes single-use token', async () => {
+    const { testApp, sentVerificationEmails } = setupTestApp();
+
+    // 1. Register creates an unverified account and sends an HTML verification email
+    const registerRes = await testApp.request('/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'verify-me@example.com',
+        password: 'correct-horse-battery-staple',
+        displayName: 'Budi Santoso',
+      }),
+    });
+    expect(registerRes.status).toBe(201);
+    const registerJson = AuthSessionEnvelopeSchema.parse(await registerRes.json());
+    expect(registerJson.data.user.emailVerified).toBe(false);
+    expect(registerJson.data.user.emailVerifiedAt).toBeNull();
+    expect(sentVerificationEmails).toHaveLength(1);
+    expect(sentVerificationEmails[0]?.to).toBe('verify-me@example.com');
+    const verifyUrl = new URL(sentVerificationEmails[0]?.verifyUrl ?? 'http://localhost');
+    expect(verifyUrl.pathname).toBe('/auth/verify-email');
+    const rawToken = verifyUrl.searchParams.get('token') ?? '';
+    expect(rawToken.length).toBeGreaterThanOrEqual(20);
+
+    // 2. Hard login gate: unverified password login returns 403 EMAIL_NOT_VERIFIED
+    const blockedLoginRes = await testApp.request('/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'verify-me@example.com',
+        password: 'correct-horse-battery-staple',
+      }),
+    });
+    expect(blockedLoginRes.status).toBe(403);
+    expect(ErrorResponseSchema.parse(await blockedLoginRes.json()).errorCode).toBe(
+      'EMAIL_NOT_VERIFIED',
+    );
+
+    // 3. Resend verification immediately after registration is suppressed by 60s cooldown (still 202 anti-enumeration)
+    const resendCooldownRes = await testApp.request('/v1/auth/resend-verification', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'verify-me@example.com' }),
+    });
+    expect(resendCooldownRes.status).toBe(202);
+    expect(
+      ResendVerificationEnvelopeSchema.parse(await resendCooldownRes.json()).data.message,
+    ).toContain('If an unverified account exists');
+    expect(sentVerificationEmails).toHaveLength(1);
+
+    // Unknown email also returns identical 202 and sends nothing
+    const resendUnknownRes = await testApp.request('/v1/auth/resend-verification', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'does-not-exist@example.com' }),
+    });
+    expect(resendUnknownRes.status).toBe(202);
+    expect(sentVerificationEmails).toHaveLength(1);
+
+    // 4. Invalid token fails with 401 INVALID_VERIFICATION_TOKEN
+    const badVerifyRes = await testApp.request('/v1/auth/verify-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'completely-invalid-verification-token-value' }),
+    });
+    expect(badVerifyRes.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await badVerifyRes.json()).errorCode).toBe(
+      'INVALID_VERIFICATION_TOKEN',
+    );
+
+    // 5. Valid token marks email verified and returns a fresh session
+    const verifyRes = await testApp.request('/v1/auth/verify-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: rawToken }),
+    });
+    expect(verifyRes.status).toBe(200);
+    const verifiedSession = AuthSessionEnvelopeSchema.parse(await verifyRes.json());
+    expect(verifiedSession.data.user.emailVerified).toBe(true);
+    expect(verifiedSession.data.user.emailVerifiedAt).not.toBeNull();
+
+    // 6. Replaying the same single-use token fails with 401 INVALID_VERIFICATION_TOKEN
+    const replayVerifyRes = await testApp.request('/v1/auth/verify-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: rawToken }),
+    });
+    expect(replayVerifyRes.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await replayVerifyRes.json()).errorCode).toBe(
+      'INVALID_VERIFICATION_TOKEN',
+    );
+
+    // 7. Login now succeeds after verification
+    const loginAfterVerifyRes = await testApp.request('/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'verify-me@example.com',
+        password: 'correct-horse-battery-staple',
+      }),
+    });
+    expect(loginAfterVerifyRes.status).toBe(200);
+    const loggedIn = AuthSessionEnvelopeSchema.parse(await loginAfterVerifyRes.json());
+    expect(loggedIn.data.user.emailVerified).toBe(true);
   });
 
   test('returns 422 on weak password or unknown strict fields and 429 when auth rate limit exceeded', async () => {

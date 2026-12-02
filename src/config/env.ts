@@ -150,6 +150,7 @@ const EnvSchema = z
     PUBLIC_SITE_URL: z.url().optional(),
     PUBLIC_SITE_NAME: z.string().trim().min(1).max(120).default('Tsuzumi Japan'),
     PASSWORD_RESET_TTL_SEC: z.coerce.number().int().min(300).max(86_400).default(1_800),
+    EMAIL_VERIFICATION_TTL_SEC: z.coerce.number().int().min(300).max(604_800).default(86_400),
   })
   .superRefine((value, ctx) => {
     if (

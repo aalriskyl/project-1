@@ -89,6 +89,24 @@ export const ResetPasswordBodySchema = z
 
 export type ResetPasswordBody = z.infer<typeof ResetPasswordBodySchema>;
 
+export const VerifyEmailBodySchema = z
+  .strictObject({
+    token: z.string().trim().min(20).max(256).openapi({
+      description: 'Single-use email verification token from the verification email link',
+    }),
+  })
+  .openapi('VerifyEmailBody');
+
+export type VerifyEmailBody = z.infer<typeof VerifyEmailBodySchema>;
+
+export const ResendVerificationBodySchema = z
+  .strictObject({
+    email: UserEmailSchema,
+  })
+  .openapi('ResendVerificationBody');
+
+export type ResendVerificationBody = z.infer<typeof ResendVerificationBodySchema>;
+
 export const ChangePasswordBodySchema = z
   .strictObject({
     currentPassword: z
@@ -153,4 +171,11 @@ export const ForgotPasswordEnvelopeSchema = createSuccessEnvelopeSchema(
     message: z.string(),
   }),
   'ForgotPasswordEnvelope',
+);
+
+export const ResendVerificationEnvelopeSchema = createSuccessEnvelopeSchema(
+  z.object({
+    message: z.string(),
+  }),
+  'ResendVerificationEnvelope',
 );

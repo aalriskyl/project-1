@@ -33,6 +33,11 @@ export const users = pgTable(
     role: varchar('role', { length: 32 }).notNull().default('user'),
     tokenVersion: integer('token_version').notNull().default(1),
     isActive: boolean('is_active').notNull().default(true),
+    emailVerifiedAt: timestamp('email_verified_at', {
+      withTimezone: true,
+      precision: 3,
+      mode: 'date',
+    }),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3, mode: 'date' })
       .notNull()
       .defaultNow(),

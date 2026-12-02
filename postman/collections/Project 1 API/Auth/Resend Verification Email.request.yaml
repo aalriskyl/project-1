@@ -1,0 +1,25 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/auth/resend-verification'
+order: 1300
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{loginEmail}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 202 Accepted (anti-enumeration)', () => {
+        pm.response.to.have.status(202);
+      });
+      pm.test('Returns generic accepted message', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.message).to.be.a('string');
+      });

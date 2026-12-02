@@ -1,0 +1,28 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/auth/verify-email'
+order: 1200
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "token": "{{emailVerificationToken}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Marks email as verified and returns session tokens', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.user.emailVerified).to.eql(true);
+        pm.expect(json.data.user.emailVerifiedAt).to.be.a('string');
+        pm.expect(json.data.tokens.accessToken).to.be.a('string');
+        pm.expect(json.data.tokens.refreshToken).to.be.a('string');
+      });

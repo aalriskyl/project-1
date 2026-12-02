@@ -37,6 +37,8 @@ export const UserSchema = z
     phone: z.string().nullable().openapi({ example: '+6281234567890' }),
     address: z.string().nullable().openapi({ example: 'Jl. Pangeran Jayakarta No. 129, Jakarta' }),
     role: z.enum(USER_ROLES).openapi({ example: 'user' }),
+    emailVerified: z.boolean().openapi({ example: true }),
+    emailVerifiedAt: z.iso.datetime().nullable().openapi({ example: '2026-11-24T06:00:00.000Z' }),
     isActive: z.boolean().openapi({ example: true, deprecated: true }),
     status: RecordStatusSchema.openapi({ example: 'active' }),
     deletedAt: z.iso.datetime().nullable().openapi({ example: null, deprecated: true }),
