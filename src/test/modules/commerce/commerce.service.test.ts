@@ -1,9 +1,24 @@
 import { describe, expect, test } from 'bun:test';
+import { createApp } from '@/app.ts';
 import type { ShippingZoneRow } from '@/db/schema/commerce.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createMockPaymentProvider } from '@/lib/integrations/payment/mock-payment-provider.ts';
-import { ConflictError, NotFoundError, ServiceUnavailableError } from '@/lib/shared/errors.ts';
+import {
+  ConflictError,
+  ErrorResponseSchema,
+  NotFoundError,
+  ServiceUnavailableError,
+} from '@/lib/shared/errors.ts';
+import { createAuthService } from '@/modules/auth/auth.service.ts';
+import {
+  AdminOrderCursorPageSchema,
+  AdminOrderEnvelopeSchema,
+  OrderEnvelopeSchema,
+} from '@/modules/commerce/commerce.schema.ts';
 import { createCommerceService, type CheckoutInput } from '@/modules/commerce/commerce.service.ts';
+import { createUsersService } from '@/modules/users/users.service.ts';
+import { createInMemoryDatastore } from '@/test/in-memory-repos.ts';
 import {
   createInMemoryCommerceRepository,
   createInMemoryCommerceState,
@@ -301,5 +316,229 @@ describe('CommerceService', () => {
     // IDOR: OTHER_USER cannot cancel or complete USER's orders
     await expect(service.cancelOrder(OTHER_USER, o3.order.id)).rejects.toThrow(NotFoundError);
     await expect(service.completeOrder(OTHER_USER, o2.order.id)).rejects.toThrow(NotFoundError);
+  });
+
+  test('Admin Order Management HTTP routes: list/filter/page, detail, status lifecycle + tracking, RBAC, and stock release on cancel', async () => {
+    const store = createInMemoryDatastore();
+    const state = createInMemoryCommerceState();
+    const prod = product({ stock: 10, priceIdr: 1_500_000 });
+    const dki = zone();
+    state.products.set(prod.id, prod);
+    state.zones.set(dki.id, dki);
+
+    const adminUser = store.seedUser({
+      id: generateId(),
+      email: 'ops-admin@tsuzumi.test',
+      passwordHash: 'hash',
+      displayName: 'Ops Admin',
+      role: 'admin',
+    });
+    const customerUser = store.seedUser({
+      id: generateId(),
+      email: 'buyer@tsuzumi.test',
+      passwordHash: 'hash',
+      displayName: 'Budi Buyer',
+      phone: '+6281234567890',
+      role: 'user',
+    });
+    state.customers.set(customerUser.id, {
+      id: customerUser.id,
+      email: customerUser.email,
+      name: customerUser.displayName,
+      phone: customerUser.phone,
+    });
+
+    const repo = createInMemoryCommerceRepository(state);
+    const paymentProvider = createMockPaymentProvider({ webhookToken: WEBHOOK_TOKEN });
+    const commerceService = createCommerceService({ repo, paymentProvider });
+
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      commerceService,
+      checkReadiness: () => Promise.resolve(true),
+      globalRateLimitMax: 1000,
+    });
+
+    const adminToken = (await signAccessToken(adminUser)).token;
+    const customerToken = (await signAccessToken(customerUser)).token;
+    const adminHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      'Content-Type': 'application/json',
+    };
+    const customerHeaders = {
+      Authorization: `Bearer ${customerToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Auth & RBAC checks (401 unauth, 403 customer)
+    expect((await testApp.request('/v1/admin/commerce/orders')).status).toBe(401);
+    expect(
+      (await testApp.request('/v1/admin/commerce/orders', { headers: customerHeaders })).status,
+    ).toBe(403);
+
+    // Create 2 customer orders
+    await commerceService.addToCart(customerUser.id, prod.id, 2);
+    const order1 = await commerceService.createCheckout(customerUser.id, {
+      ...checkoutInput,
+      idempotencyKey: 'admin-mgmt-001',
+    });
+    await commerceService.addToCart(customerUser.id, prod.id, 1);
+    const order2 = await commerceService.createCheckout(customerUser.id, {
+      ...checkoutInput,
+      idempotencyKey: 'admin-mgmt-002',
+    });
+    expect(state.products.get(prod.id)?.stock).toBe(7);
+
+    // Simulate payment webhook for order1 -> paid
+    await commerceService.processWebhook({
+      type: 'paid',
+      eventId: 'evt-admin-mgmt-001',
+      externalInvoiceId: order1.payment?.externalInvoiceId ?? '',
+      idempotencyReference: order1.order.id,
+      paidAt: new Date(),
+      raw: {},
+    });
+
+    // Admin list with numbered page + search + status filter
+    const listPage = AdminOrderCursorPageSchema.parse(
+      await (
+        await testApp.request('/v1/admin/commerce/orders?page=1&limit=1', { headers: adminHeaders })
+      ).json(),
+    );
+    expect(listPage.meta.mode).toBe('offset');
+    expect(listPage.meta.total).toBe(2);
+    expect(listPage.meta.totalPages).toBe(2);
+    expect(listPage.data[0]?.customer?.email).toBe('buyer@tsuzumi.test');
+
+    const paidOnly = AdminOrderCursorPageSchema.parse(
+      await (
+        await testApp.request(
+          `/v1/admin/commerce/orders?status=paid&q=${encodeURIComponent(order1.order.orderNumber)}`,
+          { headers: adminHeaders },
+        )
+      ).json(),
+    );
+    expect(paidOnly.data.map((o) => o.id)).toEqual([order1.order.id]);
+
+    // Admin detail by ID + 404 unknown
+    expect(
+      (
+        await testApp.request(`/v1/admin/commerce/orders/${generateId()}`, {
+          headers: adminHeaders,
+        })
+      ).status,
+    ).toBe(404);
+    const detail = AdminOrderEnvelopeSchema.parse(
+      await (
+        await testApp.request(`/v1/admin/commerce/orders/${order1.order.id}`, {
+          headers: adminHeaders,
+        })
+      ).json(),
+    ).data;
+    expect(detail.customer?.name).toBe('Budi Buyer');
+    expect(detail.items).toHaveLength(1);
+
+    // Invalid transition: paid -> completed directly -> 409
+    const badTransition = await testApp.request(
+      `/v1/admin/commerce/orders/${order1.order.id}/status`,
+      {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'completed' }),
+      },
+    );
+    expect(badTransition.status).toBe(409);
+    expect(ErrorResponseSchema.parse(await badTransition.json()).errorCode).toBe(
+      'INVALID_ORDER_STATE',
+    );
+
+    // paid -> processing -> 200
+    const processingRes = await testApp.request(
+      `/v1/admin/commerce/orders/${order1.order.id}/status`,
+      {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'processing', notes: 'Unit sedang QC' }),
+      },
+    );
+    expect(processingRes.status).toBe(200);
+    expect(AdminOrderEnvelopeSchema.parse(await processingRes.json()).data.status).toBe(
+      'processing',
+    );
+
+    // processing -> shipped without shippingCourier -> 422
+    const missingCourier = await testApp.request(
+      `/v1/admin/commerce/orders/${order1.order.id}/status`,
+      {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'shipped' }),
+      },
+    );
+    expect(missingCourier.status).toBe(422);
+
+    // processing -> shipped with courier + tracking -> 200 and sets shippedAt
+    const shippedRes = await testApp.request(
+      `/v1/admin/commerce/orders/${order1.order.id}/status`,
+      {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          status: 'shipped',
+          shippingCourier: 'JNE Cargo',
+          trackingNumber: 'JNE-CGK-998877',
+        }),
+      },
+    );
+    expect(shippedRes.status).toBe(200);
+    const shippedOrder = AdminOrderEnvelopeSchema.parse(await shippedRes.json()).data;
+    expect(shippedOrder.status).toBe('shipped');
+    expect(shippedOrder.shippingCourier).toBe('JNE Cargo');
+    expect(shippedOrder.trackingNumber).toBe('JNE-CGK-998877');
+    expect(shippedOrder.shippedAt).not.toBeNull();
+
+    // Customer now sees tracking info on GET /v1/orders/:id and can complete it!
+    const customerView = OrderEnvelopeSchema.parse(
+      await (
+        await testApp.request(`/v1/orders/${order1.order.id}`, { headers: customerHeaders })
+      ).json(),
+    ).data;
+    expect(customerView.shippingCourier).toBe('JNE Cargo');
+    expect(customerView.trackingNumber).toBe('JNE-CGK-998877');
+
+    const completedRes = await testApp.request(`/v1/orders/${order1.order.id}/complete`, {
+      method: 'POST',
+      headers: customerHeaders,
+    });
+    expect(completedRes.status).toBe(200);
+    const completedOrder = OrderEnvelopeSchema.parse(await completedRes.json()).data;
+    expect(completedOrder.status).toBe('completed');
+    expect(completedOrder.completedAt).not.toBeNull();
+
+    // Terminal state: completed -> cancelled rejected with 409
+    expect(
+      (
+        await testApp.request(`/v1/admin/commerce/orders/${order1.order.id}/status`, {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({ status: 'cancelled' }),
+        })
+      ).status,
+    ).toBe(409);
+
+    // Admin cancels unpaid order2 -> releases reserved stock (+1 -> 8) and expires pending payment
+    const cancelRes = await testApp.request(`/v1/admin/commerce/orders/${order2.order.id}/status`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'cancelled', notes: 'Customer requested cancellation' }),
+    });
+    expect(cancelRes.status).toBe(200);
+    const cancelledOrder = AdminOrderEnvelopeSchema.parse(await cancelRes.json()).data;
+    expect(cancelledOrder.status).toBe('cancelled');
+    expect(cancelledOrder.stockReserved).toBe(false);
+    expect(cancelledOrder.adminQuoteNotes).toBe('Customer requested cancellation');
+    expect(cancelledOrder.payment?.status).toBe('expired');
+    expect(state.products.get(prod.id)?.stock).toBe(8);
   });
 });

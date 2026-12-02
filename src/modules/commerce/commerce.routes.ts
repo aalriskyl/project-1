@@ -11,14 +11,18 @@ import type { CommerceService } from '@/modules/commerce/commerce.service.ts';
 import type { PaymentProvider } from '@/types/payment.types.ts';
 import {
   AddCartItemBodySchema,
+  AdminOrderCursorPageSchema,
+  AdminOrderEnvelopeSchema,
   ApproveQuoteBodySchema,
   CartViewEnvelopeSchema,
   CheckoutBodySchema,
   CheckoutResultEnvelopeSchema,
   IdempotencyKeyHeaderSchema,
+  ListAdminOrdersQuerySchema,
   ListOrdersQuerySchema,
   OrderCursorPageSchema,
   OrderEnvelopeSchema,
+  UpdateAdminOrderStatusBodySchema,
   UpdateCartItemBodySchema,
 } from '@/modules/commerce/commerce.schema.ts';
 
@@ -336,8 +340,17 @@ export function createPublicCommerceRoutes(
         ...body,
         idempotencyKey: headers['Idempotency-Key'],
       });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return c.json(ok(data as any, 'Checkout created'), 200);
+      return c.json(
+        ok(
+          {
+            order: data.order as unknown,
+            payment: data.payment as unknown,
+            retryable: data.retryable,
+          },
+          'Checkout created',
+        ),
+        200,
+      );
     })
     .openapi(listOrdersRoute, async (c) => {
       const user = getRequiredUser(c);
@@ -367,8 +380,17 @@ export function createPublicCommerceRoutes(
       const user = getRequiredUser(c);
       const params = c.req.valid('param');
       const data = await commerceService.retryPayment(user.id, params.id);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return c.json(ok(data as any, 'Payment retried'), 200);
+      return c.json(
+        ok(
+          {
+            order: data.order as unknown,
+            payment: data.payment as unknown,
+            retryable: data.retryable,
+          },
+          'Payment retried',
+        ),
+        200,
+      );
     });
 }
 
@@ -380,6 +402,119 @@ export function createAdminCommerceRoutes(
   router.use('*', authMiddleware);
   router.use('*', requireAdmin);
 
+  const adminOrderIdParams = z.object({
+    id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }),
+  });
+
+  const listAdminOrdersRoute = createRoute({
+    method: 'get',
+    path: '/orders',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: List Orders',
+    description:
+      'List all customer orders with cursor or numbered `?page=` pagination, `?tab=`, `?status=`, `?checkoutMode=`, `?userId=`, `?q=` search (orderNumber, recipient, phone, trackingNumber, customer email/name), and date range filters.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: ListAdminOrdersQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Paginated admin orders list',
+        content: { 'application/json': { schema: AdminOrderCursorPageSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Invalid query parameters',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
+  const getAdminOrderRoute = createRoute({
+    method: 'get',
+    path: '/orders/{id}',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: Get Order by ID',
+    description:
+      'Fetch full order detail including customer summary, snapshot items, latest payment transaction, and shipping/tracking fields.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: adminOrderIdParams,
+    },
+    responses: {
+      200: {
+        description: 'Order detail',
+        content: { 'application/json': { schema: AdminOrderEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Order not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Invalid order UUID',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
+  const updateAdminOrderStatusRoute = createRoute({
+    method: 'patch',
+    path: '/orders/{id}/status',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: Update Order Status & Tracking',
+    description:
+      'Advance order fulfillment lifecycle (`paid` -> `processing` -> `shipped` -> `completed`, or `cancelled` with automatic stock release). `shippingCourier` is required when marking an order `shipped`.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: adminOrderIdParams,
+      body: {
+        required: true,
+        content: { 'application/json': { schema: UpdateAdminOrderStatusBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Order status and tracking updated',
+        content: { 'application/json': { schema: AdminOrderEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Order not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      409: {
+        description: 'Invalid order state transition',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Validation failed (e.g. missing shippingCourier when shipping)',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
   const approveQuoteRoute = createRoute({
     method: 'patch',
     path: '/orders/{id}/quote',
@@ -387,7 +522,7 @@ export function createAdminCommerceRoutes(
     summary: 'Approve quote and invoice',
     security: [{ BearerAuth: [] }],
     request: {
-      params: z.object({ id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }) }),
+      params: adminOrderIdParams,
       body: { required: true, content: { 'application/json': { schema: ApproveQuoteBodySchema } } },
     },
     responses: {
@@ -410,14 +545,43 @@ export function createAdminCommerceRoutes(
     },
   });
 
-  return router.openapi(approveQuoteRoute, async (c) => {
-    const actor = getRequiredUser(c);
-    const params = c.req.valid('param');
-    const body = c.req.valid('json');
-    const data = await commerceService.approveQuote(actor, params.id, body);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return c.json(ok(data as any, 'Quote approved'), 200);
-  });
+  return router
+    .openapi(listAdminOrdersRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const query = c.req.valid('query');
+      const page = await commerceService.listAdminOrders(actor, query);
+      return c.json(okPage(page, 'Orders retrieved successfully'), 200);
+    })
+    .openapi(getAdminOrderRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      const data = await commerceService.getAdminOrder(actor, id);
+      return c.json(ok(data, 'Order retrieved successfully'), 200);
+    })
+    .openapi(updateAdminOrderStatusRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      const body = c.req.valid('json');
+      const data = await commerceService.updateAdminOrderStatus(actor, id, body);
+      return c.json(ok(data, 'Order status updated successfully'), 200);
+    })
+    .openapi(approveQuoteRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const params = c.req.valid('param');
+      const body = c.req.valid('json');
+      const data = await commerceService.approveQuote(actor, params.id, body);
+      return c.json(
+        ok(
+          {
+            order: data.order as unknown,
+            payment: data.payment as unknown,
+            retryable: data.retryable,
+          },
+          'Quote approved',
+        ),
+        200,
+      );
+    });
 }
 
 export function createCommerceWebhookRoutes(

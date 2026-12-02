@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import {
   cartItems,
@@ -8,9 +8,19 @@ import {
   shippingZones,
 } from '@/db/schema/commerce.ts';
 import { products } from '@/db/schema/products.ts';
+import { users } from '@/db/schema/users.ts';
+import { buildFuzzySearchCondition } from '@/lib/api/search.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { buildDateRangeConditions, buildDescCursorCondition } from '@/lib/shared/db-helpers.ts';
 import { ConflictError } from '@/lib/shared/errors.ts';
-import type { CartLine, CommerceRepository, OrderWithItems } from '@/types/commerce.types.ts';
+import type {
+  AdminOrderCustomer,
+  AdminOrdersFilter,
+  AdminOrderWithItems,
+  CartLine,
+  CommerceRepository,
+  OrderWithItems,
+} from '@/types/commerce.types.ts';
 import type {
   NewOrder,
   NewOrderItem,
@@ -19,6 +29,31 @@ import type {
 } from '@/db/schema/commerce.ts';
 
 export function createCommerceRepository(db: Database): CommerceRepository {
+  function buildAdminOrderFilterConditions(
+    params: AdminOrdersFilter,
+    orderSearchTarget: SQL,
+  ): SQL[] {
+    const conditions: SQL[] = buildDateRangeConditions(orders.createdAt, {
+      ...(params.createdFrom !== undefined ? { createdFrom: params.createdFrom } : {}),
+      ...(params.createdTo !== undefined ? { createdTo: params.createdTo } : {}),
+    });
+    if (params.statuses !== undefined && params.statuses.length > 0) {
+      conditions.push(inArray(orders.status, [...params.statuses]));
+    }
+    if (params.checkoutMode !== undefined) {
+      conditions.push(eq(orders.checkoutMode, params.checkoutMode));
+    }
+    if (params.userId !== undefined) {
+      conditions.push(eq(orders.userId, params.userId));
+    }
+    if (params.query !== undefined) {
+      conditions.push(
+        buildFuzzySearchCondition({ targetSql: orderSearchTarget, query: params.query }),
+      );
+    }
+    return conditions;
+  }
+
   const cartSelection = {
     productId: cartItems.productId,
     slug: products.slug,
@@ -306,7 +341,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       });
     },
 
-    async cancelOrder(orderId, releaseStock) {
+    async cancelOrder(orderId, releaseStock, adminQuoteNotes) {
       return db.transaction(async (tx) => {
         if (releaseStock) {
           const itemsForOrder = await tx
@@ -334,12 +369,34 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           .set({
             status: 'cancelled',
             stockReserved: false,
+            ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
             updatedAt: new Date(),
           })
           .where(eq(orders.id, orderId))
           .returning();
         return updated ?? null;
       });
+    },
+
+    async updateOrderFulfillment(orderId, patch) {
+      const [updated] = await db
+        .update(orders)
+        .set({
+          status: patch.status,
+          ...(patch.shippingCourier !== undefined
+            ? { shippingCourier: patch.shippingCourier }
+            : {}),
+          ...(patch.trackingNumber !== undefined ? { trackingNumber: patch.trackingNumber } : {}),
+          ...(patch.shippedAt !== undefined ? { shippedAt: patch.shippedAt } : {}),
+          ...(patch.completedAt !== undefined ? { completedAt: patch.completedAt } : {}),
+          ...(patch.adminQuoteNotes !== undefined
+            ? { adminQuoteNotes: patch.adminQuoteNotes }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, orderId))
+        .returning();
+      return updated ?? null;
     },
 
     async findOrderForUser(userId, orderId): Promise<OrderWithItems | null> {
@@ -422,6 +479,197 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         items: itemsByOrder.get(order.id) ?? [],
         payment: latestPaymentByOrder.get(order.id) ?? null,
       }));
+    },
+
+    async findAdminOrderById(orderId): Promise<AdminOrderWithItems | null> {
+      const [row] = await db
+        .select({
+          order: orders,
+          customerId: users.id,
+          customerEmail: users.email,
+          customerName: users.displayName,
+          customerPhone: users.phone,
+        })
+        .from(orders)
+        .leftJoin(users, eq(orders.userId, users.id))
+        .where(eq(orders.id, orderId))
+        .limit(1);
+      if (row === undefined) return null;
+
+      const [items, latestPayments] = await Promise.all([
+        db
+          .select()
+          .from(orderItems)
+          .where(eq(orderItems.orderId, row.order.id))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+        db
+          .select()
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.orderId, row.order.id))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id))
+          .limit(1),
+      ]);
+
+      const customer: AdminOrderCustomer | null =
+        row.customerId !== null && row.customerEmail !== null && row.customerName !== null
+          ? {
+              id: row.customerId,
+              email: row.customerEmail,
+              name: row.customerName,
+              phone: row.customerPhone,
+            }
+          : null;
+
+      return {
+        order: row.order,
+        items,
+        payment: latestPayments[0] ?? null,
+        customer,
+      };
+    },
+
+    async listAdminOrdersCursor(params) {
+      const orderSearchTarget = sql`(${orders.orderNumber} || ' ' || ${orders.shippingRecipient} || ' ' || ${orders.shippingPhone} || ' ' || coalesce(${orders.trackingNumber}, '') || ' ' || coalesce(${users.email}, '') || ' ' || coalesce(${users.displayName}, ''))`;
+      const conditions = buildAdminOrderFilterConditions(params, orderSearchTarget);
+      const cursorCond = buildDescCursorCondition(orders.createdAt, orders.id, params.cursor);
+      if (cursorCond !== undefined) {
+        conditions.push(cursorCond);
+      }
+
+      const rows = await db
+        .select({
+          order: orders,
+          customerId: users.id,
+          customerEmail: users.email,
+          customerName: users.displayName,
+          customerPhone: users.phone,
+        })
+        .from(orders)
+        .leftJoin(users, eq(orders.userId, users.id))
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(desc(orders.createdAt), desc(orders.id))
+        .limit(params.limit);
+
+      if (rows.length === 0) return [];
+
+      const orderIds = rows.map((row) => row.order.id);
+      const [allItems, allPayments] = await Promise.all([
+        db
+          .select()
+          .from(orderItems)
+          .where(inArray(orderItems.orderId, orderIds))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+        db
+          .select()
+          .from(paymentTransactions)
+          .where(inArray(paymentTransactions.orderId, orderIds))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id)),
+      ]);
+
+      const itemsByOrder = new Map<string, (typeof allItems)[number][]>();
+      for (const item of allItems) {
+        const list = itemsByOrder.get(item.orderId) ?? [];
+        list.push(item);
+        itemsByOrder.set(item.orderId, list);
+      }
+      const latestPaymentByOrder = new Map<string, (typeof allPayments)[number]>();
+      for (const payment of allPayments) {
+        if (!latestPaymentByOrder.has(payment.orderId)) {
+          latestPaymentByOrder.set(payment.orderId, payment);
+        }
+      }
+
+      return rows.map((row) => ({
+        order: row.order,
+        items: itemsByOrder.get(row.order.id) ?? [],
+        payment: latestPaymentByOrder.get(row.order.id) ?? null,
+        customer:
+          row.customerId !== null && row.customerEmail !== null && row.customerName !== null
+            ? {
+                id: row.customerId,
+                email: row.customerEmail,
+                name: row.customerName,
+                phone: row.customerPhone,
+              }
+            : null,
+      }));
+    },
+
+    async listAdminOrdersOffset(params) {
+      const orderSearchTarget = sql`(${orders.orderNumber} || ' ' || ${orders.shippingRecipient} || ' ' || ${orders.shippingPhone} || ' ' || coalesce(${orders.trackingNumber}, '') || ' ' || coalesce(${users.email}, '') || ' ' || coalesce(${users.displayName}, ''))`;
+      const conditions = buildAdminOrderFilterConditions(params, orderSearchTarget);
+      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+      const [rows, countRows] = await Promise.all([
+        db
+          .select({
+            order: orders,
+            customerId: users.id,
+            customerEmail: users.email,
+            customerName: users.displayName,
+            customerPhone: users.phone,
+          })
+          .from(orders)
+          .leftJoin(users, eq(orders.userId, users.id))
+          .where(whereClause)
+          .orderBy(desc(orders.createdAt), desc(orders.id))
+          .limit(params.limit)
+          .offset(params.offset),
+        (params.query !== undefined
+          ? db
+              .select({ total: sql<number>`count(*)::int` })
+              .from(orders)
+              .leftJoin(users, eq(orders.userId, users.id))
+          : db.select({ total: sql<number>`count(*)::int` }).from(orders)
+        ).where(whereClause),
+      ]);
+
+      const total = countRows[0]?.total ?? 0;
+      if (rows.length === 0) return { items: [], total };
+
+      const orderIds = rows.map((row) => row.order.id);
+      const [allItems, allPayments] = await Promise.all([
+        db
+          .select()
+          .from(orderItems)
+          .where(inArray(orderItems.orderId, orderIds))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+        db
+          .select()
+          .from(paymentTransactions)
+          .where(inArray(paymentTransactions.orderId, orderIds))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id)),
+      ]);
+
+      const itemsByOrder = new Map<string, (typeof allItems)[number][]>();
+      for (const item of allItems) {
+        const list = itemsByOrder.get(item.orderId) ?? [];
+        list.push(item);
+        itemsByOrder.set(item.orderId, list);
+      }
+      const latestPaymentByOrder = new Map<string, (typeof allPayments)[number]>();
+      for (const payment of allPayments) {
+        if (!latestPaymentByOrder.has(payment.orderId)) {
+          latestPaymentByOrder.set(payment.orderId, payment);
+        }
+      }
+
+      const items: AdminOrderWithItems[] = rows.map((row) => ({
+        order: row.order,
+        items: itemsByOrder.get(row.order.id) ?? [],
+        payment: latestPaymentByOrder.get(row.order.id) ?? null,
+        customer:
+          row.customerId !== null && row.customerEmail !== null && row.customerName !== null
+            ? {
+                id: row.customerId,
+                email: row.customerEmail,
+                name: row.customerName,
+                phone: row.customerPhone,
+              }
+            : null,
+      }));
+
+      return { items, total };
     },
   };
 }

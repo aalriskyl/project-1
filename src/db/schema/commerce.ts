@@ -101,6 +101,10 @@ export const orders = pgTable(
     shippingRecipient: varchar('shipping_recipient', { length: 160 }).notNull(),
     shippingPhone: varchar('shipping_phone', { length: 24 }).notNull(),
     shippingAddress: text('shipping_address').notNull(),
+    shippingCourier: varchar('shipping_courier', { length: 80 }),
+    trackingNumber: varchar('tracking_number', { length: 120 }),
+    shippedAt: timestamp('shipped_at', { withTimezone: true, precision: 3, mode: 'date' }),
+    completedAt: timestamp('completed_at', { withTimezone: true, precision: 3, mode: 'date' }),
     taxNpwp: varchar('tax_npwp', { length: 32 }),
     customerNotes: text('customer_notes'),
     adminQuoteNotes: text('admin_quote_notes'),
@@ -127,6 +131,7 @@ export const orders = pgTable(
     uniqueIndex('orders_user_idempotency_uidx').on(table.userId, table.idempotencyKey),
     index('orders_user_created_id_idx').on(table.userId, table.createdAt.desc(), table.id.desc()),
     index('orders_status_created_id_idx').on(table.status, table.createdAt.desc(), table.id.desc()),
+    index('orders_created_id_idx').on(table.createdAt.desc(), table.id.desc()),
     index('orders_shipping_zone_id_idx').on(table.shippingZoneId),
   ],
 ).enableRLS();

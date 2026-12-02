@@ -183,6 +183,13 @@
       "when": 1796110031257,
       "tag": "0025_red_warpath",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796183865509,
+      "tag": "0026_tiny_the_hood",
+      "breakpoints": true
     }
   ]
 }

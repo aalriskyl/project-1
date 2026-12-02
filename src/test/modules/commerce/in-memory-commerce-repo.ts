@@ -8,7 +8,14 @@ import type {
   ShippingZoneRow,
 } from '@/db/schema/commerce.ts';
 import { ConflictError } from '@/lib/shared/errors.ts';
-import type { CartLine, CheckoutProduct, CommerceRepository } from '@/types/commerce.types.ts';
+import type {
+  AdminOrderCustomer,
+  AdminOrdersFilter,
+  AdminOrderWithItems,
+  CartLine,
+  CheckoutProduct,
+  CommerceRepository,
+} from '@/types/commerce.types.ts';
 
 interface StoredCartLine {
   readonly userId: string;
@@ -23,6 +30,7 @@ export interface InMemoryCommerceState {
   readonly orderItems: Map<string, OrderItemRow[]>;
   readonly payments: Map<string, PaymentTransactionRow>;
   readonly carts: Map<string, Map<string, StoredCartLine>>;
+  readonly customers: Map<string, AdminOrderCustomer>;
 }
 
 export function createInMemoryCommerceState(): InMemoryCommerceState {
@@ -33,6 +41,7 @@ export function createInMemoryCommerceState(): InMemoryCommerceState {
     orderItems: new Map(),
     payments: new Map(),
     carts: new Map(),
+    customers: new Map(),
   };
 }
 
@@ -132,6 +141,10 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
     async createOrder(order: NewOrder, items: readonly NewOrderItem[]) {
       const now = new Date();
       const row = {
+        shippingCourier: null,
+        trackingNumber: null,
+        shippedAt: null,
+        completedAt: null,
         ...order,
         createdAt: order.createdAt ?? now,
         updatedAt: order.updatedAt ?? now,
@@ -149,6 +162,10 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       decrementStock(items);
       const now = new Date();
       const row = {
+        shippingCourier: null,
+        trackingNumber: null,
+        shippedAt: null,
+        completedAt: null,
         ...order,
         createdAt: order.createdAt ?? now,
         updatedAt: order.updatedAt ?? now,
@@ -245,7 +262,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       }
     },
 
-    async cancelOrder(orderId, releaseStock) {
+    async cancelOrder(orderId, releaseStock, adminQuoteNotes) {
       const existing = state.orders.get(orderId);
       if (existing === undefined) return null;
       if (releaseStock) {
@@ -266,6 +283,24 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         ...existing,
         status: 'cancelled',
         stockReserved: false,
+        ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
+        updatedAt: new Date(),
+      };
+      state.orders.set(orderId, updated);
+      return updated;
+    },
+
+    async updateOrderFulfillment(orderId, patch) {
+      const existing = state.orders.get(orderId);
+      if (existing === undefined) return null;
+      const updated: OrderRow = {
+        ...existing,
+        status: patch.status,
+        ...(patch.shippingCourier !== undefined ? { shippingCourier: patch.shippingCourier } : {}),
+        ...(patch.trackingNumber !== undefined ? { trackingNumber: patch.trackingNumber } : {}),
+        ...(patch.shippedAt !== undefined ? { shippedAt: patch.shippedAt } : {}),
+        ...(patch.completedAt !== undefined ? { completedAt: patch.completedAt } : {}),
+        ...(patch.adminQuoteNotes !== undefined ? { adminQuoteNotes: patch.adminQuoteNotes } : {}),
         updatedAt: new Date(),
       };
       state.orders.set(orderId, updated);
@@ -305,5 +340,89 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         payment: [...state.payments.values()].reverse().find((p) => p.orderId === order.id) ?? null,
       }));
     },
+
+    async findAdminOrderById(orderId) {
+      const order = state.orders.get(orderId);
+      if (order === undefined) return null;
+      const payment =
+        [...state.payments.values()].reverse().find((p) => p.orderId === orderId) ?? null;
+      return {
+        order,
+        items: state.orderItems.get(orderId) ?? [],
+        payment,
+        customer: state.customers.get(order.userId) ?? null,
+      };
+    },
+
+    async listAdminOrdersCursor(params) {
+      const filtered = filterAdminOrders(state, params);
+      const afterCursor =
+        params.cursor !== undefined
+          ? filtered.filter((order) => {
+              const curTime = params.cursor?.createdAt.getTime() ?? 0;
+              const curId = params.cursor?.id ?? '';
+              return (
+                order.createdAt.getTime() < curTime ||
+                (order.createdAt.getTime() === curTime && order.id < curId)
+              );
+            })
+          : filtered;
+
+      return afterCursor.slice(0, params.limit).map((order): AdminOrderWithItems => ({
+        order,
+        items: state.orderItems.get(order.id) ?? [],
+        payment: [...state.payments.values()].reverse().find((p) => p.orderId === order.id) ?? null,
+        customer: state.customers.get(order.userId) ?? null,
+      }));
+    },
+
+    async listAdminOrdersOffset(params) {
+      const filtered = filterAdminOrders(state, params);
+      const items = filtered
+        .slice(params.offset, params.offset + params.limit)
+        .map((order): AdminOrderWithItems => ({
+          order,
+          items: state.orderItems.get(order.id) ?? [],
+          payment:
+            [...state.payments.values()].reverse().find((p) => p.orderId === order.id) ?? null,
+          customer: state.customers.get(order.userId) ?? null,
+        }));
+      return { items, total: filtered.length };
+    },
   };
+}
+
+function filterAdminOrders(state: InMemoryCommerceState, params: AdminOrdersFilter): OrderRow[] {
+  const qLower = params.query?.trim().toLowerCase();
+  return [...state.orders.values()]
+    .filter((order) => {
+      if (params.statuses !== undefined && params.statuses.length > 0) {
+        if (!params.statuses.includes(order.status)) return false;
+      }
+      if (params.checkoutMode !== undefined && order.checkoutMode !== params.checkoutMode) {
+        return false;
+      }
+      if (params.userId !== undefined && order.userId !== params.userId) return false;
+      if (params.createdFrom !== undefined && order.createdAt < params.createdFrom) return false;
+      if (params.createdTo !== undefined && order.createdAt > params.createdTo) return false;
+      if (qLower !== undefined && qLower.length > 0) {
+        const customer = state.customers.get(order.userId);
+        const haystack = [
+          order.orderNumber,
+          order.shippingRecipient,
+          order.shippingPhone,
+          order.trackingNumber ?? '',
+          customer?.email ?? '',
+          customer?.name ?? '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(qLower)) return false;
+      }
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() || (b.id > a.id ? 1 : b.id < a.id ? -1 : 0),
+    );
 }

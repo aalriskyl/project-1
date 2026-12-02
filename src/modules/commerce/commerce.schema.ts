@@ -1,6 +1,13 @@
 import { z } from '@hono/zod-openapi';
-import { createCursorPageSchema, CursorPaginationQuerySchema } from '@/lib/api/pagination.ts';
+import {
+  AdminPaginationQuerySchema,
+  CreatedFromQuerySchema,
+  CreatedToQuerySchema,
+  createCursorPageSchema,
+  CursorPaginationQuerySchema,
+} from '@/lib/api/pagination.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 
 export const ORDER_STATUSES = [
   'awaiting_quote',
@@ -126,6 +133,10 @@ export const OrderSchema = z
     shippingRecipient: z.string(),
     shippingPhone: z.string(),
     shippingAddress: z.string(),
+    shippingCourier: z.string().nullable().openapi({ example: 'JNE Cargo' }),
+    trackingNumber: z.string().nullable().openapi({ example: 'JNE-CGK-0192837465' }),
+    shippedAt: z.iso.datetime().nullable(),
+    completedAt: z.iso.datetime().nullable(),
     taxNpwp: z.string().nullable(),
     customerNotes: z.string().nullable(),
     adminQuoteNotes: z.string().nullable(),
@@ -184,5 +195,92 @@ export const ApproveQuoteBodySchema = z
     notes: z.string().trim().max(2000).optional(),
   })
   .openapi('ApproveQuoteBody');
+
+export const AdminOrderCustomerSchema = z
+  .object({
+    id: z.uuid(),
+    email: z.email(),
+    name: z.string(),
+    phone: z.string().nullable(),
+  })
+  .openapi('AdminOrderCustomer');
+
+export const AdminOrderSchema = OrderSchema.extend({
+  customer: AdminOrderCustomerSchema.nullable(),
+}).openapi('AdminOrder');
+
+export type AdminOrder = z.infer<typeof AdminOrderSchema>;
+
+export const AdminOrderEnvelopeSchema = createSuccessEnvelopeSchema(
+  AdminOrderSchema,
+  'AdminOrderEnvelope',
+);
+
+export const AdminOrderCursorPageSchema = createCursorPageSchema(
+  AdminOrderSchema,
+  'AdminOrderCursorPage',
+);
+
+export const ListAdminOrdersQuerySchema = AdminPaginationQuerySchema.extend({
+  tab: z
+    .enum(ORDER_TABS)
+    .default('all')
+    .openapi({
+      param: { name: 'tab', in: 'query' },
+      description: 'Tab filter: all, ongoing, completed, cancelled',
+      example: 'all',
+    }),
+  status: z
+    .enum(ORDER_STATUSES)
+    .optional()
+    .openapi({
+      param: { name: 'status', in: 'query' },
+      description: 'Optional exact order status filter (overrides tab when provided)',
+    }),
+  checkoutMode: z
+    .enum(['instant', 'quote'])
+    .optional()
+    .openapi({
+      param: { name: 'checkoutMode', in: 'query' },
+      description: 'Filter by checkout mode (instant or quote)',
+    }),
+  userId: z
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: 'userId', in: 'query' },
+      description: 'Filter orders placed by a specific customer UUID',
+    }),
+  q: SearchQueryParamSchema,
+  createdFrom: CreatedFromQuerySchema,
+  createdTo: CreatedToQuerySchema,
+});
+
+export type ListAdminOrdersQuery = z.infer<typeof ListAdminOrdersQuerySchema>;
+
+export const ADMIN_ORDER_TARGET_STATUSES = [
+  'processing',
+  'shipped',
+  'completed',
+  'cancelled',
+] as const;
+export type AdminOrderTargetStatus = (typeof ADMIN_ORDER_TARGET_STATUSES)[number];
+
+export const UpdateAdminOrderStatusBodySchema = z
+  .strictObject({
+    status: z.enum(ADMIN_ORDER_TARGET_STATUSES).openapi({ example: 'shipped' }),
+    shippingCourier: z.string().trim().min(1).max(80).optional().openapi({ example: 'JNE Cargo' }),
+    trackingNumber: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .openapi({ example: 'JNE-CGK-0192837465' }),
+    notes: z.string().trim().max(2000).optional(),
+  })
+  .openapi('UpdateAdminOrderStatusBody');
+
+export type UpdateAdminOrderStatusBody = z.infer<typeof UpdateAdminOrderStatusBodySchema>;
 
 export const WebhookBodySchema = z.unknown().openapi('PaymentWebhookBody');

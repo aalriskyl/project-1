@@ -5496,6 +5496,157 @@
           "description": "Admin quote approval and invoicing endpoints for B2B quote orders.",
           "item": [
             {
+              "name": "List Admin Orders",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns paginated admin orders', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data).to.be.an('array');",
+                      "  if (json.data.length > 0 && json.data[0].id) {",
+                      "    pm.environment.set('orderId', json.data[0].id);",
+                      "  }",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/commerce/orders?limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "commerce",
+                    "orders"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20",
+                      "description": "Items per page (1..100)"
+                    },
+                    {
+                      "key": "page",
+                      "value": "1",
+                      "description": "Optional 1-based page number (returns total & totalPages)",
+                      "disabled": true
+                    },
+                    {
+                      "key": "tab",
+                      "value": "ongoing",
+                      "description": "Optional tab filter (all, ongoing, completed, cancelled)",
+                      "disabled": true
+                    },
+                    {
+                      "key": "status",
+                      "value": "paid",
+                      "description": "Optional exact status filter (overrides tab)",
+                      "disabled": true
+                    },
+                    {
+                      "key": "checkoutMode",
+                      "value": "instant",
+                      "description": "Optional checkout mode filter (instant or quote)",
+                      "disabled": true
+                    },
+                    {
+                      "key": "userId",
+                      "value": "{{userId}}",
+                      "description": "Optional customer UUID filter",
+                      "disabled": true
+                    },
+                    {
+                      "key": "q",
+                      "value": "ORD-",
+                      "description": "Optional search across orderNumber, recipient, phone, trackingNumber, customer name/email",
+                      "disabled": true
+                    },
+                    {
+                      "key": "createdFrom",
+                      "value": "2026-11-01",
+                      "description": "Optional ISO 8601 start date",
+                      "disabled": true
+                    },
+                    {
+                      "key": "createdTo",
+                      "value": "2026-12-31",
+                      "description": "Optional ISO 8601 end date",
+                      "disabled": true
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "",
+                      "description": "Next cursor from meta.nextCursor",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "List all customer orders for admin fulfillment with cursor or numbered page pagination, tab/status/checkoutMode/userId/date filters, and search."
+              },
+              "response": []
+            },
+            {
+              "name": "Get Admin Order By ID",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns order detail with items', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.id).to.be.a('string');",
+                      "  pm.expect(json.data.items).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/commerce/orders/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "commerce",
+                    "orders",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{orderId}}",
+                      "description": "Order UUIDv7"
+                    }
+                  ]
+                },
+                "description": "Fetch full order detail including customer summary, items, latest payment, and shipping/tracking info."
+              },
+              "response": []
+            },
+            {
               "name": "Approve Quote And Invoice",
               "event": [
                 {
@@ -5561,6 +5712,70 @@
                     }
                   ]
                 }
+              },
+              "response": []
+            },
+            {
+              "name": "Update Order Status & Tracking",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code is 200 OK', () => {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Returns updated order status and tracking', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.data.status).to.eql('shipped');",
+                      "  pm.expect(json.data.shippingCourier).to.be.a('string');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"shipped\",\n  \"shippingCourier\": \"JNE Cargo\",\n  \"trackingNumber\": \"JNE-CGK-0192837465\",\n  \"notes\": \"Dikirim dari gudang Jakarta Utara\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/v1/admin/commerce/orders/:id/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "admin",
+                    "commerce",
+                    "orders",
+                    ":id",
+                    "status"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "{{orderId}}",
+                      "description": "Order UUIDv7"
+                    }
+                  ]
+                },
+                "description": "Update order fulfillment status (processing, shipped, completed, cancelled) with shipping courier and tracking number."
               },
               "response": []
             }

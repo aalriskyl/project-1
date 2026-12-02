@@ -9,6 +9,7 @@ import type {
   ShippingZoneRow,
 } from '@/db/schema/commerce.ts';
 import type { DecodedCursor } from '@/lib/api/pagination.ts';
+import type { CursorListParams, OffsetListParams, OffsetListResult } from '@/types/common.ts';
 
 export interface CheckoutProduct {
   readonly id: string;
@@ -42,10 +43,39 @@ export interface OrderWithItems {
   readonly payment: PaymentTransactionRow | null;
 }
 
+export interface AdminOrderCustomer {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+  readonly phone: string | null;
+}
+
+export interface AdminOrderWithItems extends OrderWithItems {
+  readonly customer: AdminOrderCustomer | null;
+}
+
 export interface ListUserOrdersFilter {
   readonly statuses?: readonly string[];
   readonly limit: number;
   readonly cursor?: DecodedCursor;
+}
+
+export interface AdminOrdersFilter {
+  readonly statuses?: readonly string[];
+  readonly checkoutMode?: 'instant' | 'quote';
+  readonly userId?: string;
+  readonly query?: string;
+  readonly createdFrom?: Date;
+  readonly createdTo?: Date;
+}
+
+export interface UpdateOrderFulfillmentPatch {
+  readonly status: string;
+  readonly shippingCourier?: string | null;
+  readonly trackingNumber?: string | null;
+  readonly shippedAt?: Date | null;
+  readonly completedAt?: Date | null;
+  readonly adminQuoteNotes?: string | null;
 }
 
 /** Data access only. All business rules live in the service layer. */
@@ -99,13 +129,29 @@ export interface CommerceRepository {
   ): Promise<OrderRow>;
   releaseStockForOrder(orderId: string): Promise<void>;
   /** Atomically cancels an order, releases reserved stock when requested, and expires pending payments. */
-  cancelOrder(orderId: string, releaseStock: boolean): Promise<OrderRow | null>;
+  cancelOrder(
+    orderId: string,
+    releaseStock: boolean,
+    adminQuoteNotes?: string | null,
+  ): Promise<OrderRow | null>;
+  updateOrderFulfillment(
+    orderId: string,
+    patch: UpdateOrderFulfillmentPatch,
+  ): Promise<OrderRow | null>;
 
   findOrderForUser(userId: string, orderId: string): Promise<OrderWithItems | null>;
   listOrdersForUser(
     userId: string,
     filter: ListUserOrdersFilter,
   ): Promise<readonly OrderWithItems[]>;
+
+  findAdminOrderById(orderId: string): Promise<AdminOrderWithItems | null>;
+  listAdminOrdersCursor(
+    params: AdminOrdersFilter & CursorListParams,
+  ): Promise<readonly AdminOrderWithItems[]>;
+  listAdminOrdersOffset(
+    params: AdminOrdersFilter & OffsetListParams,
+  ): Promise<OffsetListResult<AdminOrderWithItems>>;
 }
 
 export type { CartItemRow, OrderItemRow, OrderRow, PaymentTransactionRow, ShippingZoneRow };

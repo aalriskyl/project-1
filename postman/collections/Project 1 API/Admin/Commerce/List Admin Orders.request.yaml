@@ -1,0 +1,60 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/commerce/orders?limit=20'
+order: 500
+description: 'List all customer orders for admin fulfillment with cursor or numbered page pagination, tab/status/checkoutMode/userId/date filters, and search.'
+queryParams:
+  - key: limit
+    value: '20'
+    description: Items per page (1..100)
+  - key: page
+    value: '1'
+    disabled: true
+    description: Optional 1-based page number (returns total & totalPages)
+  - key: tab
+    value: ongoing
+    disabled: true
+    description: Optional tab filter (all, ongoing, completed, cancelled)
+  - key: status
+    value: paid
+    disabled: true
+    description: Optional exact status filter (overrides tab)
+  - key: checkoutMode
+    value: instant
+    disabled: true
+    description: Optional checkout mode filter (instant or quote)
+  - key: userId
+    value: '{{userId}}'
+    disabled: true
+    description: Optional customer UUID filter
+  - key: q
+    value: ORD-
+    disabled: true
+    description: Optional search across orderNumber, recipient, phone, trackingNumber, customer name/email
+  - key: createdFrom
+    value: '2026-11-01'
+    disabled: true
+    description: Optional ISO 8601 start date
+  - key: createdTo
+    value: '2026-12-31'
+    disabled: true
+    description: Optional ISO 8601 end date
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Next cursor from meta.nextCursor
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns paginated admin orders', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('orderId', json.data[0].id);
+        }
+      });

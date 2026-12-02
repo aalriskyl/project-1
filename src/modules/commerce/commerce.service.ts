@@ -10,6 +10,7 @@ import {
   decodeCursor,
   DEFAULT_PAGE_SIZE,
   encodeCursor,
+  paginateAdminList,
 } from '@/lib/api/pagination.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import {
@@ -20,18 +21,37 @@ import {
 } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import {
+  type AdminOrder,
+  type ListAdminOrdersQuery,
   type ListOrdersQuery,
   ORDER_STATUSES,
   ORDER_TAB_STATUSES,
   type OrderStatus,
   type PublicOrder,
+  type UpdateAdminOrderStatusBody,
 } from '@/modules/commerce/commerce.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
-import type { CartLine, CommerceRepository, OrderWithItems } from '@/types/commerce.types.ts';
+import type {
+  AdminOrderWithItems,
+  CartLine,
+  CommerceRepository,
+  OrderWithItems,
+} from '@/types/commerce.types.ts';
 import type { PaymentProvider, PaymentStatus, PaymentWebhookEvent } from '@/types/payment.types.ts';
 
 const DEFAULT_INVOICE_TTL_MS = 24 * 60 * 60 * 1_000;
 const CANCELLABLE_STATUSES: ReadonlySet<string> = new Set(['awaiting_quote', 'pending_payment']);
+
+const ADMIN_ALLOWED_TRANSITIONS: Readonly<Record<OrderStatus, readonly string[]>> = {
+  awaiting_quote: ['cancelled'],
+  pending_payment: ['cancelled'],
+  paid: ['processing', 'shipped', 'cancelled'],
+  processing: ['shipped', 'cancelled'],
+  shipped: ['shipped', 'completed'],
+  completed: [],
+  cancelled: [],
+  expired: [],
+};
 
 function asOrderStatus(raw: string): OrderStatus {
   return (ORDER_STATUSES as readonly string[]).includes(raw)
@@ -65,6 +85,10 @@ function serializeOrder(entry: OrderWithItems): PublicOrder {
     shippingRecipient: order.shippingRecipient,
     shippingPhone: order.shippingPhone,
     shippingAddress: order.shippingAddress,
+    shippingCourier: order.shippingCourier,
+    trackingNumber: order.trackingNumber,
+    shippedAt: order.shippedAt !== null ? order.shippedAt.toISOString() : null,
+    completedAt: order.completedAt !== null ? order.completedAt.toISOString() : null,
     taxNpwp: order.taxNpwp,
     customerNotes: order.customerNotes,
     adminQuoteNotes: order.adminQuoteNotes,
@@ -97,6 +121,13 @@ function serializeOrder(entry: OrderWithItems): PublicOrder {
                 : payment.paidAt.toISOString(),
             expiresAt: payment.expiresAt.toISOString(),
           },
+  };
+}
+
+function serializeAdminOrder(entry: AdminOrderWithItems): AdminOrder {
+  return {
+    ...serializeOrder(entry),
+    customer: entry.customer,
   };
 }
 
@@ -152,6 +183,13 @@ export interface CommerceService {
     orderId: string,
     input: QuoteApprovalInput,
   ): Promise<CheckoutResult>;
+  listAdminOrders(actor: AuthUser, query: ListAdminOrdersQuery): Promise<CursorPage<AdminOrder>>;
+  getAdminOrder(actor: AuthUser, orderId: string): Promise<AdminOrder>;
+  updateAdminOrderStatus(
+    actor: AuthUser,
+    orderId: string,
+    input: UpdateAdminOrderStatusBody,
+  ): Promise<AdminOrder>;
 }
 
 function parseWeight(raw: string | null): number {
@@ -459,7 +497,10 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           'INVALID_ORDER_STATE',
         );
       }
-      const updated = await deps.repo.updateOrderStatus(orderId, 'completed');
+      const updated = await deps.repo.updateOrderFulfillment(orderId, {
+        status: 'completed',
+        completedAt: found.order.completedAt ?? now(),
+      });
       if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
       return serializeOrder({ order: updated, items: found.items, payment: found.payment });
     },
@@ -504,6 +545,120 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         items,
       );
       return { order: updated, payment, retryable: payment === null };
+    },
+
+    async listAdminOrders(actor, query) {
+      assertAdminUser(actor);
+      const statuses = query.status !== undefined ? [query.status] : ORDER_TAB_STATUSES[query.tab];
+      const filters = {
+        ...(statuses !== undefined ? { statuses } : {}),
+        ...(query.checkoutMode !== undefined ? { checkoutMode: query.checkoutMode } : {}),
+        ...(query.userId !== undefined ? { userId: query.userId } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+        ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
+        ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),
+      };
+
+      return paginateAdminList({
+        query,
+        listOffset: async ({ limit, offset }) => {
+          const { items, total } = await deps.repo.listAdminOrdersOffset({
+            limit,
+            offset,
+            ...filters,
+          });
+          return {
+            total,
+            items: items.map((entry) => ({
+              id: entry.order.id,
+              createdAt: entry.order.createdAt,
+              entry,
+            })),
+          };
+        },
+        listCursor: async ({ limit, cursor }) => {
+          const rows = await deps.repo.listAdminOrdersCursor({
+            limit,
+            ...(cursor !== undefined ? { cursor } : {}),
+            ...filters,
+          });
+          return rows.map((entry) => ({
+            id: entry.order.id,
+            createdAt: entry.order.createdAt,
+            entry,
+          }));
+        },
+        serialize: (row) => serializeAdminOrder(row.entry),
+      });
+    },
+
+    async getAdminOrder(actor, orderId) {
+      assertAdminUser(actor);
+      const found = await deps.repo.findAdminOrderById(orderId);
+      if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      return serializeAdminOrder(found);
+    },
+
+    async updateAdminOrderStatus(actor, orderId, input) {
+      assertAdminUser(actor);
+      const found = await deps.repo.findAdminOrderById(orderId);
+      if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+
+      const currentStatus = asOrderStatus(found.order.status);
+      const allowedNext = ADMIN_ALLOWED_TRANSITIONS[currentStatus];
+      if (!allowedNext.includes(input.status)) {
+        throw new ConflictError(
+          `Cannot transition order from "${currentStatus}" to "${input.status}"`,
+          'INVALID_ORDER_STATE',
+        );
+      }
+
+      if (input.status === 'shipped') {
+        const resolvedCourier = input.shippingCourier ?? found.order.shippingCourier;
+        if (resolvedCourier === null || resolvedCourier.trim().length === 0) {
+          throw new ValidationError('Shipping courier is required when marking an order shipped', [
+            { field: 'shippingCourier', message: 'Provide shippingCourier when status is shipped' },
+          ]);
+        }
+      }
+
+      if (input.status === 'cancelled') {
+        const cancelled = await deps.repo.cancelOrder(
+          orderId,
+          found.order.stockReserved,
+          input.notes !== undefined ? input.notes : undefined,
+        );
+        if (cancelled === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+        const reloaded = await deps.repo.findAdminOrderById(orderId);
+        return serializeAdminOrder(
+          reloaded ?? {
+            order: cancelled,
+            items: found.items,
+            payment: found.payment,
+            customer: found.customer,
+          },
+        );
+      }
+
+      const timestamp = now();
+      const updated = await deps.repo.updateOrderFulfillment(orderId, {
+        status: input.status,
+        ...(input.shippingCourier !== undefined ? { shippingCourier: input.shippingCourier } : {}),
+        ...(input.trackingNumber !== undefined ? { trackingNumber: input.trackingNumber } : {}),
+        ...(input.notes !== undefined ? { adminQuoteNotes: input.notes } : {}),
+        ...(input.status === 'shipped' ? { shippedAt: found.order.shippedAt ?? timestamp } : {}),
+        ...(input.status === 'completed'
+          ? { completedAt: found.order.completedAt ?? timestamp }
+          : {}),
+      });
+      if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+
+      return serializeAdminOrder({
+        order: updated,
+        items: found.items,
+        payment: found.payment,
+        customer: found.customer,
+      });
     },
   };
 }
