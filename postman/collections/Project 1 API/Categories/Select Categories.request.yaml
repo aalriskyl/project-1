@@ -1,0 +1,31 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/categories/select'
+order: 1100
+auth:
+  type: noauth
+description: 'Lightweight flat list of active categories ({ value, label, slug, parentId }) for UI select dropdowns.'
+queryParams:
+  - key: parentId
+    value: '{{categoryId}}'
+    disabled: true
+    description: Optional parent category UUID filter
+  - key: q
+    value: genset
+    disabled: true
+    description: Optional fuzzy search query
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns category select options', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0) {
+          pm.expect(json.data[0]).to.have.all.keys('value', 'label', 'slug', 'parentId');
+        }
+      });

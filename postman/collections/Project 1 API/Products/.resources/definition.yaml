@@ -1,6 +1,4 @@
 $kind: collection
 name: Products
-description: Zero-join product cards, SKU/FTS search, detail by slug or stable UUID (by-id), optional includes, and batched /compare (?ids= preferred, ?slugs= deprecated).
-order: 4500
-auth:
-  type: noauth
+description: Full Products & Spareparts CRUD — public catalog search/detail/select/compare/recommendations plus admin create, update, delete, spareparts, and bulk operations.
+order: 5000

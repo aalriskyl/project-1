@@ -62,7 +62,13 @@ export interface ArticlesService {
   bulkDeleteArticles(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
 }
 
-export function serializeArticleSummary(row: ArticleSummaryRow): ArticleSummary {
+export function serializeArticleSummary(
+  row: ArticleSummaryRow,
+  options: {
+    readonly relatedProductIds?: readonly string[];
+    readonly relatedProducts?: readonly RelatedProductCard[];
+  } = {},
+): ArticleSummary {
   return {
     id: row.id,
     authorId: row.authorId,
@@ -81,6 +87,8 @@ export function serializeArticleSummary(row: ArticleSummaryRow): ArticleSummary 
     noIndex: row.noIndex,
     ogImageUrl: row.ogImageUrl,
     tags: [...row.tags],
+    relatedProductIds: [...(options.relatedProductIds ?? row.relatedProductIds)],
+    relatedProducts: [...(options.relatedProducts ?? [])],
     isPublished: row.isPublished,
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
@@ -120,9 +128,37 @@ export function createArticlesService(
     }
   }
 
+  async function hydrateArticleSummaries(
+    rows: readonly ArticleSummaryRow[],
+    hydrateOptions: {
+      readonly filterPublicRelatedIds?: boolean;
+      readonly stripPublicFields?: boolean;
+    } = {},
+  ): Promise<ArticleSummary[]> {
+    const allIds = [...new Set(rows.flatMap((row) => row.relatedProductIds))];
+    const resolvedCards =
+      allIds.length > 0 && hasRelatedProductsResolver ? await resolveRelatedProducts(allIds) : [];
+    const cardsById = new Map<string, RelatedProductCard>(
+      resolvedCards.map((card) => [card.id, card]),
+    );
+
+    return rows.map((row) => {
+      const relatedProducts = row.relatedProductIds
+        .map((id) => cardsById.get(id))
+        .filter((card): card is RelatedProductCard => card !== undefined);
+      const relatedProductIds =
+        hydrateOptions.filterPublicRelatedIds === true && hasRelatedProductsResolver
+          ? relatedProducts.map((product) => product.id)
+          : [...row.relatedProductIds];
+
+      const summary = serializeArticleSummary(row, { relatedProductIds, relatedProducts });
+      return hydrateOptions.stripPublicFields === true ? publicView(summary) : summary;
+    });
+  }
+
   async function serializeArticleDetail(
     row: ArticleDetailRow,
-    options?: {
+    detailOptions?: {
       readonly relatedArticles?: readonly ArticleSummaryRow[];
       readonly filterPublicRelatedIds?: boolean;
     },
@@ -130,22 +166,22 @@ export function createArticlesService(
     const relatedProducts =
       row.relatedProductIds.length > 0 ? await resolveRelatedProducts(row.relatedProductIds) : [];
     const relatedProductIds =
-      options?.filterPublicRelatedIds === true && hasRelatedProductsResolver
+      detailOptions?.filterPublicRelatedIds === true && hasRelatedProductsResolver
         ? relatedProducts.map((product) => product.id)
         : [...row.relatedProductIds];
 
+    const relatedArticles =
+      detailOptions?.relatedArticles !== undefined
+        ? await hydrateArticleSummaries(detailOptions.relatedArticles, {
+            filterPublicRelatedIds: true,
+            stripPublicFields: true,
+          })
+        : undefined;
+
     return {
-      ...serializeArticleSummary(row),
+      ...serializeArticleSummary(row, { relatedProductIds, relatedProducts }),
       contentMd: row.contentMd,
-      relatedProductIds,
-      relatedProducts: [...relatedProducts],
-      ...(options?.relatedArticles !== undefined
-        ? {
-            relatedArticles: options.relatedArticles.map((row) =>
-              publicView(serializeArticleSummary(row)),
-            ),
-          }
-        : {}),
+      ...(relatedArticles !== undefined ? { relatedArticles } : {}),
     };
   }
 
@@ -156,6 +192,7 @@ export function createArticlesService(
       const filters = {
         ...(query.tag !== undefined ? { tag: query.tag } : {}),
         ...(query.productId !== undefined ? { productId: query.productId } : {}),
+        ...(query.productIds !== undefined ? { productIds: query.productIds } : {}),
         ...(query.q !== undefined ? { query: query.q } : {}),
       };
 
@@ -165,12 +202,11 @@ export function createArticlesService(
           offset: (query.page - 1) * query.limit,
           ...filters,
         });
-        return buildOffsetPage(
-          items.map((row) => publicView(serializeArticleSummary(row))),
-          total,
-          query.page,
-          query.limit,
-        );
+        const hydrated = await hydrateArticleSummaries(items, {
+          filterPublicRelatedIds: true,
+          stripPublicFields: true,
+        });
+        return buildOffsetPage(hydrated, total, query.page, query.limit);
       }
 
       const decodedCursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
@@ -180,16 +216,21 @@ export function createArticlesService(
         ...filters,
       });
 
-      return buildCursorPage(
+      const rawPage = buildCursorPage(
         rows,
         query.limit,
-        (row) => publicView(serializeArticleSummary(row)),
+        (row) => row,
         (lastItem) =>
           encodeCursor({
             createdAt: lastItem.publishedAt ?? lastItem.createdAt,
             id: lastItem.id,
           }),
       );
+      const hydrated = await hydrateArticleSummaries(rawPage.data, {
+        filterPublicRelatedIds: true,
+        stripPublicFields: true,
+      });
+      return { ...rawPage, data: hydrated };
     },
 
     async getPublishedArticleBySlug(slug: string, query: GetArticleQuery): Promise<ArticleDetail> {
@@ -241,13 +282,14 @@ export function createArticlesService(
         ...(query.isPublished !== undefined ? { isPublished: query.isPublished } : {}),
         ...(query.authorId !== undefined ? { authorId: query.authorId } : {}),
         ...(query.productId !== undefined ? { productId: query.productId } : {}),
+        ...(query.productIds !== undefined ? { productIds: query.productIds } : {}),
         ...(query.q !== undefined ? { query: query.q } : {}),
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
         ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),
       };
 
-      return paginateAdminList({
+      const rawPage = await paginateAdminList({
         query,
         listOffset: ({ limit, offset }) =>
           articlesRepo.listAdminOffset({ limit, offset, ...filters }),
@@ -257,8 +299,12 @@ export function createArticlesService(
             ...(cursor !== undefined ? { cursor } : {}),
             ...filters,
           }),
-        serialize: serializeArticleSummary,
+        serialize: (row) => row,
       });
+      const hydrated = await hydrateArticleSummaries(rawPage.data, {
+        filterPublicRelatedIds: false,
+      });
+      return { ...rawPage, data: hydrated };
     },
 
     async getAdminArticleById(actor: AuthUser, id: string): Promise<ArticleDetail> {

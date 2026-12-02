@@ -334,4 +334,159 @@ describe('Articles HTTP routes (/v1/articles, /v1/admin/articles)', () => {
     expect(restoredArticle.deletedAt).toBeNull();
     expect((await testApp.request(`/v1/articles/${draft.data.slug}`)).status).toBe(200);
   });
+
+  test('supports attaching multiple products, hydrating them in article list responses, and filtering with ?productIds=', async () => {
+    const store = createInMemoryDatastore();
+    store.seedUser({
+      id: adminActor.id,
+      email: adminActor.email,
+      passwordHash: 'hash',
+      displayName: 'SEO Admin',
+      role: 'admin',
+    });
+    const adminToken = (await signAccessToken(adminActor)).token;
+
+    const prodA = {
+      id: '01936c8e-7f2a-7000-8000-000000000601',
+      name: 'Tsuzumi Silent Genset 30 kVA',
+      slug: 'tsuzumi-silent-genset-30-kva',
+      category: { id: '01936c8e-7f2a-7000-8000-000000000701', name: 'Genset', slug: 'genset' },
+      priceIdr: 85_000_000,
+      requiresQuote: false,
+      primaryImageUrl: null,
+      stock: 4,
+    };
+    const prodB = {
+      id: '01936c8e-7f2a-7000-8000-000000000602',
+      name: 'Tsuzumi Concrete Cutter 16 Inch',
+      slug: 'tsuzumi-concrete-cutter-16-inch',
+      category: {
+        id: '01936c8e-7f2a-7000-8000-000000000702',
+        name: 'Konstruksi',
+        slug: 'konstruksi',
+      },
+      priceIdr: 12_500_000,
+      requiresQuote: false,
+      primaryImageUrl: null,
+      stock: 10,
+    };
+    const prodC = {
+      id: '01936c8e-7f2a-7000-8000-000000000603',
+      name: 'Tsuzumi Plate Compactor 90 kg',
+      slug: 'tsuzumi-plate-compactor-90-kg',
+      category: {
+        id: '01936c8e-7f2a-7000-8000-000000000702',
+        name: 'Konstruksi',
+        slug: 'konstruksi',
+      },
+      priceIdr: 9_800_000,
+      requiresQuote: false,
+      primaryImageUrl: null,
+      stock: 6,
+    };
+    const activeCatalog = new Map([
+      [prodA.id, prodA],
+      [prodB.id, prodB],
+      [prodC.id, prodC],
+    ]);
+
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      catalogService: createCatalogService(store.catalogRepo),
+      articlesService: createArticlesService(store.articlesRepo, {
+        resolveRelatedProducts: (ids) =>
+          Promise.resolve(
+            ids
+              .map((id) => activeCatalog.get(id))
+              .filter((item): item is typeof prodA => item !== undefined),
+          ),
+      }),
+      checkReadiness: () => Promise.resolve(true),
+    });
+
+    // Article 1 linked to TWO products (prodA + prodB)
+    const art1Res = await testApp.request('/v1/admin/articles', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        title: 'Panduan Peralatan Proyek Jalan',
+        contentMd: 'Gunakan genset dan concrete cutter secara bersamaan.',
+        relatedProductIds: [prodA.id, prodB.id, prodA.id],
+        isPublished: true,
+      }),
+    });
+    expect(art1Res.status).toBe(201);
+    const art1 = ArticleDetailEnvelopeSchema.parse(await art1Res.json()).data;
+    expect(art1.relatedProductIds).toEqual([prodA.id, prodB.id]);
+    expect(art1.relatedProducts.map((p) => p.id)).toEqual([prodA.id, prodB.id]);
+
+    // Article 2 linked to prodC
+    const art2Res = await testApp.request('/v1/admin/articles', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        title: 'Tips Pemadatan Tanah Aspal',
+        contentMd: 'Pilih plate compactor sesuai bobot proyek.',
+        relatedProductIds: [prodC.id],
+        isPublished: true,
+      }),
+    });
+    expect(art2Res.status).toBe(201);
+    const art2 = ArticleDetailEnvelopeSchema.parse(await art2Res.json()).data;
+
+    // Public list returns relatedProductIds + hydrated relatedProducts for every article
+    const publicListRes = await testApp.request('/v1/articles?limit=10');
+    expect(publicListRes.status).toBe(200);
+    const publicList = ArticleCursorPageSchema.parse(await publicListRes.json());
+    const listedArt1 = publicList.data.find((item) => item.id === art1.id);
+    expect(listedArt1?.relatedProductIds).toEqual([prodA.id, prodB.id]);
+    expect(listedArt1?.relatedProducts.map((p) => p.name)).toEqual([prodA.name, prodB.name]);
+
+    // Multi-product ?productIds= filter matches articles linked to ANY of the given products
+    const multiPublicRes = await testApp.request(`/v1/articles?productIds=${prodB.id},${prodC.id}`);
+    expect(multiPublicRes.status).toBe(200);
+    const multiPublic = ArticleCursorPageSchema.parse(await multiPublicRes.json());
+    expect(multiPublic.data.map((item) => item.id).sort()).toEqual([art1.id, art2.id].sort());
+
+    const onlyArt1Res = await testApp.request(`/v1/articles?productIds=${prodA.id}`);
+    expect(onlyArt1Res.status).toBe(200);
+    const onlyArt1 = ArticleCursorPageSchema.parse(await onlyArt1Res.json());
+    expect(onlyArt1.data.map((item) => item.id)).toEqual([art1.id]);
+
+    // Admin list also hydrates products and filters by ?productIds=
+    const adminMultiRes = await testApp.request(
+      `/v1/admin/articles?productIds=${prodA.id},${prodC.id}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    expect(adminMultiRes.status).toBe(200);
+    const adminMulti = ArticleCursorPageSchema.parse(await adminMultiRes.json());
+    expect(adminMulti.data).toHaveLength(2);
+    expect(adminMulti.data.find((item) => item.id === art1.id)?.relatedProducts).toHaveLength(2);
+
+    // Invalid UUID inside ?productIds= fails with 422
+    const invalidFilterRes = await testApp.request(`/v1/articles?productIds=${prodA.id},not-uuid`);
+    expect(invalidFilterRes.status).toBe(422);
+
+    // Unknown product ID in create/update body fails with 404 PRODUCT_NOT_FOUND
+    const unknownProdRes = await testApp.request('/v1/admin/articles', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        title: 'Artikel Produk Tidak Ada',
+        contentMd: 'Body',
+        relatedProductIds: ['01936c8e-7f2a-7000-8000-000000000999'],
+      }),
+    });
+    expect(unknownProdRes.status).toBe(404);
+  });
 });

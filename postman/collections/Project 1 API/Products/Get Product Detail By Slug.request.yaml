@@ -1,7 +1,9 @@
 $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/products/:slug?include=related'
-order: 2000
+order: 1200
+auth:
+  type: noauth
 description: 'Fetch full product detail by slug. Compatible spareparts and YouTube videos (in media[]) are returned by default; pass ?include=related for recommended products.'
 pathVariables:
   - key: slug

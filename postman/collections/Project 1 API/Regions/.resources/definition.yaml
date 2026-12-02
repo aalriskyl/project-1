@@ -1,6 +1,6 @@
 $kind: collection
 name: Regions
 description: Read-only Indonesian administrative regions (provinces, regencies/cities, districts, villages) seeded from Kepmendagri.
-order: 5750
+order: 12000
 auth:
   type: noauth

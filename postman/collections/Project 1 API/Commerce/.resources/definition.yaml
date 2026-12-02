@@ -1,4 +1,4 @@
 $kind: collection
 name: Commerce
-description: Authenticated shopping cart, idempotent checkout (instant or quote), customer orders, payment retry, and payment provider webhook endpoints.
-order: 5850
+description: Full Cart, Checkout & Orders CRUD — customer cart, checkout, orders, payment webhook, plus admin order management, tracking, and quote approval.
+order: 9000

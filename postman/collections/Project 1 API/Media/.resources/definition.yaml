@@ -1,0 +1,4 @@
+$kind: collection
+name: Media
+description: Presigned media upload flow (request signed URL, PUT file to Storage, complete verification) and orphaned media cleanup.
+order: 11000

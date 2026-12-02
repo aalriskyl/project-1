@@ -204,6 +204,20 @@
       "when": 1796186547706,
       "tag": "0028_black_vertigo",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796195191611,
+      "tag": "0029_tidy_namora",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796195644574,
+      "tag": "0030_mysterious_leopardon",
+      "breakpoints": true
     }
   ]
 }

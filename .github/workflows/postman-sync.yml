@@ -1,0 +1,65 @@
+name: Postman Cloud Sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'postman/**'
+      - '.postman/**'
+      - 'scripts/export-openapi.ts'
+      - 'scripts/export-postman-json.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postman-cloud-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Lint and push workspace to Postman Cloud
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/project_1_test
+      DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/project_1_test
+      CORS_ORIGINS: http://localhost:3000
+      JWT_ACCESS_SECRET: ci-test-secret-key-at-least-32-characters-long
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify OpenAPI snapshot and Postman exports are up to date
+        run: |
+          bun run docs:check
+          bun run docs:postman:check
+
+      - name: Install Postman CLI
+        run: curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sh
+
+      - name: Authenticate Postman CLI
+        env:
+          POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
+        run: |
+          if [ -z "$POSTMAN_API_KEY" ]; then
+            echo "::error::Missing POSTMAN_API_KEY repository secret. Add it in GitHub Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          postman login --with-api-key "$POSTMAN_API_KEY"
+
+      - name: Lint Postman workspace
+        run: postman workspace lint
+
+      - name: Push collection, environments, and OpenAPI spec to Postman Cloud
+        run: postman workspace push --yes -m "CI sync from main (${GITHUB_SHA::7})"

@@ -78,7 +78,7 @@ describe('Postman contracts', () => {
       }
     }
     const complete = requests.get(
-      'collections/Project 1 API/Admin/Media/Complete Media Upload.request.yaml',
+      'collections/Project 1 API/Media/Complete Media Upload.request.yaml',
     );
     expect(complete?.url).toBe('{{baseUrl}}/v1/admin/media/{{uploadId}}/complete');
     const link = requests.get('collections/Project 1 API/Auth/Link Google Account.request.yaml');

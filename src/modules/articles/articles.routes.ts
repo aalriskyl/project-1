@@ -34,7 +34,7 @@ const listPublishedArticlesRoute = createRoute({
   tags: ['Articles'],
   summary: 'List Articles',
   description:
-    'List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, and `?q=` fuzzy search.',
+    'List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.',
   request: {
     query: ListArticlesQuerySchema,
   },
@@ -83,7 +83,7 @@ const listAdminArticlesRoute = createRoute({
   tags: ['Admin - Articles'],
   summary: 'Admin: List Articles',
   description:
-    'List articles (active, inactive, and drafts) with cursor or optional numbered `?page=` pagination, `?status=active|inactive`, `?tag=`, and `?q=` fuzzy search.',
+    'List articles (active, inactive, and drafts) with cursor or optional numbered `?page=` pagination, `?status=active|inactive`, `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.',
   security: [{ BearerAuth: [] }],
   request: {
     query: ListAdminArticlesQuerySchema,

@@ -39,6 +39,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
     noIndex: articles.noIndex,
     ogImageUrl: articles.ogImageUrl,
     tags: articles.tags,
+    relatedProductIds: articles.relatedProductIds,
     isPublished: articles.isPublished,
     isActive: articles.isActive,
     publishedAt: articles.publishedAt,
@@ -50,7 +51,6 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
   const detailColumns = {
     ...summaryColumns,
     contentMd: articles.contentMd,
-    relatedProductIds: articles.relatedProductIds,
   };
 
   function buildAdminFilterConditions(params: AdminArticlesFilter): SQL[] {
@@ -70,6 +70,13 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
     if (params.productId !== undefined) {
       conditions.push(sql`${articles.relatedProductIds} @> ARRAY[${params.productId}]::uuid[]`);
     }
+    if (params.productIds !== undefined && params.productIds.length > 0) {
+      const productIdLiterals = sql.join(
+        params.productIds.map((pid) => sql`${pid}`),
+        sql`, `,
+      );
+      conditions.push(sql`${articles.relatedProductIds} && ARRAY[${productIdLiterals}]::uuid[]`);
+    }
     if (params.query !== undefined) {
       conditions.push(
         buildFuzzySearchCondition({
@@ -84,6 +91,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
   function buildPublishedFilterConditions(params: {
     readonly tag?: string;
     readonly productId?: string;
+    readonly productIds?: readonly string[];
     readonly query?: string;
   }): SQL[] {
     const conditions: SQL[] = [
@@ -97,6 +105,13 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
     }
     if (params.productId !== undefined) {
       conditions.push(sql`${articles.relatedProductIds} @> ARRAY[${params.productId}]::uuid[]`);
+    }
+    if (params.productIds !== undefined && params.productIds.length > 0) {
+      const productIdLiterals = sql.join(
+        params.productIds.map((pid) => sql`${pid}`),
+        sql`, `,
+      );
+      conditions.push(sql`${articles.relatedProductIds} && ARRAY[${productIdLiterals}]::uuid[]`);
     }
     if (params.query !== undefined) {
       conditions.push(
@@ -115,11 +130,13 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       cursor,
       tag,
       productId,
+      productIds,
       query,
     }): Promise<readonly ArticleSummaryRow[]> {
       const conditions = buildPublishedFilterConditions({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
+        ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
       });
       const cursorCond = buildDescCursorCondition(articles.publishedAt, articles.id, cursor);
@@ -136,10 +153,11 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
         .limit(limit);
     },
 
-    async listPublishedOffset({ limit, offset, tag, productId, query }) {
+    async listPublishedOffset({ limit, offset, tag, productId, productIds, query }) {
       const conditions = buildPublishedFilterConditions({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
+        ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
       });
       const whereClause = and(...conditions);
@@ -169,6 +187,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       isPublished,
       authorId,
       productId,
+      productIds,
       query,
       status,
       createdFrom,
@@ -179,6 +198,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
         ...(isPublished !== undefined ? { isPublished } : {}),
         ...(authorId !== undefined ? { authorId } : {}),
         ...(productId !== undefined ? { productId } : {}),
+        ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
         ...(status !== undefined ? { status } : {}),
         ...(createdFrom !== undefined ? { createdFrom } : {}),
@@ -206,6 +226,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       isPublished,
       authorId,
       productId,
+      productIds,
       query,
       status,
       createdFrom,
@@ -216,6 +237,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
         ...(isPublished !== undefined ? { isPublished } : {}),
         ...(authorId !== undefined ? { authorId } : {}),
         ...(productId !== undefined ? { productId } : {}),
+        ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
         ...(status !== undefined ? { status } : {}),
         ...(createdFrom !== undefined ? { createdFrom } : {}),

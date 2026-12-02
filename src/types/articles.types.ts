@@ -18,6 +18,7 @@ export interface ArticleSummaryRow extends SoftDeletableEntity, SeoMetadataRecor
   readonly excerpt: string | null;
   readonly coverImageUrl: string | null;
   readonly tags: string[];
+  readonly relatedProductIds: string[];
   readonly isPublished: boolean;
   readonly publishedAt: Date | null;
 }
@@ -59,6 +60,7 @@ export interface AdminArticlesFilter extends AdminDateListFilter {
   readonly isPublished?: boolean;
   readonly authorId?: string;
   readonly productId?: string;
+  readonly productIds?: readonly string[];
 }
 
 export interface ArticlesRepository {
@@ -66,6 +68,7 @@ export interface ArticlesRepository {
     params: CursorListParams & {
       readonly tag?: string;
       readonly productId?: string;
+      readonly productIds?: readonly string[];
       readonly query?: string;
     },
   ): Promise<readonly ArticleSummaryRow[]>;
@@ -73,6 +76,7 @@ export interface ArticlesRepository {
     params: OffsetListParams & {
       readonly tag?: string;
       readonly productId?: string;
+      readonly productIds?: readonly string[];
       readonly query?: string;
     },
   ): Promise<OffsetListResult<ArticleSummaryRow>>;

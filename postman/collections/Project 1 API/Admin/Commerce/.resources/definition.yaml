@@ -1,4 +1,0 @@
-$kind: collection
-name: Commerce
-description: Admin quote approval and invoicing endpoints for B2B quote orders.
-order: 7000

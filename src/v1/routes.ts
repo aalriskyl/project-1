@@ -22,6 +22,11 @@ import {
   createPublicCatalogRoutes,
 } from '@/modules/catalog/catalog.routes.ts';
 import type { CatalogService } from '@/modules/catalog/catalog.service.ts';
+import {
+  createAdminClientsRoutes,
+  createPublicClientsRoutes,
+} from '@/modules/clients/clients.routes.ts';
+import type { ClientsService } from '@/modules/clients/clients.service.ts';
 import { createAdminMediaRoutes } from '@/modules/media/media.routes.ts';
 import type { MediaService } from '@/modules/media/media.service.ts';
 import {
@@ -47,6 +52,11 @@ import {
 } from '@/modules/commerce/commerce.routes.ts';
 import type { CommerceService } from '@/modules/commerce/commerce.service.ts';
 import {
+  createAdminVouchersRoutes,
+  createPublicVouchersRoutes,
+} from '@/modules/vouchers/vouchers.routes.ts';
+import type { VouchersService } from '@/modules/vouchers/vouchers.service.ts';
+import {
   createAdminWarrantiesRoutes,
   createPublicWarrantiesRoutes,
 } from '@/modules/warranties/warranties.routes.ts';
@@ -63,9 +73,11 @@ export interface V1RoutesDependencies {
   readonly reviewsService: ReviewsService;
   readonly regionsService: RegionsService;
   readonly articlesService: ArticlesService;
+  readonly clientsService: ClientsService;
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
   readonly commerceService: CommerceService;
+  readonly vouchersService: VouchersService;
   readonly warrantiesService: WarrantiesService;
   readonly globalRateLimiter: MiddlewareHandler<AppEnv>;
   readonly authRateLimiter: MiddlewareHandler<AppEnv>;
@@ -89,6 +101,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/products', createProductReviewsRoutes(deps.reviewsService, authGuard))
     .route('/products', createPublicProductsRoutes(deps.productsService))
     .route('/articles', createPublicArticlesRoutes(deps.articlesService))
+    .route('/clients', createPublicClientsRoutes(deps.clientsService))
     .route('/inquiries', createPublicInquiriesRoutes(deps.inquiryService, deps.inquiryRateLimiter))
     .route('/seo', createSeoRoutes(deps.catalogService, deps.seoService))
     .route('/regions', createPublicRegionsRoutes(deps.regionsService))
@@ -96,11 +109,14 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/products', createAdminProductsRoutes(deps.productsService, authGuard))
     .route('/admin/reviews', createAdminReviewsRoutes(deps.reviewsService, authGuard))
     .route('/admin/articles', createAdminArticlesRoutes(deps.articlesService, authGuard))
+    .route('/admin/clients', createAdminClientsRoutes(deps.clientsService, authGuard))
     .route('/admin/inquiries', createAdminInquiriesRoutes(deps.inquiryService, authGuard))
     .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard))
     .route('/', createPublicCommerceRoutes(deps.commerceService, paymentProvider, authGuard))
     .route('/', createCommerceWebhookRoutes(deps.commerceService, paymentProvider))
     .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))
     .route('/warranties', createPublicWarrantiesRoutes(deps.warrantiesService, authGuard))
-    .route('/admin/warranties', createAdminWarrantiesRoutes(deps.warrantiesService, authGuard));
+    .route('/admin/warranties', createAdminWarrantiesRoutes(deps.warrantiesService, authGuard))
+    .route('/vouchers', createPublicVouchersRoutes(deps.vouchersService, authGuard))
+    .route('/admin/vouchers', createAdminVouchersRoutes(deps.vouchersService, authGuard));
 }

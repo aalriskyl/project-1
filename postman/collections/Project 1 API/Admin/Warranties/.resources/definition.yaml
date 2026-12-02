@@ -1,4 +1,0 @@
-$kind: collection
-name: Warranties
-description: Admin endpoints to issue, search, and update customer warranty cards.
-order: 8000

@@ -1,0 +1,22 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/commerce/orders/:id'
+order: 11100
+description: 'Fetch full order detail including customer summary, items, latest payment, and shipping/tracking info.'
+pathVariables:
+  - key: id
+    value: '{{orderId}}'
+    description: Order UUIDv7
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns order detail with items', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+        pm.expect(json.data.items).to.be.an('array');
+      });

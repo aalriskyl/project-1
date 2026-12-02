@@ -1,0 +1,38 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/v1/admin/commerce/orders/:id/quote'
+order: 11300
+headers:
+  - key: Content-Type
+    value: application/json
+pathVariables:
+  - key: id
+    value: '{{orderId}}'
+    description: Order UUIDv7 in awaiting_quote status
+body:
+  type: json
+  content: |-
+    {
+      "shippingIdr": 250000,
+      "discountIdr": 0,
+      "notes": "Ongkir truk ekspedisi Jakarta sudah disetujui."
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns approved order and invoice info', () => {
+        const json = pm.response.json();
+        pm.expect(json.data.order.id).to.be.a('string');
+        if (json.data.payment) {
+          if (json.data.payment.externalInvoiceId) {
+            pm.environment.set('externalInvoiceId', json.data.payment.externalInvoiceId);
+          }
+          if (json.data.payment.idempotencyReference) {
+            pm.environment.set('paymentIdempotencyRef', json.data.payment.idempotencyReference);
+          }
+        }
+      });

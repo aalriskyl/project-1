@@ -1,0 +1,39 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/admin/vouchers'
+order: 2200
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "code": "TSUZUMI50K",
+      "name": "Promo Akhir Tahun Jabodetabek",
+      "validFrom": "2026-12-01",
+      "validUntil": "2026-12-31",
+      "minPurchaseIdr": 500000,
+      "jabodetabekOnly": true,
+      "allowedRegencyCodes": ["31.71", "32.75"],
+      "oneTimePerCustomer": true,
+      "maxTotalUses": 100,
+      "discountType": "fixed",
+      "discountValue": 50000,
+      "freeShipping": true,
+      "status": "active"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 201 Created', () => {
+        pm.response.to.have.status(201);
+      });
+      if (pm.response.code === 201) {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        if (json.data?.id) {
+          pm.environment.set('voucherId', json.data.id);
+        }
+      }

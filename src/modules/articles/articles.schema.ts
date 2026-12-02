@@ -30,6 +30,42 @@ const TagStringSchema = z
   .refine((val) => !hasControlChar(val), 'Tag contains control characters')
   .transform((val) => val.toLowerCase());
 
+const ProductIdsQueryParamSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((raw, ctx) => {
+    const parts = raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    if (parts.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'At least one product UUID must be provided',
+      });
+      return z.NEVER;
+    }
+    const unique = [...new Set(parts)];
+    if (unique.length > 12) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'At most 12 productIds may be provided',
+      });
+      return z.NEVER;
+    }
+    for (const part of unique) {
+      if (!z.uuid().safeParse(part).success) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Invalid product UUID: ${part}`,
+        });
+        return z.NEVER;
+      }
+    }
+    return unique;
+  });
+
 export const RelatedProductCardSchema = z
   .object({
     id: z.uuid(),
@@ -61,6 +97,8 @@ export const ArticleSummarySchema = z
     ...SeoMetadataResponseFields,
     focusKeyword: z.string().nullable().openapi({ example: 'genset silent 30 kva' }),
     tags: z.array(z.string()),
+    relatedProductIds: z.array(z.uuid()),
+    relatedProducts: z.array(RelatedProductCardSchema),
     isPublished: z.boolean(),
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
@@ -75,8 +113,6 @@ export type ArticleSummary = z.infer<typeof ArticleSummarySchema>;
 
 export const ArticleDetailSchema = ArticleSummarySchema.extend({
   contentMd: z.string().openapi({ example: '## Panduan Kapasitas Genset\n\nPilih daya...' }),
-  relatedProductIds: z.array(z.uuid()),
-  relatedProducts: z.array(RelatedProductCardSchema),
   relatedArticles: z.array(ArticleSummarySchema).optional(),
 }).openapi('ArticleDetail');
 
@@ -102,6 +138,12 @@ export const ListArticlesQuerySchema = PublicPaginationQuerySchema.extend({
       param: { name: 'productId', in: 'query' },
       description: 'Filter published articles linked to this product UUID',
     }),
+  productIds: ProductIdsQueryParamSchema.optional().openapi({
+    param: { name: 'productIds', in: 'query' },
+    description:
+      'Comma-separated product UUIDs (up to 12). Matches published articles linked to any of these products.',
+    example: '01936c8e-7f2a-7000-8000-000000000501,01936c8e-7f2a-7000-8000-000000000502',
+  }),
   q: SearchQueryParamSchema,
 });
 
@@ -131,6 +173,12 @@ export const ListAdminArticlesQuerySchema = AdminPaginationQuerySchema.extend({
       param: { name: 'productId', in: 'query' },
       description: 'Filter articles linked to this product UUID',
     }),
+  productIds: ProductIdsQueryParamSchema.optional().openapi({
+    param: { name: 'productIds', in: 'query' },
+    description:
+      'Comma-separated product UUIDs (up to 12). Matches articles linked to any of these products.',
+    example: '01936c8e-7f2a-7000-8000-000000000501,01936c8e-7f2a-7000-8000-000000000502',
+  }),
   q: SearchQueryParamSchema,
   status: StatusFilterQueryParamSchema,
   createdFrom: CreatedFromQuerySchema,
@@ -181,7 +229,11 @@ export const CreateArticleBodySchema = z
     coverImageUrl: AssetImageUrlSchema.nullable().optional(),
     ...SeoMetadataCreateFields,
     tags: UniqueTagsArraySchema.default([]),
-    relatedProductIds: UniqueUuidArraySchema.default([]),
+    relatedProductIds: UniqueUuidArraySchema.default([]).openapi({
+      description:
+        'Array of up to 12 active product UUIDs linked to this article for filtering and cross-selling',
+      example: ['01936c8e-7f2a-7000-8000-000000000501', '01936c8e-7f2a-7000-8000-000000000502'],
+    }),
     isPublished: z.boolean().default(false),
     isActive: z.boolean().optional(),
     status: RecordStatusSchema.optional(),
@@ -199,7 +251,10 @@ export const UpdateArticleBodySchema = z
     coverImageUrl: AssetImageUrlSchema.nullable().optional(),
     ...SeoMetadataUpdateFields,
     tags: UniqueTagsArraySchema.optional(),
-    relatedProductIds: UniqueUuidArraySchema.optional(),
+    relatedProductIds: UniqueUuidArraySchema.optional().openapi({
+      description: 'Replace the linked product UUIDs (up to 12 active products) on this article',
+      example: ['01936c8e-7f2a-7000-8000-000000000501', '01936c8e-7f2a-7000-8000-000000000502'],
+    }),
     isPublished: z.boolean().optional(),
     isActive: z.boolean().optional(),
     status: RecordStatusSchema.optional(),

@@ -1,0 +1,33 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/warranties?status=all&limit=20'
+order: 3000
+queryParams:
+  - key: status
+    value: all
+    description: Effective status filter (all, active, expired, voided)
+  - key: limit
+    value: '20'
+    description: Items per page (1..100, default 20)
+  - key: userId
+    value: ''
+    disabled: true
+    description: Optional customer UUIDv7 filter
+  - key: q
+    value: ''
+    disabled: true
+    description: Optional search by warrantyCode or serialNumber
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns paginated warranties list', () => {
+        const json = pm.response.json();
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('warrantyId', json.data[0].id);
+        }
+      });

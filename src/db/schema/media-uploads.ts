@@ -58,7 +58,7 @@ export const mediaReferences = pgTable(
     index('media_references_owner_idx').on(t.ownerType, t.ownerId),
     check(
       'media_references_owner_type_chk',
-      sql`${t.ownerType} in ('products', 'categories', 'articles', 'uploads')`,
+      sql`${t.ownerType} in ('products', 'categories', 'articles', 'clients', 'uploads')`,
     ),
   ],
 ).enableRLS();

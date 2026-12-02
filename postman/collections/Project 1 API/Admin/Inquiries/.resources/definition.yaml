@@ -1,4 +1,0 @@
-$kind: collection
-name: Inquiries
-description: Admin workflow queue for reviewing and updating RFQ / pre-order statuses.
-order: 6000

@@ -1,7 +1,9 @@
 $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/products/select'
-order: 1500
+order: 1100
+auth:
+  type: noauth
 description: 'Lightweight unpaginated list of active products ({ value, label, slug, sku, productType }) for UI select dropdowns.'
 queryParams:
   - key: type

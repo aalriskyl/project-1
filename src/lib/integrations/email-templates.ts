@@ -33,7 +33,7 @@ function renderActionEmailHtml(params: {
   const footerNote = escapeHtml(params.footerNote);
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -63,7 +63,7 @@ function renderActionEmailHtml(params: {
                 </tr>
               </table>
               <p style="margin:0 0 16px 0;font-size:13px;line-height:1.6;color:#71717a;">${expiryNote}</p>
-              <p style="margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#71717a;">If the button above doesn't work, copy and paste this link into your browser:</p>
+              <p style="margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#71717a;">Jika tombol di atas tidak berfungsi, salin dan tempel tautan berikut ke browser Anda:</p>
               <p style="margin:0 0 24px 0;font-size:12px;line-height:1.5;word-break:break-all;color:#2563eb;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;">${safeUrl}</a></p>
               <hr style="border:none;border-top:1px solid #e4e4e7;margin:24px 0;" />
               <p style="margin:0;font-size:12px;line-height:1.6;color:#a1a1aa;">${footerNote}</p>
@@ -82,30 +82,30 @@ export function buildEmailVerificationTemplate(input: {
   readonly verifyUrl: string;
   readonly expiresInHours: number;
 }): EmailTemplateContent {
-  const expiryLabel = input.expiresInHours === 1 ? '1 hour' : `${input.expiresInHours} hours`;
+  const expiryLabel = `${input.expiresInHours} jam`;
   return {
-    subject: 'Verify your Tsuzumi Japan email address',
+    subject: 'Verifikasi alamat email Tsuzumi Japan Anda',
     text: [
-      `Hello ${input.displayName},`,
+      `Halo ${input.displayName},`,
       '',
-      'Welcome to Tsuzumi Japan! Please confirm your email address to activate your account:',
+      'Selamat datang di Tsuzumi Japan! Silakan konfirmasi alamat email Anda untuk mengaktifkan akun:',
       input.verifyUrl,
       '',
-      `This verification link expires in ${expiryLabel}.`,
+      `Tautan verifikasi ini berlaku selama ${expiryLabel}.`,
       '',
-      'If you did not create an account, you can safely ignore this email.',
+      'Jika Anda tidak merasa membuat akun, Anda dapat mengabaikan email ini.',
     ].join('\n'),
     html: renderActionEmailHtml({
-      preheader: 'Confirm your email address to activate your Tsuzumi Japan account.',
-      heading: 'Verify your email address',
-      greeting: `Hello ${input.displayName},`,
+      preheader: 'Konfirmasi alamat email Anda untuk mengaktifkan akun Tsuzumi Japan.',
+      heading: 'Verifikasi alamat email Anda',
+      greeting: `Halo ${input.displayName},`,
       intro:
-        'Thank you for registering with Tsuzumi Japan. Click the button below to verify your email address and activate your account.',
-      buttonLabel: 'Verify Email Address',
+        'Terima kasih telah mendaftar di Tsuzumi Japan. Klik tombol di bawah ini untuk memverifikasi alamat email dan mengaktifkan akun Anda.',
+      buttonLabel: 'Verifikasi Email',
       actionUrl: input.verifyUrl,
-      expiryNote: `This verification link is valid for ${expiryLabel}.`,
+      expiryNote: `Tautan verifikasi ini berlaku selama ${expiryLabel}.`,
       footerNote:
-        'If you did not create a Tsuzumi Japan account, you can safely ignore this email.',
+        'Jika Anda tidak merasa membuat akun Tsuzumi Japan, Anda dapat mengabaikan email ini.',
     }),
   };
 }
@@ -115,28 +115,28 @@ export function buildPasswordResetTemplate(input: {
   readonly resetUrl: string;
   readonly expiresInMinutes: number;
 }): EmailTemplateContent {
-  const expiryLabel =
-    input.expiresInMinutes === 1 ? '1 minute' : `${input.expiresInMinutes} minutes`;
+  const expiryLabel = `${input.expiresInMinutes} menit`;
   return {
-    subject: 'Reset your Tsuzumi Japan password',
+    subject: 'Reset kata sandi akun Tsuzumi Japan Anda',
     text: [
-      `Hello ${input.displayName},`,
+      `Halo ${input.displayName},`,
       '',
-      `Use the link below to reset your password (valid for ${expiryLabel}):`,
+      `Gunakan tautan di bawah ini untuk mengatur ulang kata sandi Anda (berlaku selama ${expiryLabel}):`,
       input.resetUrl,
       '',
-      'If you did not request this, you can safely ignore this email.',
+      'Jika Anda tidak meminta pengaturan ulang kata sandi, Anda dapat mengabaikan email ini.',
     ].join('\n'),
     html: renderActionEmailHtml({
-      preheader: 'Reset your Tsuzumi Japan account password.',
-      heading: 'Reset your password',
-      greeting: `Hello ${input.displayName},`,
+      preheader: 'Atur ulang kata sandi akun Tsuzumi Japan Anda.',
+      heading: 'Atur ulang kata sandi',
+      greeting: `Halo ${input.displayName},`,
       intro:
-        'We received a request to reset your Tsuzumi Japan password. Click the button below to choose a new password.',
-      buttonLabel: 'Reset Password',
+        'Kami menerima permintaan untuk mengatur ulang kata sandi akun Tsuzumi Japan Anda. Klik tombol di bawah ini untuk membuat kata sandi baru.',
+      buttonLabel: 'Reset Kata Sandi',
       actionUrl: input.resetUrl,
-      expiryNote: `This password reset link is valid for ${expiryLabel}.`,
-      footerNote: 'If you did not request a password reset, you can safely ignore this email.',
+      expiryNote: `Tautan pengaturan ulang kata sandi ini berlaku selama ${expiryLabel}.`,
+      footerNote:
+        'Jika Anda tidak meminta pengaturan ulang kata sandi, Anda dapat mengabaikan email ini.',
     }),
   };
 }

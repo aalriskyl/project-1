@@ -1,0 +1,33 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/v1/admin/vouchers/:id'
+order: 2300
+headers:
+  - key: Content-Type
+    value: application/json
+pathVariables:
+  - key: id
+    value: '{{voucherId}}'
+    description: Voucher UUIDv7
+body:
+  type: json
+  content: |-
+    {
+      "name": "Promo Akhir Tahun Jabodetabek (Updated)",
+      "minPurchaseIdr": 750000,
+      "discountValue": 75000,
+      "freeShipping": true,
+      "status": "active"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns updated voucher envelope', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+      });

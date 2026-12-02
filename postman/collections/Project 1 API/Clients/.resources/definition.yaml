@@ -1,0 +1,4 @@
+$kind: collection
+name: Clients
+description: Full Clients Banner CRUD — public active client banners plus admin list, get, create, update, and soft-delete endpoints. Upload banner images via Media with folder "clients".
+order: 7500

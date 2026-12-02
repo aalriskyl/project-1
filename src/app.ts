@@ -49,6 +49,8 @@ import { createAuthRepository } from '@/modules/auth/auth.repository.ts';
 import { type AuthService, createAuthService } from '@/modules/auth/auth.service.ts';
 import { createCatalogRepository } from '@/modules/catalog/catalog.repository.ts';
 import { type CatalogService, createCatalogService } from '@/modules/catalog/catalog.service.ts';
+import { createClientsRepository } from '@/modules/clients/clients.repository.ts';
+import { type ClientsService, createClientsService } from '@/modules/clients/clients.service.ts';
 import { createMediaRepository } from '@/modules/media/media.repository.ts';
 import { createMediaService, type MediaService } from '@/modules/media/media.service.ts';
 import { createProductsRepository } from '@/modules/products/products.repository.ts';
@@ -70,6 +72,11 @@ import { createRedirectRepository } from '@/modules/seo/redirects.repository.ts'
 import { createSeoService, type SeoService } from '@/modules/seo/seo.service.ts';
 import { createUsersRepository } from '@/modules/users/users.repository.ts';
 import { createUsersService, type UsersService } from '@/modules/users/users.service.ts';
+import { createVouchersRepository } from '@/modules/vouchers/vouchers.repository.ts';
+import {
+  createVouchersService,
+  type VouchersService,
+} from '@/modules/vouchers/vouchers.service.ts';
 import { createWarrantiesRepository } from '@/modules/warranties/warranties.repository.ts';
 import {
   createWarrantiesService,
@@ -126,11 +133,13 @@ export interface AppDependencies {
   readonly reviewsService?: ReviewsService;
   readonly regionsService?: RegionsService;
   readonly articlesService?: ArticlesService;
+  readonly clientsService?: ClientsService;
   readonly inquiryService?: InquiriesService;
   readonly seoService?: SeoService;
   readonly redirectsRepo?: RedirectRepository;
   readonly mediaService?: MediaService;
   readonly commerceService?: CommerceService;
+  readonly vouchersService?: VouchersService;
   readonly warrantiesService?: WarrantiesService;
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
   readonly checkReadiness?: () => Promise<boolean>;
@@ -201,6 +210,11 @@ export function createApp(deps: AppDependencies = {}) {
     });
   const warrantiesService =
     deps.warrantiesService ?? createWarrantiesService(createWarrantiesRepository(db));
+  const vouchersService =
+    deps.vouchersService ?? createVouchersService(createVouchersRepository(db));
+  const clientsService =
+    deps.clientsService ??
+    createClientsService(createClientsRepository(db), { revalidator: activeRevalidator });
   const seoService =
     deps.seoService ??
     createSeoService({
@@ -332,9 +346,11 @@ export function createApp(deps: AppDependencies = {}) {
     reviewsService,
     regionsService,
     articlesService,
+    clientsService,
     seoService,
     mediaService,
     commerceService,
+    vouchersService,
     warrantiesService,
     globalRateLimiter,
     authRateLimiter,

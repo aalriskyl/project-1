@@ -175,7 +175,7 @@ describe('Durable password-reset delivery', () => {
     expect(tokenCalls[0]).toContain('grant_type=refresh_token');
     expect(sendCalls).toHaveLength(2);
     expect(sendCalls[0]?.auth).toBe('Bearer access-token-1');
-    expect(sendCalls[0]?.mime).toContain('Subject: Reset your Tsuzumi Japan password\r\n');
+    expect(sendCalls[0]?.mime).toContain('Subject: Reset kata sandi akun Tsuzumi Japan Anda\r\n');
     expect(sendCalls[1]?.auth).toBe('Bearer access-token-1');
     expect(sendCalls[1]?.mime).toContain('Reply-To: buyer@example.comBcc: evil@attacker.com\r\n');
     expect(sendCalls[1]?.mime).toContain('Subject: =?UTF-8?B?');
@@ -214,8 +214,9 @@ describe('Durable password-reset delivery', () => {
     };
 
     const verifyTpl = buildEmailVerificationTemplate(verifyInput);
-    expect(verifyTpl.subject).toContain('Verify your');
-    expect(verifyTpl.html).toContain('Verify Email Address');
+    expect(verifyTpl.subject).toContain('Verifikasi alamat email');
+    expect(verifyTpl.html).toContain('Verifikasi Email');
+    expect(verifyTpl.html).toContain('lang="id"');
     expect(verifyTpl.html).toContain(
       'href="https://tsuzumi.example.com/auth/verify-email?token=abc&amp;mode=web"',
     );
@@ -228,9 +229,9 @@ describe('Durable password-reset delivery', () => {
       resetUrl: 'https://tsuzumi.example.com/reset-password?token=xyz',
       expiresInMinutes: 30,
     });
-    expect(resetTpl.html).toContain('Reset Password');
+    expect(resetTpl.html).toContain('Reset Kata Sandi');
     expect(resetTpl.html).toContain('Ada &lt;b&gt;Admin&lt;/b&gt;');
-    expect(resetTpl.text).toContain('30 minutes');
+    expect(resetTpl.text).toContain('30 menit');
 
     // Resend provider sends both html and text payloads
     const resendPayloads: Array<Record<string, unknown>> = [];
@@ -249,7 +250,7 @@ describe('Durable password-reset delivery', () => {
     await resend.sendEmailVerificationEmail(verifyInput);
     expect(resendPayloads).toHaveLength(1);
     expect(typeof resendPayloads[0]?.html).toBe('string');
-    expect(String(resendPayloads[0]?.html)).toContain('Verify Email Address');
+    expect(String(resendPayloads[0]?.html)).toContain('Verifikasi Email');
     expect(typeof resendPayloads[0]?.text).toBe('string');
 
     // Gmail provider encodes multipart/alternative MIME with text/plain + text/html parts
@@ -291,7 +292,7 @@ describe('Durable password-reset delivery', () => {
       );
     expect(htmlPartMatch).not.toBeNull();
     const decodedHtml = Buffer.from(htmlPartMatch?.[1] ?? '', 'base64').toString('utf8');
-    expect(decodedHtml).toContain('Verify Email Address');
+    expect(decodedHtml).toContain('Verifikasi Email');
     expect(decodedHtml).toContain('href="https://tsuzumi.example.com/auth/verify-email');
 
     // Outbox v3 encrypt/decrypt round-trip + notifications worker dispatch

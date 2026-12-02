@@ -1,7 +1,9 @@
 $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/products/by-id/:id'
-order: 2500
+order: 1300
+auth:
+  type: noauth
 description: 'Stable UUID lookup for clients that already have an id from list responses or RFQs. Use this instead of re-resolving by slug.'
 pathVariables:
   - key: id

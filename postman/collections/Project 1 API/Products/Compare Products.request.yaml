@@ -1,7 +1,9 @@
 $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/products/compare?ids={{productId}},{{sparepartProductId}}'
-order: 3000
+order: 1400
+auth:
+  type: noauth
 queryParams:
   - key: ids
     value: '{{productId}},{{sparepartProductId}}'

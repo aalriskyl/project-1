@@ -2,6 +2,8 @@ $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/products?limit=20'
 order: 1000
+auth:
+  type: noauth
 queryParams:
   - key: limit
     value: '20'

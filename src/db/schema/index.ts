@@ -1,4 +1,5 @@
 export * from '@/db/schema/articles.ts';
+export * from '@/db/schema/clients.ts';
 export * from '@/db/schema/commerce.ts';
 export * from '@/db/schema/inquiries.ts';
 export * from '@/db/schema/categories.ts';
@@ -13,4 +14,5 @@ export * from '@/db/schema/refresh-tokens.ts';
 export * from '@/db/schema/users.ts';
 export * from '@/db/schema/user-addresses.ts';
 export * from '@/db/schema/mail-outbox.ts';
+export * from '@/db/schema/vouchers.ts';
 export * from '@/db/schema/warranties.ts';

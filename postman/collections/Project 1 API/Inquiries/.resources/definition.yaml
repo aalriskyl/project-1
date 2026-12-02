@@ -1,6 +1,4 @@
 $kind: collection
 name: Inquiries
-description: Public RFQ and pre-order request submission with idempotency protection.
-order: 5500
-auth:
-  type: noauth
+description: Full Inquiries / RFQ CRUD — public RFQ submission plus admin list, status update, and bulk operations.
+order: 8000

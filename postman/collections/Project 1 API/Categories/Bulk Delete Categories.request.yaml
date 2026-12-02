@@ -1,0 +1,27 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/admin/categories/bulk-delete'
+order: 2600
+description: 'Atomically soft-delete up to 100 categories (rejects with 409 if any selected category still has active products or active subcategories outside the batch).'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "ids": ["{{categoryId}}"]
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns bulk delete summary', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.deletedCount).to.be.a('number');
+        pm.expect(json.data.ids).to.be.an('array');
+      });

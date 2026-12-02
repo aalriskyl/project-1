@@ -1,0 +1,4 @@
+$kind: collection
+name: Reviews
+description: Full Product Reviews CRUD — public list, customer create/update/delete, plus admin list, moderation, delete, and bulk operations.
+order: 6000

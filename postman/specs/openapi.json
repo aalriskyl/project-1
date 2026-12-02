@@ -4103,7 +4103,7 @@
           "Articles"
         ],
         "summary": "List Articles",
-        "description": "List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, and `?q=` fuzzy search.",
+        "description": "List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.",
         "operationId": "articlesGet",
         "parameters": [
           {
@@ -4165,6 +4165,18 @@
             "required": false,
             "description": "Filter published articles linked to this product UUID",
             "name": "productId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Comma-separated product UUIDs (up to 12). Matches published articles linked to any of these products.",
+              "example": "01936c8e-7f2a-7000-8000-000000000501,01936c8e-7f2a-7000-8000-000000000502"
+            },
+            "required": false,
+            "description": "Comma-separated product UUIDs (up to 12). Matches published articles linked to any of these products.",
+            "name": "productIds",
             "in": "query"
           },
           {
@@ -4279,6 +4291,84 @@
             "required": false,
             "description": "When true, includes up to 4 related published articles",
             "name": "includeRelated",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/clients": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Active client banners",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Clients"
+        ],
+        "summary": "List Active Client Banners",
+        "description": "List active showcase client banners ordered by `sortOrder` ascending (then newest first) for storefront partner/client logo sections.",
+        "operationId": "clientsGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100,
+              "description": "Maximum active client banners to return (1..100, default 100)",
+              "example": 100
+            },
+            "required": false,
+            "description": "Maximum active client banners to return (1..100, default 100)",
+            "name": "limit",
             "in": "query"
           }
         ]
@@ -8156,7 +8246,7 @@
           "Admin - Articles"
         ],
         "summary": "Admin: List Articles",
-        "description": "List articles (active, inactive, and drafts) with cursor or optional numbered `?page=` pagination, `?status=active|inactive`, `?tag=`, and `?q=` fuzzy search.",
+        "description": "List articles (active, inactive, and drafts) with cursor or optional numbered `?page=` pagination, `?status=active|inactive`, `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.",
         "operationId": "adminarticlesGet",
         "parameters": [
           {
@@ -8247,6 +8337,18 @@
             "required": false,
             "description": "Filter articles linked to this product UUID",
             "name": "productId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Comma-separated product UUIDs (up to 12). Matches articles linked to any of these products.",
+              "example": "01936c8e-7f2a-7000-8000-000000000501,01936c8e-7f2a-7000-8000-000000000502"
+            },
+            "required": false,
+            "description": "Comma-separated product UUIDs (up to 12). Matches articles linked to any of these products.",
+            "name": "productIds",
             "in": "query"
           },
           {
@@ -8947,6 +9049,627 @@
               "format": "uuid"
             },
             "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/v1/admin/clients": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Paginated admin clients list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientCursorPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid pagination or query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Clients"
+        ],
+        "summary": "Admin: List Clients",
+        "description": "List all clients (active and inactive) with cursor or numbered `?page=` pagination, `?status=active|inactive`, and `?q=` name search.",
+        "operationId": "adminclientsGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Opaque cursor returned from the previous page"
+            },
+            "required": false,
+            "description": "Opaque cursor returned from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/RecordStatus"
+                },
+                {
+                  "description": "Filter records by lifecycle status (`active` or `inactive`)"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Filter records by lifecycle status (`active` or `inactive`)",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdTo",
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Client created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Referenced media upload has not been verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Clients"
+        ],
+        "summary": "Admin: Create Client Banner",
+        "description": "Create a client showcase entry with a verified banner image uploaded via `POST /v1/admin/media/upload-url` (`folder: \"clients\"`).",
+        "operationId": "adminclientsPost",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateClientBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/clients/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Client detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Client not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Clients"
+        ],
+        "summary": "Admin: Get Client by ID",
+        "description": "Fetch any client banner record by UUID.",
+        "operationId": "adminclientsGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Client UUIDv7"
+            },
+            "required": true,
+            "description": "Client UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Client updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Client not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Referenced media upload has not been verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Clients"
+        ],
+        "summary": "Admin: Update Client Banner",
+        "description": "Update client name, banner image URL, website URL, display sort order, or active status (can restore soft-deleted entries with `status: \"active\"`).",
+        "operationId": "adminclientsPatchId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Client UUIDv7"
+            },
+            "required": true,
+            "description": "Client UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateClientBody"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Client soft-deleted"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Client not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Clients"
+        ],
+        "summary": "Admin: Delete Client Banner",
+        "description": "Soft-delete a client banner entry.",
+        "operationId": "adminclientsDeleteId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Client UUIDv7"
+            },
+            "required": true,
+            "description": "Client UUIDv7",
             "name": "id",
             "in": "path"
           }
@@ -12105,6 +12828,765 @@
           }
         }
       }
+    },
+    "/v1/vouchers/validate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Voucher is eligible and discount preview calculated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoucherValidationEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Voucher not found or inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error or voucher ineligible (`VOUCHER_INELIGIBLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Vouchers"
+        ],
+        "summary": "Validate Voucher Eligibility & Preview Discount",
+        "description": "Check if a voucher code is valid for the authenticated customer given subtotal, shipping cost, and destination Kabupaten/Kota code, and preview the discount / Free Ongkir amounts.",
+        "operationId": "vouchersPostValidate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateVoucherBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/vouchers": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Paginated admin vouchers list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoucherCursorPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid pagination or filter parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Vouchers"
+        ],
+        "summary": "Admin: List Vouchers",
+        "description": "List vouchers with cursor or numbered `?page=` pagination, `?q=` code/name search, `?status=active|inactive`, `?validity=active|upcoming|expired`, and `?freeShipping=true|false`.",
+        "operationId": "adminvouchersGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Opaque cursor returned from the previous page"
+            },
+            "required": false,
+            "description": "Opaque cursor returned from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/RecordStatus"
+                },
+                {
+                  "description": "Filter records by lifecycle status (`active` or `inactive`)"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Filter records by lifecycle status (`active` or `inactive`)",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "upcoming",
+                "expired"
+              ],
+              "description": "Filter by current validity window (active, upcoming, or expired)"
+            },
+            "required": false,
+            "description": "Filter by current validity window (active, upcoming, or expired)",
+            "name": "validity",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "description": "Filter vouchers by whether Free Ongkir is enabled"
+            },
+            "required": false,
+            "description": "Filter vouchers by whether Free Ongkir is enabled",
+            "name": "freeShipping",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdTo",
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Voucher created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoucherEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Voucher code already exists (`VOUCHER_CODE_ALREADY_EXISTS`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Vouchers"
+        ],
+        "summary": "Admin: Create Voucher",
+        "description": "Create a promotional voucher with validity dates, min purchase, Jabodetabek / Kabupaten area restrictions, 1x per-customer limit, fixed/percentage discount, and/or Free Ongkir.",
+        "operationId": "adminvouchersPost",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVoucherBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/vouchers/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Voucher detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoucherEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Voucher not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Vouchers"
+        ],
+        "summary": "Admin: Get Voucher by ID",
+        "description": "Fetch a single voucher record by UUID.",
+        "operationId": "adminvouchersGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Voucher UUIDv7"
+            },
+            "required": true,
+            "description": "Voucher UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Voucher updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoucherEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Voucher not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Voucher code already exists (`VOUCHER_CODE_ALREADY_EXISTS`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Vouchers"
+        ],
+        "summary": "Admin: Update Voucher",
+        "description": "Update voucher conditions, benefits, validity dates, or active status (can restore soft-deleted vouchers with `status: \"active\"`).",
+        "operationId": "adminvouchersPatchId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Voucher UUIDv7"
+            },
+            "required": true,
+            "description": "Voucher UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVoucherBody"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Voucher soft-deleted"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Voucher not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Vouchers"
+        ],
+        "summary": "Admin: Delete Voucher",
+        "description": "Soft-delete a voucher.",
+        "operationId": "adminvouchersDeleteId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Voucher UUIDv7"
+            },
+            "required": true,
+            "description": "Voucher UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
     }
   },
   "openapi": "3.1.0",
@@ -12199,6 +13681,9 @@
               "ORDER_NOT_FOUND",
               "WARRANTY_NOT_FOUND",
               "WARRANTY_CODE_ALREADY_EXISTS",
+              "VOUCHER_NOT_FOUND",
+              "VOUCHER_CODE_ALREADY_EXISTS",
+              "VOUCHER_INELIGIBLE",
               "PAYLOAD_TOO_LARGE",
               "REQUEST_TIMEOUT",
               "ADMIN_REQUIRED",
@@ -12241,6 +13726,7 @@
               "COMPARE_PRODUCTS_NOT_FOUND",
               "SPAREPART_PRODUCT_NOT_FOUND",
               "ARTICLE_NOT_FOUND",
+              "CLIENT_NOT_FOUND",
               "REGION_NOT_FOUND",
               "REVIEW_NOT_FOUND",
               "REVIEW_ALREADY_EXISTS",
@@ -14836,6 +16322,19 @@
               "type": "string"
             }
           },
+          "relatedProductIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "relatedProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatedProductCard"
+            }
+          },
           "isPublished": {
             "type": "boolean"
           },
@@ -14885,75 +16384,14 @@
           "noIndex",
           "ogImageUrl",
           "tags",
+          "relatedProductIds",
+          "relatedProducts",
           "isPublished",
           "isActive",
           "status",
           "publishedAt",
           "createdAt",
           "updatedAt"
-        ]
-      },
-      "ArticleDetailEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "enum": [
-              true
-            ]
-          },
-          "message": {
-            "type": "string",
-            "deprecated": true,
-            "description": "Human-readable summary; prefer the HTTP status"
-          },
-          "data": {
-            "$ref": "#/components/schemas/ArticleDetail"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ]
-      },
-      "ArticleDetail": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ArticleSummary"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "contentMd": {
-                "type": "string",
-                "example": "## Panduan Kapasitas Genset\n\nPilih daya..."
-              },
-              "relatedProductIds": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                }
-              },
-              "relatedProducts": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/RelatedProductCard"
-                }
-              },
-              "relatedArticles": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ArticleSummary"
-                }
-              }
-            },
-            "required": [
-              "contentMd",
-              "relatedProductIds",
-              "relatedProducts"
-            ]
-          }
         ]
       },
       "RelatedProductCard": {
@@ -14999,6 +16437,144 @@
           "requiresQuote",
           "primaryImageUrl",
           "stock"
+        ]
+      },
+      "ArticleDetailEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ArticleDetail"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "ArticleDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ArticleSummary"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "contentMd": {
+                "type": "string",
+                "example": "## Panduan Kapasitas Genset\n\nPilih daya..."
+              },
+              "relatedArticles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ArticleSummary"
+                }
+              }
+            },
+            "required": [
+              "contentMd"
+            ]
+          }
+        ]
+      },
+      "ClientListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Client"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "Client": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000801"
+          },
+          "name": {
+            "type": "string",
+            "example": "PT Wijaya Karya (Persero) Tbk"
+          },
+          "bannerImageUrl": {
+            "type": "string",
+            "example": "https://your-project.supabase.co/storage/v1/object/public/public-assets/clients/wika-banner.webp"
+          },
+          "websiteUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://www.wika.co.id"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 10
+          },
+          "isActive": {
+            "type": "boolean",
+            "deprecated": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          },
+          "deletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "deprecated": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "bannerImageUrl",
+          "websiteUrl",
+          "sortOrder",
+          "isActive",
+          "status",
+          "createdAt",
+          "updatedAt"
         ]
       },
       "InquiryEnvelope": {
@@ -16658,7 +18234,12 @@
               "format": "uuid"
             },
             "maxItems": 12,
-            "default": []
+            "default": [],
+            "description": "Array of up to 12 active product UUIDs linked to this article for filtering and cross-selling",
+            "example": [
+              "01936c8e-7f2a-7000-8000-000000000501",
+              "01936c8e-7f2a-7000-8000-000000000502"
+            ]
           },
           "isPublished": {
             "type": "boolean",
@@ -16764,10 +18345,187 @@
               "type": "string",
               "format": "uuid"
             },
-            "maxItems": 12
+            "maxItems": 12,
+            "description": "Replace the linked product UUIDs (up to 12 active products) on this article",
+            "example": [
+              "01936c8e-7f2a-7000-8000-000000000501",
+              "01936c8e-7f2a-7000-8000-000000000502"
+            ]
           },
           "isPublished": {
             "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClientCursorPage": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Client"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ]
+      },
+      "ClientEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Client"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CreateClientBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "example": "PT Wijaya Karya (Persero) Tbk"
+          },
+          "bannerImageUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Verified uploaded banner/logo URL from `/v1/admin/media/upload-url` (folder: `clients`)"
+          },
+          "websiteUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri",
+            "example": "https://www.wika.co.id"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0,
+            "example": 10
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "required": [
+          "name",
+          "bannerImageUrl"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateClientBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "bannerImageUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "websiteUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
           },
           "isActive": {
             "type": "boolean"
@@ -17084,7 +18842,8 @@
             "enum": [
               "products",
               "categories",
-              "articles"
+              "articles",
+              "clients"
             ],
             "example": "products"
           },
@@ -18286,6 +20045,513 @@
               "null"
             ],
             "format": "uri"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VoucherValidationEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/VoucherValidationResult"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "VoucherValidationResult": {
+        "type": "object",
+        "properties": {
+          "voucher": {
+            "$ref": "#/components/schemas/Voucher"
+          },
+          "discountIdr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "shippingDiscountIdr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeShipping": {
+            "type": "boolean"
+          },
+          "finalTotalIdr": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "voucher",
+          "discountIdr",
+          "shippingDiscountIdr",
+          "freeShipping",
+          "finalTotalIdr"
+        ]
+      },
+      "Voucher": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000901"
+          },
+          "code": {
+            "type": "string",
+            "example": "TSUZUMI50K"
+          },
+          "name": {
+            "type": "string",
+            "example": "Promo Akhir Tahun Jabodetabek"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validityStatus": {
+            "type": "string",
+            "enum": [
+              "active",
+              "upcoming",
+              "expired"
+            ]
+          },
+          "minPurchaseIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 500000
+          },
+          "jabodetabekOnly": {
+            "type": "boolean",
+            "example": true
+          },
+          "allowedRegencyCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "31.71",
+              "32.75"
+            ]
+          },
+          "oneTimePerCustomer": {
+            "type": "boolean",
+            "example": true
+          },
+          "maxTotalUses": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "example": 100
+          },
+          "usedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0
+          },
+          "discountType": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "percentage",
+              "none"
+            ],
+            "example": "fixed"
+          },
+          "discountValue": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 50000
+          },
+          "maxDiscountIdr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "example": null
+          },
+          "freeShipping": {
+            "type": "boolean",
+            "example": false
+          },
+          "isActive": {
+            "type": "boolean",
+            "deprecated": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          },
+          "deletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "deprecated": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "validFrom",
+          "validUntil",
+          "validityStatus",
+          "minPurchaseIdr",
+          "jabodetabekOnly",
+          "allowedRegencyCodes",
+          "oneTimePerCustomer",
+          "maxTotalUses",
+          "usedCount",
+          "discountType",
+          "discountValue",
+          "maxDiscountIdr",
+          "freeShipping",
+          "isActive",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ValidateVoucherBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "TSUZUMI50K"
+          },
+          "subtotalIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000,
+            "example": 1500000
+          },
+          "shippingIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000,
+            "default": 0,
+            "example": 75000
+          },
+          "regencyCode": {
+            "type": "string",
+            "description": "Customer shipping Kabupaten/Kota code (e.g. `31.71` or `3171`)",
+            "example": "31.71"
+          }
+        },
+        "required": [
+          "code",
+          "subtotalIdr"
+        ],
+        "additionalProperties": false
+      },
+      "VoucherCursorPage": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Voucher"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ]
+      },
+      "VoucherEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Voucher"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CreateVoucherBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "TSUZUMI50K"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "example": "Promo Akhir Tahun Jabodetabek"
+          },
+          "validFrom": {
+            "type": "string",
+            "example": "2026-12-01",
+            "description": "Validity start date (YYYY-MM-DD or ISO datetime)"
+          },
+          "validUntil": {
+            "type": "string",
+            "example": "2026-12-31",
+            "description": "Validity end date (YYYY-MM-DD or ISO datetime, inclusive)"
+          },
+          "minPurchaseIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000,
+            "default": 0
+          },
+          "jabodetabekOnly": {
+            "type": "boolean",
+            "default": false
+          },
+          "allowedRegencyCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "default": [],
+            "description": "Optional list of allowed Kepmendagri Kabupaten/Kota codes (dotted e.g. `31.71` or undotted e.g. `3171`). Empty array means no specific regency list restriction.",
+            "example": [
+              "31.71",
+              "32.75"
+            ]
+          },
+          "oneTimePerCustomer": {
+            "type": "boolean",
+            "default": false
+          },
+          "maxTotalUses": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "maximum": 10000000
+          },
+          "discountType": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "percentage",
+              "none"
+            ],
+            "default": "fixed"
+          },
+          "discountValue": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000,
+            "default": 0
+          },
+          "maxDiscountIdr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "freeShipping": {
+            "type": "boolean",
+            "default": false
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "validFrom",
+          "validUntil"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateVoucherBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "TSUZUMI50K"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "validFrom": {
+            "type": "string",
+            "example": "2026-12-01",
+            "description": "Validity start date (YYYY-MM-DD or ISO datetime)"
+          },
+          "validUntil": {
+            "type": "string",
+            "example": "2026-12-31",
+            "description": "Validity end date (YYYY-MM-DD or ISO datetime, inclusive)"
+          },
+          "minPurchaseIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "jabodetabekOnly": {
+            "type": "boolean"
+          },
+          "allowedRegencyCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "Optional list of allowed Kepmendagri Kabupaten/Kota codes (dotted e.g. `31.71` or undotted e.g. `3171`). Empty array means no specific regency list restriction.",
+            "example": [
+              "31.71",
+              "32.75"
+            ]
+          },
+          "oneTimePerCustomer": {
+            "type": "boolean"
+          },
+          "maxTotalUses": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "maximum": 10000000
+          },
+          "discountType": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "percentage",
+              "none"
+            ]
+          },
+          "discountValue": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "maxDiscountIdr": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "freeShipping": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
           }
         },
         "additionalProperties": false

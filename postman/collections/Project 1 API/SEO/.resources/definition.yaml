@@ -1,0 +1,6 @@
+$kind: collection
+name: SEO
+description: SEO sitemap feeds, JSON-LD structured data, and permanent slug redirects.
+order: 13000
+auth:
+  type: noauth

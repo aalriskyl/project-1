@@ -1,21 +1,21 @@
 # Use this workspace to collaborate
 workspace:
-  id: ff8c61d3-97cb-4d70-88e5-536c0be48c05
+  id: a12276cb-4616-44c4-ad89-affdfb33547e
 resourceNameMappings:
   specs:
-    - ../postman/specs/openapi.json: openapi.json
+    - ../postman/specs/openapi.json: Project 1 API
 
 # Each entry here maps a local resource to one or more corresponding objects in Postman Cloud
 cloudResources:
   collections:
-    ../postman/collections/Project 1 API: 60389906-2968e10f-c4ad-4b1a-a95b-18066c7b3c46
+    ../postman/collections/Project 1 API: 60389906-003901c8-e434-4e5a-a7cc-6c37cd5fb483
   environments:
-    ../postman/environments/Local.environment.yaml: 60389906-2559da5c-ca29-4613-88be-82a210b1bd73
-    ../postman/environments/Token Admin.environment.yaml: 60389906-88a1c3ba-da04-4726-87d3-11815a023df5
+    ../postman/environments/Local.environment.yaml: 60389906-f396abc6-550e-4982-9a99-a14be5144be5
+    ../postman/environments/Token Admin.environment.yaml: 60389906-605c315c-7ce8-4f37-a34b-3a37fe55beeb
   specs:
-    ../postman/specs/openapi.json: 54fb4e51-bfc8-4b24-a4c5-6bc846faeb33
+    ../postman/specs/openapi.json: ed25cbed-cd04-4dbb-9b5a-3b36adb1ee0f
   globals:
-    ../postman/globals/workspace.globals.yaml: 47f1b03d-62f3-4a35-8344-65d6f3ade7e4
+    ../postman/globals/workspace.globals.yaml: 4b3a8bf9-1bfa-4b1b-8e5c-53210d9fb973
 
 # All resources in the `postman/` folder are automatically registered in Local View.
 # Point to additional files outside the `postman/` folder to register them individually. Example:

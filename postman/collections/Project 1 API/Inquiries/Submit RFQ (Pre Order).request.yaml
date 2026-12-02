@@ -2,6 +2,8 @@ $kind: http-request
 method: POST
 url: '{{baseUrl}}/v1/inquiries'
 order: 1000
+auth:
+  type: noauth
 headers:
   - key: Content-Type
     value: application/json

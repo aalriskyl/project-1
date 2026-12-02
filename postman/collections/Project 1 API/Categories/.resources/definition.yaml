@@ -1,0 +1,4 @@
+$kind: collection
+name: Categories
+description: Full Categories CRUD — public tree/detail/select endpoints plus admin list, create, update, delete, and bulk operations.
+order: 4000

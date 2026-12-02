@@ -197,6 +197,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     noIndex: row.noIndex,
     ogImageUrl: row.ogImageUrl,
     tags: [...row.tags],
+    relatedProductIds: [...row.relatedProductIds],
     isPublished: row.isPublished,
     isActive: row.isActive,
     publishedAt: row.publishedAt,
@@ -2067,6 +2068,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
   const queryPublishedArticles = (params: {
     readonly tag?: string;
     readonly productId?: string;
+    readonly productIds?: readonly string[];
     readonly query?: string;
   }) =>
     [...articlesById.values()]
@@ -2074,6 +2076,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         if (!isRecordActive(r) || !r.isPublished || r.publishedAt === null) return false;
         if (params.tag !== undefined && !r.tags.includes(params.tag)) return false;
         if (params.productId !== undefined && !r.relatedProductIds.includes(params.productId)) {
+          return false;
+        }
+        if (
+          params.productIds !== undefined &&
+          params.productIds.length > 0 &&
+          !params.productIds.some((pid) => r.relatedProductIds.includes(pid))
+        ) {
           return false;
         }
         if (
@@ -2097,11 +2106,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       cursor,
       tag,
       productId,
+      productIds,
       query,
     }): Promise<readonly ArticleSummaryRow[]> {
       const published = queryPublishedArticles({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
+        ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
       });
 
@@ -2110,10 +2121,11 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(filtered.slice(0, limit).map(toArticleSummary));
     },
 
-    listPublishedOffset({ limit, offset, tag, productId, query }) {
+    listPublishedOffset({ limit, offset, tag, productId, productIds, query }) {
       const published = queryPublishedArticles({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
+        ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
       });
       return Promise.resolve({
@@ -2129,6 +2141,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       isPublished,
       authorId,
       productId,
+      productIds,
       query,
       status,
       createdFrom,
@@ -2142,6 +2155,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           if (authorId !== undefined && r.authorId !== authorId) return false;
           if (tag !== undefined && !r.tags.includes(tag)) return false;
           if (productId !== undefined && !r.relatedProductIds.includes(productId)) return false;
+          if (
+            productIds !== undefined &&
+            productIds.length > 0 &&
+            !productIds.some((pid) => r.relatedProductIds.includes(pid))
+          ) {
+            return false;
+          }
           if (query !== undefined && !matchesFuzzyInMemory([r.title, r.slug, r.excerpt], query)) {
             return false;
           }
@@ -2161,6 +2181,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       isPublished,
       authorId,
       productId,
+      productIds,
       query,
       status,
       createdFrom,
@@ -2174,6 +2195,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           if (authorId !== undefined && r.authorId !== authorId) return false;
           if (tag !== undefined && !r.tags.includes(tag)) return false;
           if (productId !== undefined && !r.relatedProductIds.includes(productId)) return false;
+          if (
+            productIds !== undefined &&
+            productIds.length > 0 &&
+            !productIds.some((pid) => r.relatedProductIds.includes(pid))
+          ) {
+            return false;
+          }
           if (query !== undefined && !matchesFuzzyInMemory([r.title, r.slug, r.excerpt], query)) {
             return false;
           }

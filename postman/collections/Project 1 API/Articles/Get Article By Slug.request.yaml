@@ -1,7 +1,9 @@
 $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/articles/:slug?includeRelated=true'
-order: 2000
+order: 1100
+auth:
+  type: noauth
 pathVariables:
   - key: slug
     value: cara-memilih-genset-silent-30-kva-vs-50-kva

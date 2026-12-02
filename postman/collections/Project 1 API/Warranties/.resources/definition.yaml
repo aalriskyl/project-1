@@ -1,4 +1,4 @@
 $kind: collection
 name: Warranties
-description: Read-only customer Garansi (warranty cards) endpoints with server-side IDOR checks and computed expiry.
-order: 5900
+description: Full Warranties (Garansi) CRUD — customer read-only cards plus admin list, issue, and update endpoints.
+order: 10000

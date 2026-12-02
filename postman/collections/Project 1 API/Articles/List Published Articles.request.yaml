@@ -2,6 +2,8 @@ $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/articles?limit=10'
 order: 1000
+auth:
+  type: noauth
 queryParams:
   - key: limit
     value: '10'
@@ -12,6 +14,10 @@ queryParams:
     value: '{{productId}}'
     disabled: true
     description: Optional filter for published articles linked to this product UUID
+  - key: productIds
+    value: '{{productId}}'
+    disabled: true
+    description: Optional comma-separated product UUIDs (up to 12); matches articles linked to any of them
   - key: q
     value: genset silent
     disabled: true
