@@ -39,9 +39,17 @@ const sql = postgres(connectionUrl, {
   onnotice: false,
 });
 
+const MIGRATION_ADVISORY_LOCK_KEY = 88421091;
+
 try {
-  await migrate(drizzle(sql), { migrationsFolder: './src/db/migrations' });
-  console.log('Database migrations applied successfully');
+  // Serialize concurrent replica startups so only one replica executes pending DDL.
+  await sql`select pg_advisory_lock(${MIGRATION_ADVISORY_LOCK_KEY})`;
+  try {
+    await migrate(drizzle(sql), { migrationsFolder: './src/db/migrations' });
+    console.log('Database migrations applied successfully');
+  } finally {
+    await sql`select pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY})`;
+  }
 } finally {
   await sql.end({ timeout: 5 });
 }
