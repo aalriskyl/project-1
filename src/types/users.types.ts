@@ -9,13 +9,14 @@ import type {
 } from '@/types/common.ts';
 
 export interface UserEntity extends SoftDeletableEntity {
-  readonly email: string;
+  readonly email: string | null;
   readonly phone: string | null;
   readonly address: string | null;
   readonly displayName: string;
   readonly role: UserRole;
   readonly tokenVersion: number;
   readonly emailVerifiedAt: Date | null;
+  readonly phoneVerifiedAt: Date | null;
 }
 
 export interface UserWithCredentials extends UserEntity {

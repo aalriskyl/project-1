@@ -10,6 +10,7 @@ import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 import { RecordStatusSchema, StatusFilterQueryParamSchema } from '@/lib/api/status.ts';
 import { CityCodeInputSchema } from '@/modules/regions/regions.schema.ts';
+import { JABODETABEK_REGENCY_CODES } from '@/modules/vouchers/vouchers.eligibility.ts';
 
 export const VOUCHER_DISCOUNT_TYPES = ['fixed', 'percentage', 'none'] as const;
 export const VOUCHER_VALIDITY_STATUSES = ['active', 'upcoming', 'expired'] as const;
@@ -182,6 +183,18 @@ export const CreateVoucherBodySchema = z
         code: 'custom',
         path: ['discountValue'],
         message: 'Provide a positive discount or enable freeShipping',
+      });
+    }
+    if (
+      data.jabodetabekOnly &&
+      data.allowedRegencyCodes.length > 0 &&
+      !data.allowedRegencyCodes.some((code) => JABODETABEK_REGENCY_CODES.has(code))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['allowedRegencyCodes'],
+        message:
+          'allowedRegencyCodes contains no Jabodetabek regencies while jabodetabekOnly is enabled',
       });
     }
   })

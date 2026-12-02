@@ -151,8 +151,56 @@ const EnvSchema = z
     PUBLIC_SITE_NAME: z.string().trim().min(1).max(120).default('Tsuzumi Japan'),
     PASSWORD_RESET_TTL_SEC: z.coerce.number().int().min(300).max(86_400).default(1_800),
     EMAIL_VERIFICATION_TTL_SEC: z.coerce.number().int().min(300).max(604_800).default(86_400),
+
+    // WhatsApp OTP provider (`meta` for Meta Cloud API, `fonnte` for Fonnte, `mock` for dev/test).
+    WHATSAPP_PROVIDER: z.enum(['meta', 'fonnte', 'mock']).optional(),
+    WHATSAPP_ALLOW_MOCK: z.enum(['true', 'false']).default('false'),
+    WHATSAPP_META_ACCESS_TOKEN: z.string().min(10).optional(),
+    WHATSAPP_META_PHONE_NUMBER_ID: z
+      .string()
+      .regex(/^\d{5,32}$/, 'WHATSAPP_META_PHONE_NUMBER_ID must be a numeric Meta phone ID')
+      .optional(),
+    WHATSAPP_META_API_VERSION: z
+      .string()
+      .regex(/^v\d+\.\d+$/)
+      .default('v22.0'),
+    WHATSAPP_META_OTP_TEMPLATE_NAME: z.string().trim().min(1).max(128).optional(),
+    WHATSAPP_META_OTP_TEMPLATE_LANG: z.string().trim().min(2).max(16).default('id'),
+    FONNTE_API_TOKEN: z.string().min(8).optional(),
+    WHATSAPP_OTP_TTL_SEC: z.coerce.number().int().min(60).max(900).default(300),
+    WHATSAPP_OTP_MAX_ATTEMPTS: z.coerce.number().int().min(3).max(10).default(5),
   })
   .superRefine((value, ctx) => {
+    if (
+      (value.WHATSAPP_META_ACCESS_TOKEN === undefined) !==
+      (value.WHATSAPP_META_PHONE_NUMBER_ID === undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WHATSAPP_META_ACCESS_TOKEN'],
+        message:
+          'WHATSAPP_META_ACCESS_TOKEN and WHATSAPP_META_PHONE_NUMBER_ID must be set together',
+      });
+    }
+    if (
+      value.WHATSAPP_PROVIDER === 'meta' &&
+      (value.WHATSAPP_META_ACCESS_TOKEN === undefined ||
+        value.WHATSAPP_META_PHONE_NUMBER_ID === undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WHATSAPP_META_ACCESS_TOKEN'],
+        message:
+          'WHATSAPP_META_ACCESS_TOKEN and WHATSAPP_META_PHONE_NUMBER_ID are required when WHATSAPP_PROVIDER=meta',
+      });
+    }
+    if (value.WHATSAPP_PROVIDER === 'fonnte' && value.FONNTE_API_TOKEN === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FONNTE_API_TOKEN'],
+        message: 'FONNTE_API_TOKEN is required when WHATSAPP_PROVIDER=fonnte',
+      });
+    }
     if (
       (value.NEXTJS_REVALIDATE_URL === undefined) !==
       (value.NEXTJS_REVALIDATE_SECRET === undefined)
@@ -214,6 +262,8 @@ const EnvSchema = z
       'RESEND_API_KEY',
       'GMAIL_CLIENT_SECRET',
       'GMAIL_REFRESH_TOKEN',
+      'WHATSAPP_META_ACCESS_TOKEN',
+      'FONNTE_API_TOKEN',
     ] as const) {
       if (value[field] !== undefined && isPlaceholderSecret(value[field])) {
         ctx.addIssue({
@@ -222,6 +272,31 @@ const EnvSchema = z
           message: `${field} must be a high-entropy secret, not a documented placeholder`,
         });
       }
+    }
+    if (value.SUPABASE_URL !== undefined && !value.SUPABASE_URL.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SUPABASE_URL'],
+        message: 'SUPABASE_URL must use https:// in production',
+      });
+    }
+    if (
+      value.NEXTJS_REVALIDATE_URL !== undefined &&
+      !value.NEXTJS_REVALIDATE_URL.startsWith('https://')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['NEXTJS_REVALIDATE_URL'],
+        message: 'NEXTJS_REVALIDATE_URL must use https:// in production',
+      });
+    }
+    if (value.WHATSAPP_PROVIDER === 'mock' && value.WHATSAPP_ALLOW_MOCK !== 'true') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WHATSAPP_PROVIDER'],
+        message:
+          'WHATSAPP_PROVIDER=mock is not allowed in production without WHATSAPP_ALLOW_MOCK=true',
+      });
     }
     if (
       value.PAPER_API_BASE_URL !== undefined &&
@@ -233,7 +308,7 @@ const EnvSchema = z
         message: 'PAPER_API_BASE_URL must use https:// in production',
       });
     }
-    if (value.PAYMENT_PROVIDER === 'paper') {
+    if (value.PAYMENT_PROVIDER === 'paper' || value.PAPER_CLIENT_ID !== undefined) {
       for (const field of [
         'PAPER_CLIENT_ID',
         'PAPER_CLIENT_SECRET',
@@ -243,7 +318,7 @@ const EnvSchema = z
           ctx.addIssue({
             code: 'custom',
             path: [field],
-            message: `${field} is required in production when PAYMENT_PROVIDER=paper`,
+            message: `${field} is required in production when Paper.id is enabled`,
           });
         }
       }
@@ -371,6 +446,39 @@ export function resolveMailProviderKind(environment: Env): 'resend' | 'gmail' | 
 /** Returns `true` when at least one complete transactional mail provider configuration is active. */
 export function isMailDeliveryConfigured(environment: Env): boolean {
   return resolveMailProviderKind(environment) !== null;
+}
+
+/** Resolves the active WhatsApp OTP transport (`'meta' | 'fonnte' | 'mock'`) or `null` when unconfigured. */
+export function resolveWhatsAppProviderKind(environment: Env): 'meta' | 'fonnte' | 'mock' | null {
+  const hasMeta =
+    environment.WHATSAPP_META_ACCESS_TOKEN !== undefined &&
+    environment.WHATSAPP_META_PHONE_NUMBER_ID !== undefined;
+  const hasFonnte = environment.FONNTE_API_TOKEN !== undefined;
+
+  if (environment.WHATSAPP_PROVIDER === 'mock') {
+    if (environment.NODE_ENV === 'production' && environment.WHATSAPP_ALLOW_MOCK !== 'true') {
+      return null;
+    }
+    return 'mock';
+  }
+  if (environment.WHATSAPP_PROVIDER === 'meta') {
+    return hasMeta ? 'meta' : null;
+  }
+  if (environment.WHATSAPP_PROVIDER === 'fonnte') {
+    return hasFonnte ? 'fonnte' : null;
+  }
+  if (hasMeta) {
+    return 'meta';
+  }
+  if (hasFonnte) {
+    return 'fonnte';
+  }
+  return null;
+}
+
+/** Returns `true` when a WhatsApp OTP delivery provider is configured and permitted. */
+export function isWhatsAppDeliveryConfigured(environment: Env): boolean {
+  return resolveWhatsAppProviderKind(environment) !== null;
 }
 
 export const env: Env = parseEnv(process.env);

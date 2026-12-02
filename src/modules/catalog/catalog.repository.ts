@@ -8,6 +8,7 @@ import {
   isNotNull,
   isNull,
   notInArray,
+  or,
   type SQL,
   sql,
 } from 'drizzle-orm';
@@ -91,7 +92,14 @@ export function createCatalogRepository(db: Database): CatalogRepository {
       readonly parentId?: string;
       readonly rootOnly?: boolean;
     }): Promise<readonly CategoryWithParentRow[]> {
-      const conditions: SQL[] = activeRecordConditions(categories);
+      const conditions: SQL[] = [...activeRecordConditions(categories)];
+      const parentActiveCond = or(
+        isNull(categories.parentId),
+        and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+      );
+      if (parentActiveCond !== undefined) {
+        conditions.push(parentActiveCond);
+      }
       if (filter?.parentId !== undefined) {
         conditions.push(eq(categories.parentId, filter.parentId));
       } else if (filter?.rootOnly === true) {
@@ -419,70 +427,112 @@ export function createCatalogRepository(db: Database): CatalogRepository {
       if (ids.length === 0) {
         return [];
       }
-      return db.transaction(async (tx) => {
-        const idList = [...ids];
-        const existing = await tx
-          .select({ id: categories.id })
-          .from(categories)
-          .where(inArray(categories.id, idList));
-        if (existing.length !== idList.length) {
-          throw new NotFoundError('One or more categories were not found', 'CATEGORY_NOT_FOUND');
-        }
-
-        if (patch.isActive === false) {
-          const [activeChild] = await tx
-            .select({ id: categories.id })
+      try {
+        return await db.transaction(async (tx) => {
+          const idList = [...ids];
+          const existing = await tx
+            .select({ id: categories.id, parentId: categories.parentId })
             .from(categories)
-            .where(
-              and(
-                inArray(categories.parentId, idList),
-                notInArray(categories.id, idList),
-                eq(categories.isActive, true),
-                isNull(categories.deletedAt),
-              ),
-            )
-            .limit(1);
-          if (activeChild !== undefined) {
-            throw new ConflictError(
-              'Cannot deactivate a category that still has active subcategories outside this batch',
-              'CATEGORY_HAS_CHILDREN',
-            );
+            .where(inArray(categories.id, idList));
+          if (existing.length !== idList.length) {
+            throw new NotFoundError('One or more categories were not found', 'CATEGORY_NOT_FOUND');
           }
 
-          const [activeProduct] = await tx
-            .select({ id: products.id })
-            .from(products)
-            .where(
-              and(
-                inArray(products.categoryId, idList),
-                eq(products.isActive, true),
-                isNull(products.deletedAt),
+          if (patch.isActive === true) {
+            const idSet = new Set(idList);
+            const externalParentIds = [
+              ...new Set(
+                existing
+                  .map((c) => c.parentId)
+                  .filter((pid): pid is string => pid !== null && !idSet.has(pid)),
               ),
-            )
-            .limit(1);
-          if (activeProduct !== undefined) {
-            throw new ConflictError(
-              'Cannot deactivate a category that still has active assigned products',
-              'CATEGORY_HAS_PRODUCTS',
-            );
+            ];
+            if (externalParentIds.length > 0) {
+              const parents = await tx
+                .select({
+                  id: categories.id,
+                  isActive: categories.isActive,
+                  deletedAt: categories.deletedAt,
+                })
+                .from(categories)
+                .where(inArray(categories.id, externalParentIds));
+              if (
+                parents.length !== externalParentIds.length ||
+                parents.some((p) => !p.isActive || p.deletedAt !== null)
+              ) {
+                throw new ConflictError(
+                  'Cannot activate a subcategory whose parent category is inactive',
+                  'PARENT_CATEGORY_NOT_FOUND',
+                );
+              }
+            }
           }
+
+          if (patch.isActive === false) {
+            const [activeChild] = await tx
+              .select({ id: categories.id })
+              .from(categories)
+              .where(
+                and(
+                  inArray(categories.parentId, idList),
+                  notInArray(categories.id, idList),
+                  eq(categories.isActive, true),
+                  isNull(categories.deletedAt),
+                ),
+              )
+              .limit(1);
+            if (activeChild !== undefined) {
+              throw new ConflictError(
+                'Cannot deactivate a category that still has active subcategories outside this batch',
+                'CATEGORY_HAS_CHILDREN',
+              );
+            }
+
+            const [activeProduct] = await tx
+              .select({ id: products.id })
+              .from(products)
+              .where(
+                and(
+                  inArray(products.categoryId, idList),
+                  eq(products.isActive, true),
+                  isNull(products.deletedAt),
+                ),
+              )
+              .limit(1);
+            if (activeProduct !== undefined) {
+              throw new ConflictError(
+                'Cannot deactivate a category that still has active assigned products',
+                'CATEGORY_HAS_PRODUCTS',
+              );
+            }
+          }
+
+          return tx
+            .update(categories)
+            .set({
+              ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
+              ...(patch.isActive !== undefined
+                ? {
+                    isActive: patch.isActive,
+                    deletedAt: patch.isActive
+                      ? null
+                      : sql`coalesce(${categories.deletedAt}, ${now})`,
+                  }
+                : {}),
+              updatedAt: now,
+            })
+            .where(inArray(categories.id, idList))
+            .returning({ id: categories.id, slug: categories.slug });
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError(
+            'An active category with this slug already exists',
+            'SLUG_ALREADY_EXISTS',
+          );
         }
-
-        return tx
-          .update(categories)
-          .set({
-            ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
-            ...(patch.isActive !== undefined
-              ? {
-                  isActive: patch.isActive,
-                  deletedAt: patch.isActive ? null : sql`coalesce(${categories.deletedAt}, ${now})`,
-                }
-              : {}),
-            updatedAt: now,
-          })
-          .where(inArray(categories.id, idList))
-          .returning({ id: categories.id, slug: categories.slug });
-      });
+        throw err;
+      }
     },
 
     async bulkSoftDeleteByIds(ids, now) {
@@ -490,15 +540,21 @@ export function createCatalogRepository(db: Database): CatalogRepository {
     },
 
     async listSitemapIndex() {
+      const parentActiveCategoryCond = or(
+        isNull(categories.parentId),
+        and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+      );
       const [categoryRows, productRows, articleRows] = await Promise.all([
         db
           .select({ slug: categories.slug, updatedAt: categories.updatedAt })
           .from(categories)
+          .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
           .where(
             and(
               isNull(categories.deletedAt),
               eq(categories.isActive, true),
               eq(categories.noIndex, false),
+              parentActiveCategoryCond,
             ),
           )
           .orderBy(asc(categories.sortOrder), asc(categories.id))
@@ -506,11 +562,16 @@ export function createCatalogRepository(db: Database): CatalogRepository {
         db
           .select({ slug: products.slug, updatedAt: products.updatedAt })
           .from(products)
+          .innerJoin(categories, eq(products.categoryId, categories.id))
+          .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
           .where(
             and(
               isNull(products.deletedAt),
               eq(products.isActive, true),
               eq(products.noIndex, false),
+              isNull(categories.deletedAt),
+              eq(categories.isActive, true),
+              parentActiveCategoryCond,
             ),
           )
           .orderBy(desc(products.createdAt), desc(products.id))
@@ -538,16 +599,22 @@ export function createCatalogRepository(db: Database): CatalogRepository {
     },
 
     async listSitemapPage(type, cursor, limit) {
+      const parentActiveCategoryCond = or(
+        isNull(categories.parentId),
+        and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+      );
       const rows =
         type === 'category'
           ? await db
               .select({ slug: categories.slug, updatedAt: categories.updatedAt })
               .from(categories)
+              .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
               .where(
                 and(
                   isNull(categories.deletedAt),
                   eq(categories.isActive, true),
                   eq(categories.noIndex, false),
+                  parentActiveCategoryCond,
                   cursor === undefined ? undefined : gt(categories.slug, cursor),
                 ),
               )
@@ -557,11 +624,16 @@ export function createCatalogRepository(db: Database): CatalogRepository {
             ? await db
                 .select({ slug: products.slug, updatedAt: products.updatedAt })
                 .from(products)
+                .innerJoin(categories, eq(products.categoryId, categories.id))
+                .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
                 .where(
                   and(
                     isNull(products.deletedAt),
                     eq(products.isActive, true),
                     eq(products.noIndex, false),
+                    isNull(categories.deletedAt),
+                    eq(categories.isActive, true),
+                    parentActiveCategoryCond,
                     cursor === undefined ? undefined : gt(products.slug, cursor),
                   ),
                 )

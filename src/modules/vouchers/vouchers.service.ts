@@ -3,7 +3,7 @@ import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
-import { AppError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
   CreateVoucherBody,
@@ -20,23 +20,12 @@ import type {
   VoucherValidityFilter,
 } from '@/types/vouchers.types.ts';
 
-/** Official Kepmendagri level-2 Kabupaten/Kota codes covering Jabodetabek. */
-export const JABODETABEK_REGENCY_CODES: ReadonlySet<string> = new Set([
-  '31.01', // Kab. Administrasi Kepulauan Seribu
-  '31.71', // Kota Administrasi Jakarta Pusat
-  '31.72', // Kota Administrasi Jakarta Utara
-  '31.73', // Kota Administrasi Jakarta Barat
-  '31.74', // Kota Administrasi Jakarta Selatan
-  '31.75', // Kota Administrasi Jakarta Timur
-  '32.01', // Kab. Bogor
-  '32.16', // Kab. Bekasi
-  '32.71', // Kota Bogor
-  '32.75', // Kota Bekasi
-  '32.76', // Kota Depok
-  '36.03', // Kab. Tangerang
-  '36.71', // Kota Tangerang
-  '36.74', // Kota Tangerang Selatan
-]);
+import {
+  evaluateVoucherBenefit,
+  JABODETABEK_REGENCY_CODES,
+} from '@/modules/vouchers/vouchers.eligibility.ts';
+
+export { JABODETABEK_REGENCY_CODES };
 
 export interface VouchersService {
   listAdminVouchers(actor: AuthUser, query: ListAdminVouchersQuery): Promise<CursorPage<Voucher>>;
@@ -281,91 +270,25 @@ export function createVouchersService(
         throw new NotFoundError('Voucher not found', 'VOUCHER_NOT_FOUND');
       }
 
-      if (now.getTime() < voucher.validFrom.getTime()) {
-        throw new AppError(422, 'VOUCHER_INELIGIBLE', 'Voucher belum berlaku');
-      }
-      if (now.getTime() > voucher.validUntil.getTime()) {
-        throw new AppError(422, 'VOUCHER_INELIGIBLE', 'Masa berlaku voucher sudah berakhir');
-      }
-      if (voucher.maxTotalUses !== null && voucher.usedCount >= voucher.maxTotalUses) {
-        throw new AppError(422, 'VOUCHER_INELIGIBLE', 'Kuota voucher sudah habis');
-      }
-      if (input.subtotalIdr < voucher.minPurchaseIdr) {
-        throw new AppError(
-          422,
-          'VOUCHER_INELIGIBLE',
-          `Minimal pembelian untuk voucher ini adalah Rp ${voucher.minPurchaseIdr.toLocaleString('id-ID')}`,
-        );
-      }
+      const previousUses = voucher.oneTimePerCustomer
+        ? await vouchersRepo.countCustomerRedemptions(voucher.id, actor.id)
+        : 0;
 
-      if (voucher.jabodetabekOnly) {
-        if (input.regencyCode === undefined) {
-          throw new AppError(
-            422,
-            'VOUCHER_INELIGIBLE',
-            'Pilih alamat pengiriman terlebih dahulu (voucher khusus area Jabodetabek)',
-          );
-        }
-        if (!JABODETABEK_REGENCY_CODES.has(input.regencyCode)) {
-          throw new AppError(
-            422,
-            'VOUCHER_INELIGIBLE',
-            'Voucher ini hanya berlaku untuk area Jabodetabek',
-          );
-        }
-      }
-
-      if (voucher.allowedRegencyCodes.length > 0) {
-        if (input.regencyCode === undefined) {
-          throw new AppError(
-            422,
-            'VOUCHER_INELIGIBLE',
-            'Pilih alamat pengiriman terlebih dahulu untuk memverifikasi cakupan daerah voucher',
-          );
-        }
-        if (!voucher.allowedRegencyCodes.includes(input.regencyCode)) {
-          throw new AppError(
-            422,
-            'VOUCHER_INELIGIBLE',
-            'Voucher ini tidak berlaku untuk wilayah pengiriman Anda',
-          );
-        }
-      }
-
-      if (voucher.oneTimePerCustomer) {
-        const previousUses = await vouchersRepo.countCustomerRedemptions(voucher.id, actor.id);
-        if (previousUses > 0) {
-          throw new AppError(
-            422,
-            'VOUCHER_INELIGIBLE',
-            'Voucher ini maksimal digunakan 1x per customer',
-          );
-        }
-      }
-
-      const discountType = toDiscountType(voucher.discountType);
-      let rawDiscount = 0;
-      if (discountType === 'fixed') {
-        rawDiscount = voucher.discountValue;
-      } else if (discountType === 'percentage') {
-        rawDiscount = Math.floor((input.subtotalIdr * voucher.discountValue) / 100);
-        if (voucher.maxDiscountIdr !== null) {
-          rawDiscount = Math.min(rawDiscount, voucher.maxDiscountIdr);
-        }
-      }
-      const discountIdr = Math.min(rawDiscount, input.subtotalIdr);
-      const shippingDiscountIdr = voucher.freeShipping ? input.shippingIdr : 0;
-      const finalTotalIdr = Math.max(
-        0,
-        input.subtotalIdr - discountIdr + (input.shippingIdr - shippingDiscountIdr),
-      );
+      const benefit = evaluateVoucherBenefit({
+        voucher,
+        now,
+        subtotalIdr: input.subtotalIdr,
+        shippingIdr: input.shippingIdr,
+        ...(input.regencyCode !== undefined ? { regencyCode: input.regencyCode } : {}),
+        previousCustomerUses: previousUses,
+      });
 
       return {
         voucher: publicView(serializeVoucher(voucher, now)),
-        discountIdr,
-        shippingDiscountIdr,
-        freeShipping: voucher.freeShipping,
-        finalTotalIdr,
+        discountIdr: benefit.discountIdr,
+        shippingDiscountIdr: benefit.shippingDiscountIdr,
+        freeShipping: benefit.freeShipping,
+        finalTotalIdr: benefit.finalTotalIdr,
       };
     },
   };

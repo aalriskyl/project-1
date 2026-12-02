@@ -8,6 +8,7 @@ import { startMaintenanceWorker } from '@/lib/integrations/maintenance-worker.ts
 import { startMailWorker } from '@/lib/integrations/mail-worker.ts';
 import { mailProvider } from '@/lib/integrations/mailer.ts';
 import { createAuthRepository } from '@/modules/auth/auth.repository.ts';
+import { createCommerceRepository } from '@/modules/commerce/commerce.repository.ts';
 import { createNotificationsRepository } from '@/modules/notifications/notifications.repository.ts';
 import { createNotificationsService } from '@/modules/notifications/notifications.service.ts';
 
@@ -27,6 +28,7 @@ const server = Bun.serve({
 
 const notificationsRepo = createNotificationsRepository(db);
 const authRepo = createAuthRepository(db);
+const commerceRepo = createCommerceRepository(db);
 
 const stopMailWorker =
   env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined && isMailDeliveryConfigured(env)
@@ -42,35 +44,77 @@ const stopMailWorker =
     : async (): Promise<void> => {};
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
+const ORDER_EXPIRY_TTL_MS = 24 * 60 * 60 * 1_000;
+const ORDER_EXPIRY_SWEEP_INTERVAL_MS = 5 * 60 * 1_000;
 const PRUNE_BATCH_SIZE = 500;
+const ORDER_EXPIRY_BATCH_SIZE = 50;
 const MAX_PRUNE_BATCHES_PER_SWEEP = 5;
+
+const stopOrderExpiryWorker = startMaintenanceWorker(
+  async () => {
+    let totalExpired = 0;
+    for (let i = 0; i < MAX_PRUNE_BATCHES_PER_SWEEP; i += 1) {
+      const expired = await commerceRepo.expireOverdueOrders(
+        new Date(),
+        ORDER_EXPIRY_TTL_MS,
+        ORDER_EXPIRY_BATCH_SIZE,
+      );
+      totalExpired += expired;
+      if (expired < ORDER_EXPIRY_BATCH_SIZE) break;
+    }
+    if (totalExpired > 0) {
+      logger.info(
+        { ordersExpired: totalExpired },
+        'order expiry sweep released overdue pending orders',
+      );
+    }
+  },
+  logger,
+  { intervalMs: ORDER_EXPIRY_SWEEP_INTERVAL_MS },
+);
 
 const stopMaintenanceWorker = startMaintenanceWorker(async () => {
   const cutoff = new Date(Date.now() - RETENTION_MS);
   let totalRefreshDeleted = 0;
   let totalResetDeleted = 0;
+  let totalVerificationDeleted = 0;
+  let totalWhatsappOtpDeleted = 0;
   let totalOutboxDeleted = 0;
 
   for (let i = 0; i < MAX_PRUNE_BATCHES_PER_SWEEP; i += 1) {
     const authRes = await authRepo.pruneExpiredAuthRecords(cutoff, PRUNE_BATCH_SIZE);
     const outboxDeleted = await notificationsRepo.pruneFinished(cutoff, PRUNE_BATCH_SIZE);
+    const verificationDeleted = authRes.emailVerificationTokensDeleted ?? 0;
+    const whatsappOtpDeleted = authRes.whatsappOtpTokensDeleted ?? 0;
     totalRefreshDeleted += authRes.refreshTokensDeleted;
     totalResetDeleted += authRes.passwordResetTokensDeleted;
+    totalVerificationDeleted += verificationDeleted;
+    totalWhatsappOtpDeleted += whatsappOtpDeleted;
     totalOutboxDeleted += outboxDeleted;
     if (
       authRes.refreshTokensDeleted < PRUNE_BATCH_SIZE &&
       authRes.passwordResetTokensDeleted < PRUNE_BATCH_SIZE &&
+      verificationDeleted < PRUNE_BATCH_SIZE &&
+      whatsappOtpDeleted < PRUNE_BATCH_SIZE &&
       outboxDeleted < PRUNE_BATCH_SIZE
     ) {
       break;
     }
   }
 
-  if (totalRefreshDeleted > 0 || totalResetDeleted > 0 || totalOutboxDeleted > 0) {
+  if (
+    totalRefreshDeleted > 0 ||
+    totalResetDeleted > 0 ||
+    totalVerificationDeleted > 0 ||
+    totalWhatsappOtpDeleted > 0 ||
+    totalOutboxDeleted > 0
+  ) {
     logger.info(
       {
         refreshTokensDeleted: totalRefreshDeleted,
         passwordResetTokensDeleted: totalResetDeleted,
+        emailVerificationTokensDeleted: totalVerificationDeleted,
+        whatsappOtpTokensDeleted: totalWhatsappOtpDeleted,
         mailOutboxDeleted: totalOutboxDeleted,
       },
       'maintenance prune sweep deleted expired records',
@@ -122,6 +166,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   const steps: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     ['drainHttpServer', drainHttpServer],
     ['stopMailWorker', stopMailWorker],
+    ['stopOrderExpiryWorker', stopOrderExpiryWorker],
     ['stopMaintenanceWorker', stopMaintenanceWorker],
     ['drainRevalidateRequests', () => drainRevalidateRequests(3_000)],
     ['closeRedis', closeRedis],

@@ -291,7 +291,8 @@ export function createSupabaseStorageProvider(
           await response.body?.cancel();
           throw new Error('Storage did not honor bounded range');
         }
-        if (head.headers.get('etag') !== response.headers.get('etag')) {
+        const headEtag = head.headers.get('etag');
+        if (headEtag === null || headEtag !== response.headers.get('etag')) {
           await response.body.cancel();
           throw new ConflictError('File changed during verification', 'MEDIA_UPLOAD_MISMATCH');
         }

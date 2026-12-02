@@ -66,8 +66,9 @@ import {
   createPublicWarrantiesRoutes,
 } from '@/modules/warranties/warranties.routes.ts';
 import type { WarrantiesService } from '@/modules/warranties/warranties.service.ts';
-import { paymentProvider } from '@/lib/integrations/payment/index.ts';
+import { paymentProvider as defaultPaymentProvider } from '@/lib/integrations/payment/index.ts';
 import type { AppEnv } from '@/types/app.ts';
+import type { PaymentProvider } from '@/types/payment.types.ts';
 
 export interface V1RoutesDependencies {
   readonly authService: AuthService;
@@ -83,6 +84,7 @@ export interface V1RoutesDependencies {
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
   readonly commerceService: CommerceService;
+  readonly paymentProvider?: PaymentProvider;
   readonly vouchersService: VouchersService;
   readonly warrantiesService: WarrantiesService;
   readonly globalRateLimiter: MiddlewareHandler<AppEnv>;
@@ -95,6 +97,7 @@ export interface V1RoutesDependencies {
 export function createV1Routes(deps: V1RoutesDependencies) {
   const v1 = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
   const authGuard = deps.authMiddleware ?? requireAuth;
+  const activePaymentProvider = deps.paymentProvider ?? defaultPaymentProvider;
 
   v1.use('*', deps.globalRateLimiter);
   v1.use('*', rejectControlChars);
@@ -120,11 +123,14 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/clients', createAdminClientsRoutes(deps.clientsService, authGuard))
     .route('/admin/inquiries', createAdminInquiriesRoutes(deps.inquiryService, authGuard))
     .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard))
-    .route('/', createPublicCommerceRoutes(deps.commerceService, paymentProvider, authGuard))
-    .route('/', createCommerceWebhookRoutes(deps.commerceService, paymentProvider))
+    .route('/', createPublicCommerceRoutes(deps.commerceService, authGuard))
+    .route('/', createCommerceWebhookRoutes(deps.commerceService, activePaymentProvider))
     .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))
     .route('/warranties', createPublicWarrantiesRoutes(deps.warrantiesService, authGuard))
     .route('/admin/warranties', createAdminWarrantiesRoutes(deps.warrantiesService, authGuard))
-    .route('/vouchers', createPublicVouchersRoutes(deps.vouchersService, authGuard))
+    .route(
+      '/vouchers',
+      createPublicVouchersRoutes(deps.vouchersService, authGuard, deps.authRateLimiter),
+    )
     .route('/admin/vouchers', createAdminVouchersRoutes(deps.vouchersService, authGuard));
 }

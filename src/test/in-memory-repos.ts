@@ -8,6 +8,8 @@ import type { MediaUploadRow } from '@/db/schema/media-uploads.ts';
 import type { PasswordResetTokenRow } from '@/db/schema/password-reset-tokens.ts';
 import type { NewProductReviewRow, ProductReviewRow } from '@/db/schema/product-reviews.ts';
 import type { ProductRow } from '@/db/schema/products.ts';
+import type { WhatsappOtpTokenRow } from '@/db/schema/whatsapp-otp-tokens.ts';
+import { hashWhatsAppOtp, verifyHashTimingSafe } from '@/lib/auth/crypto.ts';
 import { extractReferencedObjectPaths } from '@/lib/shared/asset-url.ts';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors.ts';
 import { computeRelevanceScore, matchesFuzzyInMemory } from '@/lib/api/search.ts';
@@ -108,7 +110,7 @@ export interface InMemoryDatastore {
   readonly mediaRepo: MediaRepository;
   seedUser(params: {
     readonly id: string;
-    readonly email: string;
+    readonly email: string | null;
     readonly passwordHash: string | null;
     readonly googleSub?: string | null;
     readonly phone?: string | null;
@@ -117,6 +119,7 @@ export interface InMemoryDatastore {
     readonly role?: UserRole;
     readonly isActive?: boolean;
     readonly emailVerifiedAt?: Date | null;
+    readonly phoneVerifiedAt?: Date | null;
     readonly createdAt?: Date;
   }): UserEntity;
   seedMediaUpload(params: {
@@ -151,6 +154,7 @@ function toPublicEntity(stored: StoredUser): UserEntity {
     role: stored.role,
     isActive: stored.isActive,
     emailVerifiedAt: stored.emailVerifiedAt,
+    phoneVerifiedAt: stored.phoneVerifiedAt,
     tokenVersion: stored.tokenVersion,
     createdAt: stored.createdAt,
     updatedAt: stored.updatedAt,
@@ -163,6 +167,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
   const tokensById = new Map<string, RefreshTokenEntity>();
   const resetTokensById = new Map<string, PasswordResetTokenRow>();
   const verificationTokensById = new Map<string, EmailVerificationTokenRow>();
+  const whatsappOtpTokensById = new Map<string, WhatsappOtpTokenRow>();
   const categoriesById = new Map<string, CategoryRow>();
   const brandsById = new Map<string, BrandRow>();
   const productsById = new Map<string, ProductRow>();
@@ -330,7 +335,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     },
 
     createUserWithRefreshToken({ user, refreshToken, verificationToken }): Promise<UserEntity> {
-      if (findStoredByEmail(user.email) !== null) {
+      if (user.email !== null && findStoredByEmail(user.email) !== null) {
         return Promise.reject(
           new ConflictError('An account with this email already exists', 'EMAIL_ALREADY_EXISTS'),
         );
@@ -339,7 +344,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       const now = new Date();
       const stored: StoredUser = {
         id: user.id,
-        email: user.email.trim().toLowerCase(),
+        email: user.email !== null ? user.email.trim().toLowerCase() : null,
         passwordHash: user.passwordHash,
         googleSub: user.googleSub ?? null,
         phone: user.phone ?? null,
@@ -348,6 +353,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         role: user.role,
         isActive: true,
         emailVerifiedAt: user.emailVerifiedAt ?? null,
+        phoneVerifiedAt: user.phoneVerifiedAt ?? null,
         tokenVersion: 1,
         createdAt: now,
         updatedAt: now,
@@ -369,10 +375,20 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(toPublicEntity(stored));
     },
 
-    linkGoogleSubAndInsertRefreshToken({ userId, googleSub, refreshToken }): Promise<UserEntity> {
+    linkGoogleSubAndInsertRefreshToken({
+      userId,
+      googleSub,
+      displayName,
+      refreshToken,
+    }): Promise<UserEntity> {
       const existing = usersById.get(userId);
       if (existing === undefined) {
         return Promise.reject(new Error('User not found'));
+      }
+      if (!isRecordActive(existing)) {
+        return Promise.reject(
+          new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE'),
+        );
       }
       if (existing.googleSub !== null && existing.googleSub !== googleSub)
         return Promise.reject(
@@ -386,10 +402,38 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         }
       }
       const now = new Date();
+      const reclaimingUnverified = existing.emailVerifiedAt === null;
+      if (reclaimingUnverified) {
+        for (const [tokenId, tok] of tokensById.entries()) {
+          if (tok.userId === userId && tok.revokedAt === null) {
+            tokensById.set(tokenId, { ...tok, revokedAt: now });
+          }
+        }
+        for (const [rtId, rt] of resetTokensById.entries()) {
+          if (rt.userId === userId && rt.usedAt === null) {
+            resetTokensById.set(rtId, { ...rt, usedAt: now });
+          }
+        }
+        for (const [vtId, vt] of verificationTokensById.entries()) {
+          if (vt.userId === userId && vt.usedAt === null) {
+            verificationTokensById.set(vtId, { ...vt, usedAt: now });
+          }
+        }
+      }
       const updated: StoredUser = {
         ...existing,
         googleSub,
         emailVerifiedAt: existing.emailVerifiedAt ?? now,
+        ...(reclaimingUnverified
+          ? {
+              passwordHash: null,
+              phone: null,
+              phoneVerifiedAt: null,
+              address: null,
+              displayName: displayName ?? existing.displayName,
+              tokenVersion: existing.tokenVersion + 1,
+            }
+          : {}),
         updatedAt: now,
       };
       usersById.set(userId, updated);
@@ -642,6 +686,125 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(toPublicEntity(updated));
     },
 
+    createWhatsAppOtpTokenIfNotCoolingDown(input, cooldownSince, now): Promise<boolean> {
+      if (cooldownSince !== null) {
+        for (const row of whatsappOtpTokensById.values()) {
+          if (row.phone === input.phone && row.createdAt.getTime() > cooldownSince.getTime()) {
+            return Promise.resolve(false);
+          }
+        }
+      }
+      for (const [id, row] of whatsappOtpTokensById.entries()) {
+        if (row.phone === input.phone && row.usedAt === null) {
+          whatsappOtpTokensById.set(id, { ...row, usedAt: now });
+        }
+      }
+      whatsappOtpTokensById.set(input.id, {
+        id: input.id,
+        phone: input.phone,
+        codeHash: input.codeHash,
+        attempts: 0,
+        expiresAt: input.expiresAt,
+        usedAt: null,
+        createdAt: now,
+      });
+      return Promise.resolve(true);
+    },
+
+    deleteWhatsAppOtpToken(id): Promise<void> {
+      whatsappOtpTokensById.delete(id);
+      return Promise.resolve();
+    },
+
+    verifyAndConsumeWhatsAppOtp({
+      phone,
+      otp,
+      maxAttempts,
+      now,
+      newUserId,
+      defaultDisplayName,
+      refreshToken,
+    }) {
+      const active = [...whatsappOtpTokensById.values()]
+        .filter(
+          (row) =>
+            row.phone === phone && row.usedAt === null && row.expiresAt.getTime() > now.getTime(),
+        )
+        .sort(compareCreatedAtDesc)[0];
+
+      if (active === undefined) {
+        return Promise.resolve({ status: 'invalid' as const });
+      }
+
+      if (active.attempts >= maxAttempts) {
+        whatsappOtpTokensById.set(active.id, { ...active, usedAt: now });
+        return Promise.resolve({ status: 'max_attempts' as const });
+      }
+
+      const candidateHash = hashWhatsAppOtp(active.id, phone, otp);
+      if (!verifyHashTimingSafe(active.codeHash, candidateHash)) {
+        const nextAttempts = active.attempts + 1;
+        const exhausted = nextAttempts >= maxAttempts;
+        whatsappOtpTokensById.set(active.id, {
+          ...active,
+          attempts: nextAttempts,
+          usedAt: exhausted ? now : active.usedAt,
+        });
+        return Promise.resolve({
+          status: exhausted ? ('max_attempts' as const) : ('invalid' as const),
+        });
+      }
+
+      for (const [id, row] of whatsappOtpTokensById.entries()) {
+        if (row.phone === phone && row.usedAt === null) {
+          whatsappOtpTokensById.set(id, { ...row, usedAt: now });
+        }
+      }
+
+      const existing = [...usersById.values()].find(
+        (u) => u.phone === phone && u.phoneVerifiedAt !== null,
+      );
+
+      if (existing !== undefined) {
+        if (!isRecordActive(existing)) {
+          return Promise.reject(
+            new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE'),
+          );
+        }
+        insertToken({ ...refreshToken, userId: existing.id });
+        return Promise.resolve({
+          status: 'ok' as const,
+          user: toPublicEntity(existing),
+          isNewUser: false,
+        });
+      }
+
+      const created: StoredUser = {
+        id: newUserId,
+        email: null,
+        passwordHash: null,
+        googleSub: null,
+        phone,
+        address: null,
+        displayName: defaultDisplayName,
+        role: 'user',
+        isActive: true,
+        emailVerifiedAt: null,
+        phoneVerifiedAt: now,
+        tokenVersion: 1,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      };
+      usersById.set(created.id, created);
+      insertToken({ ...refreshToken, userId: created.id });
+      return Promise.resolve({
+        status: 'ok' as const,
+        user: toPublicEntity(created),
+        isNewUser: true,
+      });
+    },
+
     pruneExpiredAuthRecords(cutoff: Date, batchLimit = 500) {
       let refreshTokensDeleted = 0;
       for (const [id, tok] of tokensById.entries()) {
@@ -676,10 +839,22 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           emailVerificationTokensDeleted += 1;
         }
       }
+      let whatsappOtpTokensDeleted = 0;
+      for (const [id, wt] of whatsappOtpTokensById.entries()) {
+        if (whatsappOtpTokensDeleted >= batchLimit) break;
+        if (
+          wt.expiresAt.getTime() < cutoff.getTime() ||
+          (wt.usedAt !== null && wt.usedAt.getTime() < cutoff.getTime())
+        ) {
+          whatsappOtpTokensById.delete(id);
+          whatsappOtpTokensDeleted += 1;
+        }
+      }
       return Promise.resolve({
         refreshTokensDeleted,
         passwordResetTokensDeleted,
         emailVerificationTokensDeleted,
+        whatsappOtpTokensDeleted,
       });
     },
   };
@@ -713,6 +888,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         role: input.role,
         isActive: input.isActive,
         emailVerifiedAt: now,
+        phoneVerifiedAt: null,
         tokenVersion: 1,
         createdAt: now,
         updatedAt: now,
@@ -758,11 +934,25 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       }
       const nextEmail = patch.email !== undefined ? patch.email.trim().toLowerCase() : undefined;
       const emailChanged = nextEmail !== undefined && nextEmail !== existing.email;
-      if (emailChanged && existing.passwordHash === null && existing.googleSub !== null) {
+      const phoneChanged = patch.phone !== undefined && patch.phone !== existing.phone;
+      const clearingVerifiedPhone = phoneChanged && existing.phoneVerifiedAt !== null;
+      const hasCredentialAfterUpdate =
+        existing.passwordHash !== null ||
+        (existing.googleSub !== null && !emailChanged) ||
+        (existing.phoneVerifiedAt !== null && !clearingVerifiedPhone);
+      if (!hasCredentialAfterUpdate) {
+        if (emailChanged) {
+          return Promise.reject(
+            new ConflictError(
+              'Cannot change email on an account without another retained login method',
+              'PASSWORD_NOT_SET',
+            ),
+          );
+        }
         return Promise.reject(
           new ConflictError(
-            'Cannot change email on a Google-only account without a local password',
-            'PASSWORD_NOT_SET',
+            'Cannot change phone on a WhatsApp-only account without another login method',
+            'PHONE_VERIFICATION_REQUIRED',
           ),
         );
       }
@@ -780,12 +970,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       }
       const roleChanged = patch.role !== undefined && patch.role !== existing.role;
       const deactivating = patch.isActive === false && existing.isActive;
-      const shouldRevoke = deactivating || roleChanged || emailChanged;
+      const shouldRevoke = deactivating || roleChanged || emailChanged || clearingVerifiedPhone;
       const updated: StoredUser = {
         ...existing,
         ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
         ...(emailChanged ? { email: nextEmail, googleSub: null } : {}),
         ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+        ...(clearingVerifiedPhone ? { phoneVerifiedAt: null } : {}),
         ...(patch.address !== undefined ? { address: patch.address } : {}),
         ...(patch.role !== undefined ? { role: patch.role } : {}),
         ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
@@ -803,6 +994,11 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         for (const [rtId, rt] of resetTokensById.entries()) {
           if (rt.userId === id && rt.usedAt === null) {
             resetTokensById.set(rtId, { ...rt, usedAt: now });
+          }
+        }
+        for (const [vtId, vt] of verificationTokensById.entries()) {
+          if (vt.userId === id && vt.usedAt === null) {
+            verificationTokensById.set(vtId, { ...vt, usedAt: now });
           }
         }
       }
@@ -2648,7 +2844,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       const createdAt = params.createdAt ?? new Date();
       const stored: StoredUser = {
         id: params.id,
-        email: params.email.trim().toLowerCase(),
+        email: params.email !== null ? params.email.trim().toLowerCase() : null,
         passwordHash: params.passwordHash,
         googleSub: params.googleSub ?? null,
         phone: params.phone ?? null,
@@ -2656,7 +2852,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         displayName: params.displayName,
         role: params.role ?? 'user',
         isActive: params.isActive ?? true,
-        emailVerifiedAt: params.emailVerifiedAt !== undefined ? params.emailVerifiedAt : createdAt,
+        emailVerifiedAt:
+          params.emailVerifiedAt !== undefined
+            ? params.emailVerifiedAt
+            : params.email !== null
+              ? createdAt
+              : null,
+        phoneVerifiedAt: params.phoneVerifiedAt ?? null,
         tokenVersion: 1,
         createdAt,
         updatedAt: createdAt,

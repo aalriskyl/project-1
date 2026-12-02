@@ -9,10 +9,12 @@ const BEARER_HEADER_RE = /^Bearer\s+(.+)$/i;
 
 export interface ActiveSessionUserState {
   readonly id: string;
-  readonly email: string;
+  readonly email: string | null;
   readonly role: UserRole;
   readonly isActive: boolean;
   readonly deletedAt: Date | null;
+  readonly emailVerifiedAt?: Date | null;
+  readonly phoneVerifiedAt?: Date | null;
   readonly tokenVersion: number;
 }
 
@@ -54,6 +56,16 @@ export function createAuthMiddleware(optionsOrJwtConfig?: AuthMiddlewareOptions 
       }
       if (!isRecordActive(liveUser)) {
         throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
+      }
+      if (
+        liveUser.email !== null &&
+        liveUser.emailVerifiedAt === null &&
+        (liveUser.phoneVerifiedAt ?? null) === null
+      ) {
+        throw new ForbiddenError(
+          'Please verify your email address before accessing this resource',
+          'EMAIL_NOT_VERIFIED',
+        );
       }
       if (liveUser.tokenVersion !== (claims.tokenVersion ?? 1)) {
         throw new UnauthorizedError('Access token has been revoked', 'TOKEN_REVOKED');

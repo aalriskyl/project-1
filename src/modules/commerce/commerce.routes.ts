@@ -1,7 +1,7 @@
 import { OpenAPIHono, z } from '@hono/zod-openapi';
 import { createNamedRoute } from '@/lib/api/openapi.ts';
 const createRoute = createNamedRoute('commerce');
-import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
+import { defaultOpenApiHook, ErrorResponseSchema, UnauthorizedError } from '@/lib/shared/errors.ts';
 import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import { requireAdmin } from '@/middlewares/auth/authorize.ts';
@@ -14,6 +14,7 @@ import {
   AdminOrderCursorPageSchema,
   AdminOrderEnvelopeSchema,
   ApproveQuoteBodySchema,
+  CartLineEnvelopeSchema,
   CartViewEnvelopeSchema,
   CheckoutBodySchema,
   CheckoutResultEnvelopeSchema,
@@ -28,7 +29,6 @@ import {
 
 export function createPublicCommerceRoutes(
   commerceService: CommerceService,
-  paymentProvider: PaymentProvider,
   authMiddleware: MiddlewareHandler<AppEnv> = requireAuth,
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
@@ -66,7 +66,7 @@ export function createPublicCommerceRoutes(
     responses: {
       200: {
         description: 'Updated cart line',
-        content: { 'application/json': { schema: z.unknown() } },
+        content: { 'application/json': { schema: CartLineEnvelopeSchema } },
       },
       401: {
         description: 'Unauthorized',
@@ -97,7 +97,7 @@ export function createPublicCommerceRoutes(
     responses: {
       200: {
         description: 'Updated cart line',
-        content: { 'application/json': { schema: z.unknown() } },
+        content: { 'application/json': { schema: CartLineEnvelopeSchema } },
       },
       401: {
         description: 'Unauthorized',
@@ -309,23 +309,20 @@ export function createPublicCommerceRoutes(
     .openapi(cartRoute, async (c) => {
       const user = getRequiredUser(c);
       const data = await commerceService.getCart(user.id);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return c.json(ok(data as any, 'Cart retrieved'), 200);
+      return c.json(ok(data, 'Cart retrieved'), 200);
     })
     .openapi(addItemRoute, async (c) => {
       const user = getRequiredUser(c);
       const body = c.req.valid('json');
       const line = await commerceService.addToCart(user.id, body.productId, body.quantity);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return c.json(ok(line as any, 'Cart updated'), 200);
+      return c.json(ok(line, 'Cart updated'), 200);
     })
     .openapi(updateItemRoute, async (c) => {
       const user = getRequiredUser(c);
       const params = c.req.valid('param');
       const body = c.req.valid('json');
       const line = await commerceService.updateCartItem(user.id, params.productId, body.quantity);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return c.json(ok(line as any, 'Cart updated'), 200);
+      return c.json(ok(line, 'Cart updated'), 200);
     })
     .openapi(removeItemRoute, async (c) => {
       const user = getRequiredUser(c);
@@ -344,19 +341,12 @@ export function createPublicCommerceRoutes(
       const body = c.req.valid('json');
       const data = await commerceService.createCheckout(user.id, {
         ...body,
+        ...(body.customerEmail === undefined && user.email !== null
+          ? { customerEmail: user.email }
+          : {}),
         idempotencyKey: headers['Idempotency-Key'],
       });
-      return c.json(
-        ok(
-          {
-            order: data.order as unknown,
-            payment: data.payment as unknown,
-            retryable: data.retryable,
-          },
-          'Checkout created',
-        ),
-        200,
-      );
+      return c.json(ok(data, 'Checkout created'), 200);
     })
     .openapi(listOrdersRoute, async (c) => {
       const user = getRequiredUser(c);
@@ -386,17 +376,7 @@ export function createPublicCommerceRoutes(
       const user = getRequiredUser(c);
       const params = c.req.valid('param');
       const data = await commerceService.retryPayment(user.id, params.id);
-      return c.json(
-        ok(
-          {
-            order: data.order as unknown,
-            payment: data.payment as unknown,
-            retryable: data.retryable,
-          },
-          'Payment retried',
-        ),
-        200,
-      );
+      return c.json(ok(data, 'Payment retried'), 200);
     });
 }
 
@@ -576,17 +556,7 @@ export function createAdminCommerceRoutes(
       const params = c.req.valid('param');
       const body = c.req.valid('json');
       const data = await commerceService.approveQuote(actor, params.id, body);
-      return c.json(
-        ok(
-          {
-            order: data.order as unknown,
-            payment: data.payment as unknown,
-            retryable: data.retryable,
-          },
-          'Quote approved',
-        ),
-        200,
-      );
+      return c.json(ok(data, 'Quote approved'), 200);
     });
 }
 
@@ -612,7 +582,9 @@ export function createCommerceWebhookRoutes(
   return router.openapi(webhookRoute, async (c) => {
     const raw = await c.req.text();
     const event = await paymentProvider.verifyWebhook(c.req.raw.headers, raw, c.req.url);
-    if (event === null) return c.json({ success: false, message: 'Invalid webhook' }, 401);
+    if (event === null) {
+      throw new UnauthorizedError('Invalid payment webhook signature or payload', 'UNAUTHORIZED');
+    }
     await commerceService.processWebhook(event);
     return c.json(ok({ received: true }, 'Webhook processed'), 200);
   });

@@ -1,0 +1,26 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/auth/whatsapp/request-otp'
+order: 2600
+description: 'Request a 6-digit WhatsApp OTP for phone registration or login. Accepts Indonesian (08...) or E.164 (+628...) numbers and enforces a 60s per-phone cooldown.'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "phone": "+6281234567890"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 202 Accepted', () => {
+        pm.response.to.have.status(202);
+      });
+      pm.test('Returns OTP expiry duration', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.expiresInSec).to.be.a('number');
+      });

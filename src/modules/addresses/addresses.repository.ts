@@ -3,7 +3,11 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '@/db/client.ts';
 import { regions } from '@/db/schema/regions.ts';
 import { userAddresses } from '@/db/schema/user-addresses.ts';
+import { users } from '@/db/schema/users.ts';
+import { ConflictError } from '@/lib/shared/errors.ts';
 import type { AddressesRepository, UserAddressWithRegions } from '@/types/addresses.types.ts';
+
+const MAX_ADDRESSES_PER_USER = 20;
 
 export function createAddressesRepository(db: Database): AddressesRepository {
   const provinceRegion = alias(regions, 'province_region');
@@ -81,8 +85,29 @@ export function createAddressesRepository(db: Database): AddressesRepository {
 
     async createForUser(input) {
       return db.transaction(async (tx) => {
+        // Lock the parent user row to serialize default-address changes and cap enforcement.
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, input.userId))
+          .limit(1)
+          .for('update');
+
+        const [countRow] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(userAddresses)
+          .where(eq(userAddresses.userId, input.userId));
+        const existingCount = countRow?.total ?? 0;
+        if (existingCount >= MAX_ADDRESSES_PER_USER) {
+          throw new ConflictError(
+            `You can save at most ${MAX_ADDRESSES_PER_USER} shipping addresses`,
+            'ADDRESS_LIMIT_EXCEEDED',
+          );
+        }
+
         const now = new Date();
-        if (input.isDefault === true) {
+        const shouldBeDefault = existingCount === 0 ? true : input.isDefault === true;
+        if (shouldBeDefault) {
           await tx
             .update(userAddresses)
             .set({ isDefault: false, updatedAt: now })
@@ -91,6 +116,7 @@ export function createAddressesRepository(db: Database): AddressesRepository {
 
         await tx.insert(userAddresses).values({
           ...input,
+          isDefault: shouldBeDefault,
           createdAt: input.createdAt ?? now,
           updatedAt: input.updatedAt ?? now,
         });
@@ -105,6 +131,13 @@ export function createAddressesRepository(db: Database): AddressesRepository {
 
     async updateForUser(userId, addressId, patch) {
       return db.transaction(async (tx) => {
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1)
+          .for('update');
+
         const [existing] = await tx
           .select({ id: userAddresses.id, isDefault: userAddresses.isDefault })
           .from(userAddresses)
@@ -144,12 +177,34 @@ export function createAddressesRepository(db: Database): AddressesRepository {
           })
           .where(and(eq(userAddresses.id, addressId), eq(userAddresses.userId, userId)));
 
+        if (existing.isDefault && patch.isDefault === false) {
+          const [replacement] = await tx
+            .select({ id: userAddresses.id })
+            .from(userAddresses)
+            .where(and(eq(userAddresses.userId, userId), ne(userAddresses.id, addressId)))
+            .orderBy(desc(userAddresses.updatedAt), desc(userAddresses.id))
+            .limit(1);
+          if (replacement !== undefined) {
+            await tx
+              .update(userAddresses)
+              .set({ isDefault: true, updatedAt: now })
+              .where(eq(userAddresses.id, replacement.id));
+          }
+        }
+
         return loadOne(tx, userId, addressId);
       });
     },
 
     async deleteForUser(userId, addressId) {
       return db.transaction(async (tx) => {
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1)
+          .for('update');
+
         const [deleted] = await tx
           .delete(userAddresses)
           .where(and(eq(userAddresses.id, addressId), eq(userAddresses.userId, userId)))

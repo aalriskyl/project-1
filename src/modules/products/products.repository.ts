@@ -449,14 +449,25 @@ export function createProductsRepository(db: Database): ProductsRepository {
     },
 
     async findActiveBySlug(slug: string): Promise<ProductRow | null> {
+      const parentCategory = alias(categories, 'parent_category');
       const [row] = await db
-        .select()
+        .select({ product: products })
         .from(products)
+        .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
         .where(
-          and(eq(products.slug, slug), eq(products.isActive, true), isNull(products.deletedAt)),
+          and(
+            eq(products.slug, slug),
+            ...activeRecordConditions(products),
+            ...activeRecordConditions(categories),
+            or(
+              isNull(categories.parentId),
+              and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+            ),
+          ),
         )
         .limit(1);
-      return row ?? null;
+      return row?.product ?? null;
     },
 
     async findById(id: string): Promise<ProductRow | null> {
@@ -466,44 +477,69 @@ export function createProductsRepository(db: Database): ProductsRepository {
 
     async findActiveByIds(ids: readonly string[]): Promise<readonly ProductRow[]> {
       if (ids.length === 0) return [];
-      return db
-        .select()
+      const parentCategory = alias(categories, 'parent_category');
+      const rows = await db
+        .select({ product: products })
         .from(products)
+        .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
         .where(
           and(
             inArray(products.id, [...ids]),
-            eq(products.isActive, true),
-            isNull(products.deletedAt),
+            ...activeRecordConditions(products),
+            ...activeRecordConditions(categories),
+            or(
+              isNull(categories.parentId),
+              and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+            ),
           ),
         );
+      return rows.map((r) => r.product);
     },
 
     async findActiveBySlugs(slugs: readonly string[]): Promise<readonly ProductRow[]> {
       if (slugs.length === 0) return [];
-      return db
-        .select()
+      const parentCategory = alias(categories, 'parent_category');
+      const rows = await db
+        .select({ product: products })
         .from(products)
+        .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
         .where(
           and(
             inArray(products.slug, [...slugs]),
-            eq(products.isActive, true),
-            isNull(products.deletedAt),
+            ...activeRecordConditions(products),
+            ...activeRecordConditions(categories),
+            or(
+              isNull(categories.parentId),
+              and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+            ),
           ),
         );
+      return rows.map((r) => r.product);
     },
 
     async findActiveCardsByIds(ids: readonly string[]): Promise<readonly ProductCardRow[]> {
       if (ids.length === 0) return [];
+      const parentCategory = alias(categories, 'parent_category');
       const rows = await db
         .select(cardColumns)
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
-        .leftJoin(brands, eq(products.brandId, brands.id))
+        .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
+        .leftJoin(
+          brands,
+          and(eq(products.brandId, brands.id), eq(brands.isActive, true), isNull(brands.deletedAt)),
+        )
         .where(
           and(
             inArray(products.id, [...ids]),
-            eq(products.isActive, true),
-            isNull(products.deletedAt),
+            ...activeRecordConditions(products),
+            ...activeRecordConditions(categories),
+            or(
+              isNull(categories.parentId),
+              and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+            ),
           ),
         );
       const byId = new Map(rows.map((r) => [r.id, r]));
@@ -519,7 +555,16 @@ export function createProductsRepository(db: Database): ProductsRepository {
       excludeProductId,
       limit,
     }): Promise<readonly ProductCardRow[]> {
-      const baseConditions: SQL[] = [isNull(products.deletedAt), eq(products.isActive, true)];
+      const parentCategory = alias(categories, 'parent_category');
+      const baseConditions: SQL[] = [
+        ...activeRecordConditions(products),
+        ...activeRecordConditions(categories),
+      ];
+      const parentActive = or(
+        isNull(categories.parentId),
+        and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+      );
+      if (parentActive !== undefined) baseConditions.push(parentActive);
       if (excludeProductId !== undefined) {
         baseConditions.push(ne(products.id, excludeProductId));
       }
@@ -536,7 +581,11 @@ export function createProductsRepository(db: Database): ProductsRepository {
         .select(cardColumns)
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
-        .leftJoin(brands, eq(products.brandId, brands.id))
+        .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
+        .leftJoin(
+          brands,
+          and(eq(products.brandId, brands.id), eq(brands.isActive, true), isNull(brands.deletedAt)),
+        )
         .where(and(...baseConditions))
         .orderBy(desc(products.isFeatured), desc(products.createdAt), desc(products.id))
         .limit(limit);
@@ -548,10 +597,17 @@ export function createProductsRepository(db: Database): ProductsRepository {
       cursor,
       query,
     }): Promise<readonly ProductSparepartCardRow[]> {
+      const parentCategory = alias(categories, 'parent_category');
       const conditions: SQL[] = [
         eq(productSpareparts.parentProductId, parentProductId),
         ...activeRecordConditions(products),
+        ...activeRecordConditions(categories),
       ];
+      const parentActive = or(
+        isNull(categories.parentId),
+        and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+      );
+      if (parentActive !== undefined) conditions.push(parentActive);
 
       if (query !== undefined) {
         conditions.push(
@@ -576,7 +632,11 @@ export function createProductsRepository(db: Database): ProductsRepository {
         .from(productSpareparts)
         .innerJoin(products, eq(productSpareparts.sparepartProductId, products.id))
         .innerJoin(categories, eq(products.categoryId, categories.id))
-        .leftJoin(brands, eq(products.brandId, brands.id))
+        .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
+        .leftJoin(
+          brands,
+          and(eq(products.brandId, brands.id), eq(brands.isActive, true), isNull(brands.deletedAt)),
+        )
         .where(and(...conditions))
         .orderBy(desc(products.createdAt), desc(products.id))
         .limit(limit);
@@ -702,35 +762,39 @@ export function createProductsRepository(db: Database): ProductsRepository {
       if (ids.length === 0) {
         return [];
       }
-      return db.transaction(async (tx) => {
-        const existing = await tx
-          .select({ id: products.id })
-          .from(products)
-          .where(inArray(products.id, [...ids]));
-        if (existing.length !== ids.length) {
-          throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
-        }
+      try {
+        return await db.transaction(async (tx) => {
+          const existing = await tx
+            .select({ id: products.id })
+            .from(products)
+            .where(inArray(products.id, [...ids]));
+          if (existing.length !== ids.length) {
+            throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
+          }
 
-        return tx
-          .update(products)
-          .set({
-            ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
-            ...(patch.brandId !== undefined ? { brandId: patch.brandId } : {}),
-            ...(patch.brandSlug !== undefined ? { brandSlug: patch.brandSlug } : {}),
-            ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
-            ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
-            ...(patch.requiresQuote !== undefined ? { requiresQuote: patch.requiresQuote } : {}),
-            ...(patch.isActive !== undefined
-              ? {
-                  isActive: patch.isActive,
-                  deletedAt: patch.isActive ? null : sql`coalesce(${products.deletedAt}, ${now})`,
-                }
-              : {}),
-            updatedAt: now,
-          })
-          .where(inArray(products.id, [...ids]))
-          .returning({ id: products.id, slug: products.slug });
-      });
+          return tx
+            .update(products)
+            .set({
+              ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+              ...(patch.brandId !== undefined ? { brandId: patch.brandId } : {}),
+              ...(patch.brandSlug !== undefined ? { brandSlug: patch.brandSlug } : {}),
+              ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
+              ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
+              ...(patch.requiresQuote !== undefined ? { requiresQuote: patch.requiresQuote } : {}),
+              ...(patch.isActive !== undefined
+                ? {
+                    isActive: patch.isActive,
+                    deletedAt: patch.isActive ? null : sql`coalesce(${products.deletedAt}, ${now})`,
+                  }
+                : {}),
+              updatedAt: now,
+            })
+            .where(inArray(products.id, [...ids]))
+            .returning({ id: products.id, slug: products.slug });
+        });
+      } catch (err) {
+        mapUniqueViolation(err);
+      }
     },
 
     async bulkSoftDeleteByIds(ids, now) {

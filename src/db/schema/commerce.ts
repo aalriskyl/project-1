@@ -204,6 +204,11 @@ export const paymentTransactions = pgTable(
     uniqueIndex('payment_transactions_external_invoice_uidx').on(table.externalInvoiceId),
     uniqueIndex('payment_transactions_idempotency_ref_uidx').on(table.idempotencyReference),
     index('payment_transactions_order_id_idx').on(table.orderId),
+    index('payment_transactions_order_created_id_idx').on(
+      table.orderId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
     index('payment_transactions_status_expires_idx').on(table.status, table.expiresAt),
   ],
 ).enableRLS();

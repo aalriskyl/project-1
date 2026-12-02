@@ -66,7 +66,7 @@ export const vouchers = pgTable(
     ),
     check(
       'vouchers_amounts_chk',
-      sql`${table.minPurchaseIdr} >= 0 and ${table.discountValue} >= 0 and (${table.maxDiscountIdr} is null or ${table.maxDiscountIdr} >= 0) and ${table.usedCount} >= 0 and (${table.maxTotalUses} is null or ${table.maxTotalUses} > 0)`,
+      sql`${table.minPurchaseIdr} >= 0 and ${table.discountValue} >= 0 and (${table.maxDiscountIdr} is null or ${table.maxDiscountIdr} >= 0) and ${table.usedCount} >= 0 and (${table.maxTotalUses} is null or (${table.maxTotalUses} > 0 and ${table.usedCount} <= ${table.maxTotalUses}))`,
     ),
     check(
       'vouchers_benefit_chk',
@@ -115,7 +115,11 @@ export const voucherRedemptions = pgTable(
   (table) => [
     check('voucher_redemptions_discount_chk', sql`${table.discountIdr} >= 0`),
     index('voucher_redemptions_voucher_user_idx').on(table.voucherId, table.userId),
+    index('voucher_redemptions_user_id_idx').on(table.userId),
     index('voucher_redemptions_order_id_idx').on(table.orderId),
+    uniqueIndex('voucher_redemptions_voucher_order_uidx')
+      .on(table.voucherId, table.orderId)
+      .where(sql`${table.orderId} is not null`),
   ],
 ).enableRLS();
 

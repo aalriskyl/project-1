@@ -5,7 +5,7 @@ export type UserRole = (typeof USER_ROLES)[number];
 
 export interface AuthUser {
   readonly id: string;
-  readonly email: string;
+  readonly email: string | null;
   readonly role: UserRole;
   readonly tokenVersion?: number;
 }

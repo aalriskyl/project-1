@@ -45,7 +45,7 @@ export interface OrderWithItems {
 
 export interface AdminOrderCustomer {
   readonly id: string;
-  readonly email: string;
+  readonly email: string | null;
   readonly name: string;
   readonly phone: string | null;
 }
@@ -78,66 +78,103 @@ export interface UpdateOrderFulfillmentPatch {
   readonly adminQuoteNotes?: string | null;
 }
 
+export interface VoucherRedemptionRequest {
+  readonly code: string;
+  readonly regencyCode?: string;
+  readonly now: Date;
+}
+
+export interface ApproveQuoteParams {
+  readonly orderId: string;
+  readonly shippingIdr: number;
+  readonly discountIdr: number;
+  readonly notes: string | null;
+  readonly now: Date;
+}
+
+export interface ApplyPaymentWebhookParams {
+  readonly externalInvoiceId: string;
+  readonly targetStatus: 'paid' | 'expired' | 'failed';
+  readonly paidAt: Date | null;
+  readonly rawPayload: unknown;
+  readonly now: Date;
+}
+
 /** Data access only. All business rules live in the service layer. */
 export interface CommerceRepository {
   getCart(userId: string): Promise<readonly CartLine[]>;
   upsertCartItem(userId: string, productId: string, quantity: number): Promise<CartLine>;
+  updateExistingCartItem(
+    userId: string,
+    productId: string,
+    quantity: number,
+  ): Promise<CartLine | null>;
   deleteCartItem(userId: string, productId: string): Promise<boolean>;
   clearCart(userId: string): Promise<void>;
 
   findActiveShippingZone(provinceCode: string): Promise<ShippingZoneRow | null>;
   findProductForCheckout(productId: string): Promise<CheckoutProduct | null>;
+  findUserEmailById(userId: string): Promise<string | null>;
   findOrderById(orderId: string): Promise<OrderRow | null>;
+  findOrderByIdempotencyKey(userId: string, idempotencyKey: string): Promise<OrderWithItems | null>;
 
   /**
    * Single transaction: locks products ordered by ID, checks stock/active state,
-   * decrements stock, and inserts the order with its snapshot items.
+   * optionally validates & redeems a voucher, decrements stock, inserts order + items,
+   * and clears the user's cart.
    */
   createOrderWithStockReservation(
     order: NewOrder,
     items: readonly NewOrderItem[],
-  ): Promise<OrderRow>;
-  createOrder(order: NewOrder, items: readonly NewOrderItem[]): Promise<OrderRow>;
+    voucher?: VoucherRedemptionRequest,
+  ): Promise<OrderWithItems>;
+  /**
+   * Single transaction: verifies active products, optionally validates & redeems a voucher,
+   * inserts quote order + items, and clears the user's cart.
+   */
+  createOrder(
+    order: NewOrder,
+    items: readonly NewOrderItem[],
+    voucher?: VoucherRedemptionRequest,
+  ): Promise<OrderWithItems>;
 
   insertPaymentTransaction(record: NewPaymentTransaction): Promise<PaymentTransactionRow>;
   findPaymentByExternalInvoiceId(externalInvoiceId: string): Promise<PaymentTransactionRow | null>;
   findPaymentByOrderId(orderId: string): Promise<PaymentTransactionRow | null>;
-  updatePaymentStatus(
-    id: string,
-    status: PaymentTransactionRow['status'],
-    paidAt: Date | null,
-    rawPayload: unknown,
-  ): Promise<void>;
+  /**
+   * Atomically locks payment + order rows, applies webhook transition without
+   * regressing terminal/fulfilled orders, and releases stock & voucher on expiry/failure.
+   */
+  applyPaymentWebhook(params: ApplyPaymentWebhookParams): Promise<{
+    readonly latePaymentOnClosedOrder?: { readonly orderId: string; readonly orderStatus: string };
+  }>;
 
   findOrderItems(orderId: string): Promise<readonly OrderItemRow[]>;
-  updateOrderStatus(
-    orderId: string,
-    status: string,
-    adminQuoteNotes?: string | null,
-  ): Promise<OrderRow | null>;
-  updateOrderTotals(
-    orderId: string,
-    totals: {
-      readonly shippingIdr: number;
-      readonly discountIdr: number;
-      readonly totalIdr: number;
-    },
-  ): Promise<OrderRow | null>;
-  reserveStockForOrder(
-    orderId: string,
-    items: readonly { readonly productId: string; readonly quantity: number }[],
-  ): Promise<OrderRow>;
-  releaseStockForOrder(orderId: string): Promise<void>;
-  /** Atomically cancels an order, releases reserved stock when requested, and expires pending payments. */
+  /**
+   * Atomically locks the order (`awaiting_quote`), validates totals >= 0, locks & decrements
+   * product stock, updates totals/status, and marks `stockReserved = true`.
+   */
+  approveQuoteOrder(params: ApproveQuoteParams): Promise<OrderWithItems>;
+  /**
+   * Atomically locks the order, verifies status in `allowedStatuses`, releases reserved stock
+   * only when `stock_reserved = true`, releases voucher redemptions, expires pending payments,
+   * and marks the order `cancelled`.
+   */
   cancelOrder(
     orderId: string,
-    releaseStock: boolean,
+    allowedStatuses: readonly string[],
     adminQuoteNotes?: string | null,
   ): Promise<OrderRow | null>;
   updateOrderFulfillment(
     orderId: string,
+    expectedStatuses: readonly string[],
     patch: UpdateOrderFulfillmentPatch,
   ): Promise<OrderRow | null>;
+  /**
+   * Expires overdue `pending_payment` orders (expired payment or orphaned retryable order)
+   * using `FOR UPDATE SKIP LOCKED`, releasing reserved stock and voucher redemptions.
+   */
+  expireOverdueOrders(now: Date, orphanOrderTtlMs: number, batchLimit?: number): Promise<number>;
 
   findOrderForUser(userId: string, orderId: string): Promise<OrderWithItems | null>;
   listOrdersForUser(

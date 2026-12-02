@@ -128,9 +128,11 @@ function buildProductGraph(product: ProductDetail, deps: SeoServiceDependencies)
     ...(description.length > 0 ? { description } : {}),
     ...(product.sku !== null ? { sku: product.sku } : {}),
     ...(images.length > 0 ? { image: images } : {}),
-    ...(product.brandSlug !== null
-      ? { brand: { '@type': 'Brand', name: brandName(product.brandSlug) } }
-      : {}),
+    ...(product.brand !== null
+      ? { brand: { '@type': 'Brand', name: product.brand.name } }
+      : product.brandSlug !== null
+        ? { brand: { '@type': 'Brand', name: brandName(product.brandSlug) } }
+        : {}),
     category: product.category.name,
     ...(product.requiresQuote
       ? {}

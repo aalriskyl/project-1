@@ -1,6 +1,12 @@
 import { env, isMailDeliveryConfigured } from '@/config/env.ts';
-import { generateOpaqueToken, hashTokenSha256 } from '@/lib/auth/crypto.ts';
 import {
+  generateNumericOtp,
+  generateOpaqueToken,
+  hashTokenSha256,
+  hashWhatsAppOtp,
+} from '@/lib/auth/crypto.ts';
+import {
+  AppError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
@@ -15,7 +21,12 @@ import {
   encryptMail,
 } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { type MailProvider } from '@/lib/integrations/mailer.ts';
+import {
+  whatsAppProvider as defaultWhatsAppProvider,
+  type WhatsAppProvider,
+} from '@/lib/integrations/whatsapp.ts';
 import { hashPassword, verifyAgainstDummyPassword, verifyPassword } from '@/lib/auth/password.ts';
+import { formatDefaultPhoneDisplayName } from '@/lib/shared/phone.ts';
 import { isRecordActive } from '@/lib/api/status.ts';
 import type { AuthRepository, NewRefreshTokenInput } from '@/types/auth.types.ts';
 import type {
@@ -30,6 +41,8 @@ import type {
   ResendVerificationBody,
   ResetPasswordBody,
   VerifyEmailBody,
+  WhatsAppRequestOtpBody,
+  WhatsAppVerifyOtpBody,
 } from '@/modules/auth/auth.schema.ts';
 import type { UserEntity } from '@/types/users.types.ts';
 import { serializeUser } from '@/modules/users/users.service.ts';
@@ -39,19 +52,26 @@ const GENERIC_FORGOT_PASSWORD_MESSAGE =
   'If an account exists for that email, a password reset link has been sent.';
 const GENERIC_RESEND_VERIFICATION_MESSAGE =
   'If an unverified account exists for that email, a verification link has been sent.';
+const GENERIC_WHATSAPP_OTP_MESSAGE =
+  'If the phone number is valid, a WhatsApp verification code has been sent.';
 const DEFAULT_FORGOT_PASSWORD_COOLDOWN_MS = 60_000;
+const DEFAULT_WHATSAPP_OTP_COOLDOWN_MS = 60_000;
 const DEFAULT_FORGOT_PASSWORD_MIN_DURATION_MS = 50;
 
 export interface AuthServiceOptions {
   readonly refreshTokenTtlSec?: number;
   readonly passwordResetTtlSec?: number;
   readonly emailVerificationTtlSec?: number;
+  readonly whatsAppOtpTtlSec?: number;
+  readonly whatsAppOtpMaxAttempts?: number;
+  readonly whatsAppOtpCooldownMs?: number;
   readonly forgotPasswordCooldownMs?: number;
   readonly forgotPasswordMinDurationMs?: number;
   readonly appPublicUrl?: string;
   readonly jwtConfig?: JwtConfig;
   readonly googleVerifier?: GoogleTokenVerifier;
   readonly mailer?: MailProvider;
+  readonly whatsAppProvider?: WhatsAppProvider;
 }
 
 export interface AuthService {
@@ -59,6 +79,10 @@ export interface AuthService {
   login(input: LoginBody): Promise<AuthSession>;
   verifyEmail(input: VerifyEmailBody): Promise<AuthSession>;
   resendVerification(input: ResendVerificationBody): Promise<{ readonly message: string }>;
+  requestWhatsAppOtp(
+    input: WhatsAppRequestOtpBody,
+  ): Promise<{ readonly message: string; readonly expiresInSec: number }>;
+  verifyWhatsAppOtp(input: WhatsAppVerifyOtpBody): Promise<AuthSession>;
   googleLogin(input: GoogleLoginBody): Promise<AuthSession>;
   linkGoogle(actor: AuthUser, input: GoogleLoginBody): Promise<AuthSession>;
   forgotPassword(input: ForgotPasswordBody): Promise<{ readonly message: string }>;
@@ -97,6 +121,9 @@ export function createAuthService(
   const refreshTokenTtlSec = options.refreshTokenTtlSec ?? env.REFRESH_TOKEN_TTL_SEC;
   const passwordResetTtlSec = options.passwordResetTtlSec ?? env.PASSWORD_RESET_TTL_SEC;
   const emailVerificationTtlSec = options.emailVerificationTtlSec ?? env.EMAIL_VERIFICATION_TTL_SEC;
+  const whatsAppOtpTtlSec = options.whatsAppOtpTtlSec ?? env.WHATSAPP_OTP_TTL_SEC;
+  const whatsAppOtpMaxAttempts = options.whatsAppOtpMaxAttempts ?? env.WHATSAPP_OTP_MAX_ATTEMPTS;
+  const whatsAppOtpCooldownMs = options.whatsAppOtpCooldownMs ?? DEFAULT_WHATSAPP_OTP_COOLDOWN_MS;
   const forgotPasswordCooldownMs =
     options.forgotPasswordCooldownMs ?? DEFAULT_FORGOT_PASSWORD_COOLDOWN_MS;
   const forgotPasswordMinDurationMs =
@@ -105,6 +132,7 @@ export function createAuthService(
   const appPublicUrl = (options.appPublicUrl ?? env.APP_PUBLIC_URL).replace(/\/+$/, '');
   const googleVerifier = options.googleVerifier ?? googleTokenVerifier;
   const mailer = options.mailer;
+  const activeWhatsAppProvider = options.whatsAppProvider ?? defaultWhatsAppProvider;
 
   async function buildSessionResponse(
     user: UserEntity,
@@ -283,7 +311,12 @@ export function createAuthService(
       };
 
       const existing = await authRepo.findUserByEmailWithCredentials(input.email);
-      if (existing === null || !isRecordActive(existing) || existing.emailVerifiedAt !== null) {
+      if (
+        existing === null ||
+        existing.email === null ||
+        !isRecordActive(existing) ||
+        existing.emailVerifiedAt !== null
+      ) {
         return finish();
       }
 
@@ -332,6 +365,106 @@ export function createAuthService(
       return finish();
     },
 
+    async requestWhatsAppOtp(
+      input: WhatsAppRequestOtpBody,
+    ): Promise<{ readonly message: string; readonly expiresInSec: number }> {
+      if (!activeWhatsAppProvider.isConfigured()) {
+        throw new ServiceUnavailableError(
+          'WhatsApp OTP delivery is not configured',
+          'WHATSAPP_NOT_CONFIGURED',
+        );
+      }
+
+      const startedAt = Date.now();
+      const finish = async (): Promise<{
+        readonly message: string;
+        readonly expiresInSec: number;
+      }> => {
+        if (forgotPasswordMinDurationMs > 0) {
+          const remaining = forgotPasswordMinDurationMs - (Date.now() - startedAt);
+          if (remaining > 0) {
+            await Bun.sleep(remaining);
+          }
+        }
+        return {
+          message: GENERIC_WHATSAPP_OTP_MESSAGE,
+          expiresInSec: whatsAppOtpTtlSec,
+        };
+      };
+
+      const now = new Date();
+      const cooldownSince =
+        whatsAppOtpCooldownMs > 0 ? new Date(now.getTime() - whatsAppOtpCooldownMs) : null;
+
+      const otpId = generateId();
+      const code = generateNumericOtp(6);
+      const codeHash = hashWhatsAppOtp(otpId, input.phone, code);
+      const expiresAt = new Date(now.getTime() + whatsAppOtpTtlSec * 1000);
+
+      const issued = await authRepo.createWhatsAppOtpTokenIfNotCoolingDown(
+        {
+          id: otpId,
+          phone: input.phone,
+          codeHash,
+          expiresAt,
+        },
+        cooldownSince,
+        now,
+      );
+      if (!issued) {
+        return finish();
+      }
+
+      try {
+        await activeWhatsAppProvider.sendOtp({
+          to: input.phone,
+          code,
+          expiresInMinutes: Math.max(1, Math.round(whatsAppOtpTtlSec / 60)),
+        });
+      } catch (err) {
+        await authRepo.deleteWhatsAppOtpToken(otpId);
+        throw err;
+      }
+
+      return finish();
+    },
+
+    async verifyWhatsAppOtp(input: WhatsAppVerifyOtpBody): Promise<AuthSession> {
+      const now = new Date();
+      const rawRefreshToken = generateOpaqueToken();
+      const defaultDisplayName =
+        input.name ?? input.displayName ?? formatDefaultPhoneDisplayName(input.phone);
+
+      const result = await authRepo.verifyAndConsumeWhatsAppOtp({
+        phone: input.phone,
+        otp: input.otp,
+        maxAttempts: whatsAppOtpMaxAttempts,
+        now,
+        newUserId: generateId(),
+        defaultDisplayName,
+        refreshToken: {
+          id: generateId(),
+          familyId: generateId(),
+          tokenHash: hashTokenSha256(rawRefreshToken),
+          expiresAt: new Date(now.getTime() + refreshTokenTtlSec * 1000),
+        },
+      });
+
+      if (result.status === 'max_attempts') {
+        throw new AppError(
+          429,
+          'OTP_MAX_ATTEMPTS_EXCEEDED',
+          'Too many invalid verification attempts. Please request a new code.',
+        );
+      }
+
+      if (result.status !== 'ok') {
+        throw new UnauthorizedError('Invalid or expired verification code', 'INVALID_OTP');
+      }
+
+      return buildSessionResponse(result.user, rawRefreshToken);
+    },
+
     async googleLogin(input: GoogleLoginBody): Promise<AuthSession> {
       const identity = await googleVerifier.verifyIdToken(input.idToken);
 
@@ -370,6 +503,7 @@ export function createAuthService(
         const linked = await authRepo.linkGoogleSubAndInsertRefreshToken({
           userId: existingByEmail.id,
           googleSub: identity.sub,
+          displayName: identity.displayName,
           refreshToken: record,
         });
         return buildSessionResponse(linked, rawRefreshToken);
@@ -461,7 +595,7 @@ export function createAuthService(
       };
 
       const existing = await authRepo.findUserByEmailWithCredentials(input.email);
-      if (existing === null || !isRecordActive(existing)) {
+      if (existing === null || existing.email === null || !isRecordActive(existing)) {
         return finishForgotPassword();
       }
 
@@ -543,7 +677,7 @@ export function createAuthService(
       }
       if (existing.passwordHash === null) {
         throw new ConflictError(
-          'This account uses Google Sign-In and has no local password set',
+          'This account does not have a local password set',
           'PASSWORD_NOT_SET',
         );
       }
@@ -577,6 +711,17 @@ export function createAuthService(
       if (!isRecordActive(found.user)) {
         await authRepo.revokeTokenFamily(found.token.familyId, now);
         throw new UnauthorizedError('Account has been deactivated', 'ACCOUNT_INACTIVE');
+      }
+
+      if (
+        found.user.email !== null &&
+        found.user.emailVerifiedAt === null &&
+        found.user.phoneVerifiedAt === null
+      ) {
+        throw new ForbiddenError(
+          'Please verify your email address before refreshing your session',
+          'EMAIL_NOT_VERIFIED',
+        );
       }
 
       if (found.token.revokedAt !== null) {

@@ -1,5 +1,6 @@
 import { RedisClient } from 'bun';
 import { env } from '@/config/env.ts';
+import { logger } from '@/lib/logging/logger.ts';
 
 export interface RedisCommandClient {
   send(command: string, args: string[]): Promise<unknown>;
@@ -44,7 +45,9 @@ export function createManagedRedisClient(url: string): ManagedRedisClient {
     );
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined;
-      void ensureConnected().catch(() => {});
+      void ensureConnected().catch((err: unknown) => {
+        logger.debug({ err }, 'scheduled redis reconnect attempt failed');
+      });
     }, delayMs);
     reconnectTimer.unref?.();
   }
@@ -122,8 +125,9 @@ export async function checkRedisReadiness(
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const pingPromise = client.send('PING', []).catch(() => undefined);
     const reply = await Promise.race([
-      client.send('PING', []),
+      pingPromise,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           reject(new Error('Redis readiness check timed out'));

@@ -547,9 +547,37 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             .where(inArray(productReviews.id, idList))
             .returning({ id: productReviews.id });
 
-          for (const productId of uniqueProductIds) {
-            await recomputeProductRatingTx(tx, productId);
-          }
+          // Batched rating rollup across all affected products (avoids N+1 queries inside FOR UPDATE tx).
+          const stats = await tx
+            .select({
+              productId: productReviews.productId,
+              reviewCount: sql<number>`count(*)::int`,
+              ratingAvg: sql<string>`coalesce(round(avg(${productReviews.rating})::numeric, 2), 0.00)::text`,
+            })
+            .from(productReviews)
+            .where(
+              and(
+                inArray(productReviews.productId, uniqueProductIds),
+                eq(productReviews.isPublished, true),
+                eq(productReviews.isActive, true),
+                isNull(productReviews.deletedAt),
+              ),
+            )
+            .groupBy(productReviews.productId);
+
+          const statsByProductId = new Map(stats.map((row) => [row.productId, row]));
+          const valuesSql = sql.join(
+            uniqueProductIds.map((pid) => {
+              const stat = statsByProductId.get(pid);
+              const avg = stat?.ratingAvg ?? '0.00';
+              const count = stat?.reviewCount ?? 0;
+              return sql`(${pid}::uuid, ${avg}::numeric(3,2), ${count}::int)`;
+            }),
+            sql`, `,
+          );
+          await tx.execute(
+            sql`update ${products} as p set rating_avg = v.rating_avg, review_count = v.review_count, updated_at = ${now} from (values ${valuesSql}) as v(id, rating_avg, review_count) where p.id = v.id`,
+          );
 
           return {
             ids: updated.map((row) => row.id),

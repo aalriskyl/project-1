@@ -241,9 +241,10 @@ export function createArticlesService(
       }
       const cacheTags = [
         `article:${slug}`,
-        // Related articles change when any article is published/updated/deleted.
+        // Related articles and embedded product cards change when articles, products, or categories mutate.
         'articles',
         'products',
+        'categories',
       ] as const;
       const tagSnapshot = await cache.snapshotTags(cacheTags);
 

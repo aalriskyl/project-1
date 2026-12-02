@@ -171,7 +171,7 @@ export function createReviewsService(
       });
 
       await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
-      return serializeReview(created);
+      return publicView(serializeReview(created));
     },
 
     async updateOwnProductReview(
@@ -199,7 +199,7 @@ export function createReviewsService(
       }
 
       await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
-      return serializeReview(updated);
+      return publicView(serializeReview(updated));
     },
 
     async deleteOwnProductReview(actor: AuthUser, productId: string): Promise<void> {

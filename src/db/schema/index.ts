@@ -17,3 +17,4 @@ export * from '@/db/schema/user-addresses.ts';
 export * from '@/db/schema/mail-outbox.ts';
 export * from '@/db/schema/vouchers.ts';
 export * from '@/db/schema/warranties.ts';
+export * from '@/db/schema/whatsapp-otp-tokens.ts';

@@ -46,6 +46,11 @@ const CartLineSchema = z
   })
   .openapi('CartLine');
 
+export const CartLineEnvelopeSchema = createSuccessEnvelopeSchema(
+  CartLineSchema,
+  'CartLineEnvelope',
+);
+
 export const CartViewSchema = z
   .object({
     lines: z.array(CartLineSchema),
@@ -62,13 +67,13 @@ export const CartViewEnvelopeSchema = createSuccessEnvelopeSchema(
 export const AddCartItemBodySchema = z
   .strictObject({
     productId: z.uuid(),
-    quantity: z.number().int().positive(),
+    quantity: z.number().int().positive().max(10_000),
   })
   .openapi('AddCartItemBody');
 
 export const UpdateCartItemBodySchema = z
   .strictObject({
-    quantity: z.number().int().positive(),
+    quantity: z.number().int().positive().max(10_000),
   })
   .openapi('UpdateCartItemBody');
 
@@ -76,16 +81,25 @@ export const CheckoutBodySchema = z
   .strictObject({
     addressId: z.uuid().optional().openapi({
       description:
-        'Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, shippingRecipient, shippingPhone, and shippingAddress.',
+        'Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, regencyCode, shippingRecipient, shippingPhone, and shippingAddress.',
     }),
     provinceCode: z.string().trim().min(1).max(10).optional(),
+    regencyCode: z.string().trim().min(1).max(16).optional(),
     shippingRecipient: z.string().trim().min(2).max(120).optional(),
-    shippingPhone: z.string().trim().min(3).max(40).optional(),
+    shippingPhone: z.string().trim().min(3).max(24).optional(),
     shippingAddress: z.string().trim().min(5).max(500).optional(),
-    taxNpwp: z.string().trim().max(40).optional(),
+    taxNpwp: z.string().trim().max(32).optional(),
     customerNotes: z.string().trim().max(2000).optional(),
     customerEmail: z.email().optional(),
     customerName: z.string().trim().max(120).optional(),
+    voucherCode: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .transform((value) => value.toUpperCase())
+      .optional()
+      .openapi({ example: 'ONGKIRFREE2026' }),
   })
   .superRefine((body, ctx) => {
     if (body.addressId !== undefined) return;
@@ -199,11 +213,13 @@ export const OrderCursorPageSchema = createCursorPageSchema(OrderSchema, 'OrderC
 
 export const CheckoutResultSchema = z
   .object({
-    order: z.unknown(),
-    payment: z.unknown().nullable(),
+    order: OrderSchema,
+    payment: OrderPaymentSummarySchema.nullable(),
     retryable: z.boolean(),
   })
   .openapi('CheckoutResult');
+
+export type CheckoutResultDto = z.infer<typeof CheckoutResultSchema>;
 
 export const CheckoutResultEnvelopeSchema = createSuccessEnvelopeSchema(
   CheckoutResultSchema,
@@ -212,8 +228,8 @@ export const CheckoutResultEnvelopeSchema = createSuccessEnvelopeSchema(
 
 export const ApproveQuoteBodySchema = z
   .strictObject({
-    shippingIdr: z.number().int().nonnegative(),
-    discountIdr: z.number().int().nonnegative(),
+    shippingIdr: z.number().int().nonnegative().max(1_000_000_000_000),
+    discountIdr: z.number().int().nonnegative().max(1_000_000_000_000),
     notes: z.string().trim().max(2000).optional(),
   })
   .openapi('ApproveQuoteBody');
@@ -221,7 +237,7 @@ export const ApproveQuoteBodySchema = z
 export const AdminOrderCustomerSchema = z
   .object({
     id: z.uuid(),
-    email: z.email(),
+    email: z.email().nullable(),
     name: z.string(),
     phone: z.string().nullable(),
   })

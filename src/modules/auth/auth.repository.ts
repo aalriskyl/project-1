@@ -1,10 +1,13 @@
-import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { emailVerificationTokens } from '@/db/schema/email-verification-tokens.ts';
 import { mailOutbox, type NewMailDelivery } from '@/db/schema/mail-outbox.ts';
 import { passwordResetTokens } from '@/db/schema/password-reset-tokens.ts';
 import { refreshTokens } from '@/db/schema/refresh-tokens.ts';
 import { users } from '@/db/schema/users.ts';
+import { whatsappOtpTokens } from '@/db/schema/whatsapp-otp-tokens.ts';
+import { isRecordActive } from '@/lib/api/status.ts';
+import { hashWhatsAppOtp, verifyHashTimingSafe } from '@/lib/auth/crypto.ts';
 import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, ForbiddenError, UnauthorizedError } from '@/lib/shared/errors.ts';
 import type {
@@ -12,7 +15,9 @@ import type {
   NewEmailVerificationTokenInput,
   NewPasswordResetTokenInput,
   NewRefreshTokenInput,
+  NewWhatsAppOtpTokenInput,
   RefreshTokenWithUser,
+  VerifyWhatsAppOtpResult,
 } from '@/types/auth.types.ts';
 import type { UserEntity, UserWithCredentials } from '@/types/users.types.ts';
 import type { UserRole } from '@/types/app.ts';
@@ -32,6 +37,7 @@ export function createAuthRepository(db: Database): AuthRepository {
     isActive: users.isActive,
     tokenVersion: users.tokenVersion,
     emailVerifiedAt: users.emailVerifiedAt,
+    phoneVerifiedAt: users.phoneVerifiedAt,
     createdAt: users.createdAt,
     updatedAt: users.updatedAt,
     deletedAt: users.deletedAt,
@@ -39,7 +45,7 @@ export function createAuthRepository(db: Database): AuthRepository {
 
   function toUserEntity(row: {
     id: string;
-    email: string;
+    email: string | null;
     phone: string | null;
     address: string | null;
     displayName: string;
@@ -47,6 +53,7 @@ export function createAuthRepository(db: Database): AuthRepository {
     isActive: boolean;
     tokenVersion: number;
     emailVerifiedAt: Date | null;
+    phoneVerifiedAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
     deletedAt: Date | null;
@@ -61,6 +68,7 @@ export function createAuthRepository(db: Database): AuthRepository {
       isActive: row.isActive,
       tokenVersion: row.tokenVersion,
       emailVerifiedAt: row.emailVerifiedAt,
+      phoneVerifiedAt: row.phoneVerifiedAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       deletedAt: row.deletedAt,
@@ -143,6 +151,7 @@ export function createAuthRepository(db: Database): AuthRepository {
               displayName: user.displayName,
               role: user.role,
               emailVerifiedAt: user.emailVerifiedAt ?? null,
+              phoneVerifiedAt: user.phoneVerifiedAt ?? null,
             })
             .returning(userPublicCols);
 
@@ -187,26 +196,80 @@ export function createAuthRepository(db: Database): AuthRepository {
     async linkGoogleSubAndInsertRefreshToken({
       userId,
       googleSub,
+      displayName,
       refreshToken,
     }): Promise<UserEntity> {
       try {
         return await db.transaction(async (tx) => {
           const now = new Date();
+          const [current] = await tx
+            .select({
+              id: users.id,
+              googleSub: users.googleSub,
+              isActive: users.isActive,
+              deletedAt: users.deletedAt,
+              emailVerifiedAt: users.emailVerifiedAt,
+              displayName: users.displayName,
+            })
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1)
+            .for('update');
+
+          if (current === undefined || !isRecordActive(current)) {
+            throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
+          }
+          if (current.googleSub !== null && current.googleSub !== googleSub) {
+            throw new ConflictError(
+              'Account is already linked to another Google identity',
+              'GOOGLE_SUB_MISMATCH',
+            );
+          }
+
+          // Pre-account takeover defense: an unverified account may have been pre-registered
+          // by an attacker before the legitimate email owner signed in via Google. Wipe
+          // untrusted credentials, profile fields, and all pre-existing sessions/tokens.
+          const reclaimingUnverified = current.emailVerifiedAt === null;
+          if (reclaimingUnverified) {
+            await tx
+              .update(refreshTokens)
+              .set({ revokedAt: now })
+              .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+            await tx
+              .update(passwordResetTokens)
+              .set({ usedAt: now })
+              .where(
+                and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt)),
+              );
+            await tx
+              .update(emailVerificationTokens)
+              .set({ usedAt: now })
+              .where(
+                and(
+                  eq(emailVerificationTokens.userId, userId),
+                  isNull(emailVerificationTokens.usedAt),
+                ),
+              );
+          }
+
           const [updated] = await tx
             .update(users)
             .set({
               googleSub,
-              emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, ${now})`,
+              emailVerifiedAt: current.emailVerifiedAt ?? now,
+              ...(reclaimingUnverified
+                ? {
+                    passwordHash: null,
+                    phone: null,
+                    phoneVerifiedAt: null,
+                    address: null,
+                    displayName: displayName ?? current.displayName,
+                    tokenVersion: sql`${users.tokenVersion} + 1`,
+                  }
+                : {}),
               updatedAt: now,
             })
-            .where(
-              and(
-                eq(users.id, userId),
-                eq(users.isActive, true),
-                isNull(users.deletedAt),
-                or(isNull(users.googleSub), eq(users.googleSub, googleSub)),
-              ),
-            )
+            .where(eq(users.id, userId))
             .returning(userPublicCols);
 
           if (updated === undefined) {
@@ -439,6 +502,16 @@ export function createAuthRepository(db: Database): AuthRepository {
             ),
           );
 
+        await tx
+          .update(emailVerificationTokens)
+          .set({ usedAt: now })
+          .where(
+            and(
+              eq(emailVerificationTokens.userId, consumed.userId),
+              isNull(emailVerificationTokens.usedAt),
+            ),
+          );
+
         return true;
       });
     },
@@ -468,6 +541,13 @@ export function createAuthRepository(db: Database): AuthRepository {
           .update(passwordResetTokens)
           .set({ usedAt: now })
           .where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt)));
+
+        await tx
+          .update(emailVerificationTokens)
+          .set({ usedAt: now })
+          .where(
+            and(eq(emailVerificationTokens.userId, userId), isNull(emailVerificationTokens.usedAt)),
+          );
 
         return true;
       });
@@ -563,6 +643,163 @@ export function createAuthRepository(db: Database): AuthRepository {
       });
     },
 
+    async createWhatsAppOtpTokenIfNotCoolingDown(
+      input: NewWhatsAppOtpTokenInput,
+      cooldownSince: Date | null,
+      now: Date,
+    ): Promise<boolean> {
+      return db.transaction(async (tx) => {
+        // Serialize per-phone OTP issuance so concurrent requests cannot race cooldown or active rows.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.phone}))`);
+
+        if (cooldownSince !== null) {
+          const [recent] = await tx
+            .select({ id: whatsappOtpTokens.id })
+            .from(whatsappOtpTokens)
+            .where(
+              and(
+                eq(whatsappOtpTokens.phone, input.phone),
+                gt(whatsappOtpTokens.createdAt, cooldownSince),
+              ),
+            )
+            .limit(1);
+          if (recent !== undefined) {
+            return false;
+          }
+        }
+
+        await tx
+          .update(whatsappOtpTokens)
+          .set({ usedAt: now })
+          .where(and(eq(whatsappOtpTokens.phone, input.phone), isNull(whatsappOtpTokens.usedAt)));
+
+        await tx.insert(whatsappOtpTokens).values({
+          id: input.id,
+          phone: input.phone,
+          codeHash: input.codeHash,
+          attempts: 0,
+          expiresAt: input.expiresAt,
+        });
+        return true;
+      });
+    },
+
+    async deleteWhatsAppOtpToken(id: string): Promise<void> {
+      await db.delete(whatsappOtpTokens).where(eq(whatsappOtpTokens.id, id));
+    },
+
+    async verifyAndConsumeWhatsAppOtp({
+      phone,
+      otp,
+      maxAttempts,
+      now,
+      newUserId,
+      defaultDisplayName,
+      refreshToken,
+    }): Promise<VerifyWhatsAppOtpResult> {
+      return db.transaction(async (tx) => {
+        const [activeOtp] = await tx
+          .select({
+            id: whatsappOtpTokens.id,
+            codeHash: whatsappOtpTokens.codeHash,
+            attempts: whatsappOtpTokens.attempts,
+          })
+          .from(whatsappOtpTokens)
+          .where(
+            and(
+              eq(whatsappOtpTokens.phone, phone),
+              isNull(whatsappOtpTokens.usedAt),
+              gt(whatsappOtpTokens.expiresAt, now),
+            ),
+          )
+          .orderBy(desc(whatsappOtpTokens.createdAt), desc(whatsappOtpTokens.id))
+          .limit(1)
+          .for('update');
+
+        if (activeOtp === undefined) {
+          return { status: 'invalid' };
+        }
+
+        if (activeOtp.attempts >= maxAttempts) {
+          await tx
+            .update(whatsappOtpTokens)
+            .set({ usedAt: now })
+            .where(eq(whatsappOtpTokens.id, activeOtp.id));
+          return { status: 'max_attempts' };
+        }
+
+        const candidateHash = hashWhatsAppOtp(activeOtp.id, phone, otp);
+        if (!verifyHashTimingSafe(activeOtp.codeHash, candidateHash)) {
+          const nextAttempts = activeOtp.attempts + 1;
+          const exhausted = nextAttempts >= maxAttempts;
+          await tx
+            .update(whatsappOtpTokens)
+            .set({
+              attempts: nextAttempts,
+              ...(exhausted ? { usedAt: now } : {}),
+            })
+            .where(eq(whatsappOtpTokens.id, activeOtp.id));
+          return { status: exhausted ? 'max_attempts' : 'invalid' };
+        }
+
+        await tx
+          .update(whatsappOtpTokens)
+          .set({ usedAt: now })
+          .where(and(eq(whatsappOtpTokens.phone, phone), isNull(whatsappOtpTokens.usedAt)));
+
+        const [existingUser] = await tx
+          .select(userPublicCols)
+          .from(users)
+          .where(and(eq(users.phone, phone), isNotNull(users.phoneVerifiedAt)))
+          .limit(1);
+
+        if (existingUser !== undefined) {
+          const entity = toUserEntity(existingUser);
+          if (!isRecordActive(entity)) {
+            throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
+          }
+          await tx.insert(refreshTokens).values({
+            id: refreshToken.id,
+            userId: entity.id,
+            familyId: refreshToken.familyId,
+            tokenHash: refreshToken.tokenHash,
+            expiresAt: refreshToken.expiresAt,
+          });
+          return { status: 'ok', user: entity, isNewUser: false };
+        }
+
+        const [createdUser] = await tx
+          .insert(users)
+          .values({
+            id: newUserId,
+            email: null,
+            passwordHash: null,
+            googleSub: null,
+            phone,
+            address: null,
+            displayName: defaultDisplayName,
+            role: 'user',
+            emailVerifiedAt: null,
+            phoneVerifiedAt: now,
+          })
+          .returning(userPublicCols);
+
+        if (createdUser === undefined) {
+          throw new Error('Failed to create WhatsApp user');
+        }
+
+        await tx.insert(refreshTokens).values({
+          id: refreshToken.id,
+          userId: createdUser.id,
+          familyId: refreshToken.familyId,
+          tokenHash: refreshToken.tokenHash,
+          expiresAt: refreshToken.expiresAt,
+        });
+
+        return { status: 'ok', user: toUserEntity(createdUser), isNewUser: true };
+      });
+    },
+
     async pruneExpiredAuthRecords(
       cutoff: Date,
       batchLimit = 500,
@@ -570,6 +807,7 @@ export function createAuthRepository(db: Database): AuthRepository {
       readonly refreshTokensDeleted: number;
       readonly passwordResetTokensDeleted: number;
       readonly emailVerificationTokensDeleted: number;
+      readonly whatsappOtpTokensDeleted: number;
     }> {
       const doomedRefresh = await db
         .select({ id: refreshTokens.id })
@@ -652,10 +890,37 @@ export function createAuthRepository(db: Database): AuthRepository {
                 .returning({ id: emailVerificationTokens.id })
             ).length;
 
+      const doomedWhatsappOtp = await db
+        .select({ id: whatsappOtpTokens.id })
+        .from(whatsappOtpTokens)
+        .where(
+          or(
+            lt(whatsappOtpTokens.expiresAt, cutoff),
+            and(isNotNull(whatsappOtpTokens.usedAt), lt(whatsappOtpTokens.usedAt, cutoff)),
+          ),
+        )
+        .limit(batchLimit);
+
+      const whatsappOtpTokensDeleted =
+        doomedWhatsappOtp.length === 0
+          ? 0
+          : (
+              await db
+                .delete(whatsappOtpTokens)
+                .where(
+                  inArray(
+                    whatsappOtpTokens.id,
+                    doomedWhatsappOtp.map((r) => r.id),
+                  ),
+                )
+                .returning({ id: whatsappOtpTokens.id })
+            ).length;
+
       return {
         refreshTokensDeleted,
         passwordResetTokensDeleted,
         emailVerificationTokensDeleted,
+        whatsappOtpTokensDeleted,
       };
     },
   };

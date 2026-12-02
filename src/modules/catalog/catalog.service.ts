@@ -425,6 +425,11 @@ export function createCatalogService(
 
       const resolvedActive = resolveActiveStateInput(input) ?? true;
       const resolvedSlug = input.slug ?? slugify(input.name, 140);
+      if (resolvedSlug === 'select') {
+        throw new ValidationError('Category slug is reserved', [
+          { field: 'slug', message: 'Slug "select" is reserved; provide an explicit custom slug' },
+        ]);
+      }
       const created = await catalogRepo.create({
         id: generateId(),
         parentId: input.parentId ?? null,

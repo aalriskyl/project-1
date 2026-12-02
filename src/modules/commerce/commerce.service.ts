@@ -13,6 +13,9 @@ import {
   paginateAdminList,
 } from '@/lib/api/pagination.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { generateRandomCodeHex } from '@/lib/auth/crypto.ts';
+import { logger } from '@/lib/logging/logger.ts';
+import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
 import {
   ConflictError,
   NotFoundError,
@@ -23,6 +26,7 @@ import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { ResolvedCheckoutAddress } from '@/modules/addresses/addresses.service.ts';
 import {
   type AdminOrder,
+  type CheckoutResultDto,
   type ListAdminOrdersQuery,
   type ListOrdersQuery,
   ORDER_STATUSES,
@@ -135,6 +139,7 @@ function serializeAdminOrder(entry: AdminOrderWithItems): AdminOrder {
 export interface CheckoutInput {
   readonly addressId?: string;
   readonly provinceCode?: string;
+  readonly regencyCode?: string;
   readonly shippingRecipient?: string;
   readonly shippingPhone?: string;
   readonly shippingAddress?: string;
@@ -143,14 +148,10 @@ export interface CheckoutInput {
   readonly idempotencyKey: string;
   readonly customerEmail?: string;
   readonly customerName?: string;
+  readonly voucherCode?: string;
 }
 
-export interface CheckoutResult {
-  readonly order: OrderRow;
-  readonly payment: PaymentTransactionRow | null;
-  /** True when the order was reserved but no invoice could be created yet. */
-  readonly retryable: boolean;
-}
+export type CheckoutResult = CheckoutResultDto;
 
 export interface QuoteApprovalInput {
   readonly shippingIdr: number;
@@ -172,7 +173,7 @@ export interface CommerceServiceDependencies {
 export interface CommerceService {
   getCart(
     userId: string,
-  ): Promise<{ lines: readonly CartLine[]; subtotalIdr: number; totalWeightKg: number }>;
+  ): Promise<{ lines: CartLine[]; subtotalIdr: number; totalWeightKg: number }>;
   addToCart(userId: string, productId: string, quantity: number): Promise<CartLine>;
   updateCartItem(userId: string, productId: string, quantity: number): Promise<CartLine>;
   removeFromCart(userId: string, productId: string): Promise<boolean>;
@@ -180,6 +181,7 @@ export interface CommerceService {
   createCheckout(userId: string, input: CheckoutInput): Promise<CheckoutResult>;
   retryPayment(userId: string, orderId: string): Promise<CheckoutResult>;
   processWebhook(event: PaymentWebhookEvent): Promise<void>;
+  expireOverdueOrders(batchLimit?: number): Promise<number>;
   listOrders(userId: string, query?: Partial<ListOrdersQuery>): Promise<CursorPage<PublicOrder>>;
   getOrder(userId: string, orderId: string): Promise<PublicOrder>;
   cancelOrder(userId: string, orderId: string): Promise<PublicOrder>;
@@ -224,7 +226,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
 
   function orderNumber(): string {
     const date = now().toISOString().slice(0, 10).replace(/-/g, '');
-    return `ORD-${date}-${generateId().slice(0, 8).toUpperCase()}`;
+    return `ORD-${date}-${generateRandomCodeHex(5)}`;
   }
 
   function buildItems(lines: readonly CartLine[]): readonly NewOrderItem[] {
@@ -244,6 +246,28 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     });
   }
 
+  function serializeCheckoutResult(entry: OrderWithItems, retryable: boolean): CheckoutResult {
+    const serialized = serializeOrder(entry);
+    return {
+      order: serialized,
+      payment: serialized.payment,
+      retryable,
+    };
+  }
+
+  async function resolveInvoiceEmail(userId: string, overrideEmail?: string): Promise<string> {
+    if (overrideEmail !== undefined && overrideEmail.trim().length > 0) {
+      return overrideEmail.trim().toLowerCase();
+    }
+    const storedEmail = await deps.repo.findUserEmailById(userId);
+    if (storedEmail !== null && storedEmail.trim().length > 0) {
+      return storedEmail;
+    }
+    // Stable, RFC-valid fallback for phone-only WhatsApp accounts (never `.local`).
+    const stableKey = userId.replaceAll('-', '').slice(0, 12);
+    return `customer-${stableKey}@no-email.tsuzumijapan.com`;
+  }
+
   async function createInvoiceForOrder(
     order: OrderRow,
     input: Pick<CheckoutInput, 'customerEmail' | 'customerName'>,
@@ -251,15 +275,20 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       NewOrderItem,
       'productNameSnapshot' | 'skuSnapshot' | 'quantity' | 'unitPriceIdr'
     >[] = [],
+    idempotencyReference: string = order.id,
   ): Promise<PaymentTransactionRow | null> {
+    if (order.totalIdr <= 0) {
+      return null;
+    }
     try {
+      const customerEmail = await resolveInvoiceEmail(order.userId, input.customerEmail);
       const invoice = await deps.paymentProvider.createInvoice({
         orderId: order.id,
         orderNumber: order.orderNumber,
         amountIdr: order.totalIdr,
         customerId: order.userId,
         customerName: input.customerName ?? order.shippingRecipient,
-        customerEmail: input.customerEmail ?? `${order.id}@users.local`,
+        customerEmail,
         customerPhone: order.shippingPhone,
         description: `Order ${order.orderNumber}`,
         shippingIdr: order.shippingIdr,
@@ -274,7 +303,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
               })),
             }
           : {}),
-        idempotencyReference: order.id,
+        idempotencyReference,
         expiresAt: new Date(now().getTime() + invoiceTtlMs),
       });
       return await deps.repo.insertPaymentTransaction({
@@ -288,16 +317,15 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         status: 'pending',
         expiresAt: invoice.expiresAt,
       });
-    } catch {
-      // Provider failures are retryable; the reserved stock stays held until
-      // expiry. The caller returns `retryable: true` rather than a 500.
+    } catch (err) {
+      logger.warn({ err, orderId: order.id }, 'payment invoice creation failed (retryable)');
       return null;
     }
   }
 
   return {
     async getCart(userId) {
-      const lines = await deps.repo.getCart(userId);
+      const lines = [...(await deps.repo.getCart(userId))];
       return {
         lines,
         subtotalIdr: lines.reduce((sum, line) => sum + line.priceIdr * line.quantity, 0),
@@ -309,9 +337,9 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     },
 
     async addToCart(userId, productId, quantity) {
-      if (!Number.isInteger(quantity) || quantity < 1) {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10_000) {
         throw new ValidationError('Invalid quantity', [
-          { field: 'quantity', message: 'Must be a positive integer' },
+          { field: 'quantity', message: 'Must be an integer between 1 and 10000' },
         ]);
       }
       const product = await deps.repo.findProductForCheckout(productId);
@@ -325,12 +353,23 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     },
 
     async updateCartItem(userId, productId, quantity) {
-      if (!Number.isInteger(quantity) || quantity < 1) {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10_000) {
         throw new ValidationError('Invalid quantity', [
-          { field: 'quantity', message: 'Must be a positive integer' },
+          { field: 'quantity', message: 'Must be an integer between 1 and 10000' },
         ]);
       }
-      return deps.repo.upsertCartItem(userId, productId, quantity);
+      const product = await deps.repo.findProductForCheckout(productId);
+      if (product === null) {
+        throw new NotFoundError('Product not found or unavailable', 'PRODUCT_UNAVAILABLE');
+      }
+      if (product.stock < quantity) {
+        throw new ConflictError('Insufficient stock', 'INSUFFICIENT_STOCK');
+      }
+      const updated = await deps.repo.updateExistingCartItem(userId, productId, quantity);
+      if (updated === null) {
+        throw new NotFoundError('Cart item not found', 'RESOURCE_NOT_FOUND');
+      }
+      return updated;
     },
 
     async removeFromCart(userId, productId) {
@@ -342,7 +381,15 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     },
 
     async createCheckout(userId, input) {
+      const existingOrder = await deps.repo.findOrderByIdempotencyKey(userId, input.idempotencyKey);
+      if (existingOrder !== null) {
+        const needsPayment =
+          existingOrder.order.status === 'pending_payment' && existingOrder.payment === null;
+        return serializeCheckoutResult(existingOrder, needsPayment);
+      }
+
       let provinceCode = input.provinceCode;
+      let regencyCode = input.regencyCode;
       let shippingRecipient = input.shippingRecipient;
       let shippingPhone = input.shippingPhone;
       let shippingAddress = input.shippingAddress;
@@ -356,6 +403,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           throw new NotFoundError('Saved address not found', 'ADDRESS_NOT_FOUND');
         }
         provinceCode = provinceCode ?? saved.provinceCode;
+        regencyCode = regencyCode ?? saved.cityCode;
         shippingRecipient = shippingRecipient ?? saved.shippingRecipient;
         shippingPhone = shippingPhone ?? saved.shippingPhone;
         shippingAddress = shippingAddress ?? saved.shippingAddress;
@@ -396,7 +444,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         : zone.baseRateIdr + zone.perKgRateIdr * Math.ceil(totalWeightKg);
       const totalIdr = subtotalIdr + shippingIdr;
 
-      if (!isQuote) assertGatewayReady();
+      if (!isQuote && totalIdr > 0) assertGatewayReady();
 
       const items = buildItems(lines);
       const id = generateId();
@@ -421,20 +469,47 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         stockReserved: !isQuote,
         idempotencyKey: input.idempotencyKey,
       };
+      const voucherReq =
+        input.voucherCode !== undefined
+          ? {
+              code: input.voucherCode,
+              ...(regencyCode !== undefined ? { regencyCode } : {}),
+              now: now(),
+            }
+          : undefined;
 
-      const created = isQuote
-        ? await deps.repo.createOrder(
-            order,
-            items.map((item) => ({ ...item, orderId: id })),
-          )
-        : await deps.repo.createOrderWithStockReservation(
-            order,
-            items.map((item) => ({ ...item, orderId: id })),
-          );
-      if (isQuote) return { order: created, payment: null, retryable: false };
+      let created: OrderWithItems;
+      try {
+        created = isQuote
+          ? await deps.repo.createOrder(
+              order,
+              items.map((item) => ({ ...item, orderId: id })),
+              voucherReq,
+            )
+          : await deps.repo.createOrderWithStockReservation(
+              order,
+              items.map((item) => ({ ...item, orderId: id })),
+              voucherReq,
+            );
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          const replay = await deps.repo.findOrderByIdempotencyKey(userId, input.idempotencyKey);
+          if (replay !== null) {
+            return serializeCheckoutResult(
+              replay,
+              replay.order.status === 'pending_payment' && replay.payment === null,
+            );
+          }
+        }
+        throw err;
+      }
 
-      const payment = await createInvoiceForOrder(created, input, items);
-      return { order: created, payment, retryable: payment === null };
+      if (isQuote || created.order.status === 'paid') {
+        return serializeCheckoutResult(created, false);
+      }
+
+      const payment = await createInvoiceForOrder(created.order, input, created.items);
+      return serializeCheckoutResult({ ...created, payment }, payment === null);
     },
 
     async retryPayment(userId, orderId) {
@@ -444,43 +519,51 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         throw new ConflictError('Order is not awaiting payment', 'INVALID_ORDER_STATE');
       }
       assertGatewayReady();
-      const existing = await deps.repo.findPaymentByOrderId(orderId);
-      if (existing !== null) return { order: found.order, payment: existing, retryable: false };
 
+      const existing = await deps.repo.findPaymentByOrderId(orderId);
+      if (
+        existing !== null &&
+        existing.status === 'pending' &&
+        existing.expiresAt.getTime() > now().getTime()
+      ) {
+        return serializeCheckoutResult({ ...found, payment: existing }, false);
+      }
+
+      const attemptRef =
+        existing === null ? found.order.id : `${found.order.id}:${generateRandomCodeHex(4)}`;
       const payment = await createInvoiceForOrder(
         found.order,
         {
-          customerEmail: undefined,
           customerName: found.order.shippingRecipient,
         },
         found.items,
+        attemptRef,
       );
-      return { order: found.order, payment, retryable: payment === null };
+      return serializeCheckoutResult({ ...found, payment }, payment === null);
     },
 
     async processWebhook(event) {
-      const payment = await deps.repo.findPaymentByExternalInvoiceId(event.externalInvoiceId);
-      if (payment === null) return;
-      const target = event.type;
-      if (payment.status === 'paid' || payment.status === target) return;
-
-      await deps.repo.updatePaymentStatus(
-        payment.id,
-        target,
-        event.type === 'paid' ? event.paidAt : null,
-        event.raw,
-      );
-      const order = await deps.repo.findOrderById(payment.orderId);
-      if (order === null) return;
-
-      if (target === 'paid' && order.status !== 'paid') {
-        await deps.repo.updateOrderStatus(order.id, 'paid');
-        return;
+      const result = await deps.repo.applyPaymentWebhook({
+        externalInvoiceId: event.externalInvoiceId,
+        targetStatus: event.type,
+        paidAt: event.type === 'paid' ? event.paidAt : null,
+        rawPayload: event.raw,
+        now: now(),
+      });
+      if (result.latePaymentOnClosedOrder !== undefined) {
+        logger.error(
+          {
+            orderId: result.latePaymentOnClosedOrder.orderId,
+            orderStatus: result.latePaymentOnClosedOrder.orderStatus,
+            externalInvoiceId: event.externalInvoiceId,
+          },
+          'received paid webhook for already closed order; manual refund review required',
+        );
       }
-      if ((target === 'expired' || target === 'failed') && order.status === 'pending_payment') {
-        await deps.repo.updateOrderStatus(order.id, target === 'expired' ? 'expired' : 'cancelled');
-        if (order.stockReserved) await deps.repo.releaseStockForOrder(order.id);
-      }
+    },
+
+    async expireOverdueOrders(batchLimit = 50): Promise<number> {
+      return deps.repo.expireOverdueOrders(now(), invoiceTtlMs, batchLimit);
     },
 
     async listOrders(userId, query = {}) {
@@ -522,7 +605,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           'INVALID_ORDER_STATE',
         );
       }
-      const updated = await deps.repo.cancelOrder(orderId, found.order.stockReserved);
+      const updated = await deps.repo.cancelOrder(orderId, [...CANCELLABLE_STATUSES]);
       if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
       const reloaded = await deps.repo.findOrderForUser(userId, orderId);
       return serializeOrder(reloaded ?? { order: updated, items: found.items, payment: null });
@@ -537,54 +620,59 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           'INVALID_ORDER_STATE',
         );
       }
-      const updated = await deps.repo.updateOrderFulfillment(orderId, {
+      const updated = await deps.repo.updateOrderFulfillment(orderId, ['shipped'], {
         status: 'completed',
         completedAt: found.order.completedAt ?? now(),
       });
-      if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      if (updated === null) {
+        throw new ConflictError(
+          'Only shipped orders can be marked completed',
+          'INVALID_ORDER_STATE',
+        );
+      }
       return serializeOrder({ order: updated, items: found.items, payment: found.payment });
     },
 
     async approveQuote(actor, orderId, input) {
       assertAdminUser(actor);
-      const order = await deps.repo.findOrderById(orderId);
-      if (order === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
-      if (order.status !== 'awaiting_quote') {
-        throw new ConflictError('Order is not awaiting a quote', 'INVALID_ORDER_STATE');
-      }
       if (input.shippingIdr < 0 || input.discountIdr < 0) {
         throw new ValidationError('Invalid quote amounts', [
           { field: 'shippingIdr', message: 'Must be non-negative' },
         ]);
       }
-      assertGatewayReady();
+      const existing = await deps.repo.findOrderById(orderId);
+      if (existing === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      if (existing.status !== 'awaiting_quote') {
+        throw new ConflictError('Order is not awaiting a quote', 'INVALID_ORDER_STATE');
+      }
+      const projectedTotal = existing.subtotalIdr + input.shippingIdr - input.discountIdr;
+      if (projectedTotal < 0) {
+        throw new ValidationError('Discount cannot exceed subtotal plus shipping', [
+          { field: 'discountIdr', message: 'Discount exceeds subtotal plus shipping' },
+        ]);
+      }
+      if (projectedTotal > 0) assertGatewayReady();
 
-      const items = await deps.repo.findOrderItems(orderId);
-      await deps.repo.reserveStockForOrder(
+      const approved = await deps.repo.approveQuoteOrder({
         orderId,
-        items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
-      );
-      const totalIdr = order.subtotalIdr + input.shippingIdr - input.discountIdr;
-      await deps.repo.updateOrderTotals(orderId, {
         shippingIdr: input.shippingIdr,
         discountIdr: input.discountIdr,
-        totalIdr,
+        notes: input.notes ?? null,
+        now: now(),
       });
-      const updated = await deps.repo.updateOrderStatus(
-        orderId,
-        'pending_payment',
-        input.notes ?? null,
-      );
-      if (updated === null) throw new ConflictError('Order not found', 'INVALID_ORDER_STATE');
+
+      if (approved.order.status === 'paid') {
+        return serializeCheckoutResult(approved, false);
+      }
 
       const payment = await createInvoiceForOrder(
-        updated,
+        approved.order,
         {
-          customerName: updated.shippingRecipient,
+          customerName: approved.order.shippingRecipient,
         },
-        items,
+        approved.items,
       );
-      return { order: updated, payment, retryable: payment === null };
+      return serializeCheckoutResult({ ...approved, payment }, payment === null);
     },
 
     async listAdminOrders(actor, query) {
@@ -665,7 +753,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       if (input.status === 'cancelled') {
         const cancelled = await deps.repo.cancelOrder(
           orderId,
-          found.order.stockReserved,
+          [currentStatus],
           input.notes !== undefined ? input.notes : undefined,
         );
         if (cancelled === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
@@ -681,7 +769,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       }
 
       const timestamp = now();
-      const updated = await deps.repo.updateOrderFulfillment(orderId, {
+      const updated = await deps.repo.updateOrderFulfillment(orderId, [currentStatus], {
         status: input.status,
         ...(input.shippingCourier !== undefined ? { shippingCourier: input.shippingCourier } : {}),
         ...(input.trackingNumber !== undefined ? { trackingNumber: input.trackingNumber } : {}),
@@ -691,7 +779,12 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           ? { completedAt: found.order.completedAt ?? timestamp }
           : {}),
       });
-      if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      if (updated === null) {
+        throw new ConflictError(
+          'Order status changed concurrently; please refresh and retry',
+          'INVALID_ORDER_STATE',
+        );
+      }
 
       return serializeAdminOrder({
         order: updated,

@@ -7,6 +7,7 @@ import {
   encodeCursor,
 } from '@/lib/api/pagination.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { generateRandomCodeHex } from '@/lib/auth/crypto.ts';
 import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
@@ -37,9 +38,23 @@ function computeEffectiveStatus(
 }
 
 function addMonthsUtc(base: Date, months: number): Date {
-  const result = new Date(base.getTime());
-  result.setUTCMonth(result.getUTCMonth() + months);
-  return result;
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth() + months;
+  const targetYear = year + Math.floor(month / 12);
+  const targetMonth = ((month % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(base.getUTCDate(), lastDayOfTargetMonth);
+  return new Date(
+    Date.UTC(
+      targetYear,
+      targetMonth,
+      clampedDay,
+      base.getUTCHours(),
+      base.getUTCMinutes(),
+      base.getUTCSeconds(),
+      base.getUTCMilliseconds(),
+    ),
+  );
 }
 
 function serializeWarranty(record: WarrantyRecord, now: Date): PublicWarranty {
@@ -88,7 +103,7 @@ export function createWarrantiesService(
 ): WarrantiesService {
   function generateWarrantyCode(at: Date): string {
     const date = at.toISOString().slice(0, 10).replace(/-/g, '');
-    return `WRN-${date}-${generateId().slice(0, 8).toUpperCase()}`;
+    return `WRN-${date}-${generateRandomCodeHex(5)}`;
   }
 
   return {
@@ -174,7 +189,7 @@ export function createWarrantiesService(
         repo.userExists(body.userId),
         repo.productExists(body.productId),
         body.orderId !== undefined && body.orderId !== null
-          ? repo.orderExists(body.orderId)
+          ? repo.orderExists(body.orderId, body.userId)
           : Promise.resolve(true),
       ]);
       if (!hasUser) throw new NotFoundError('User not found', 'USER_NOT_FOUND');

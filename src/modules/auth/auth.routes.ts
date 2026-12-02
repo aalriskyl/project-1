@@ -19,6 +19,9 @@ import {
   ResendVerificationEnvelopeSchema,
   ResetPasswordBodySchema,
   VerifyEmailBodySchema,
+  WhatsAppRequestOtpBodySchema,
+  WhatsAppRequestOtpEnvelopeSchema,
+  WhatsAppVerifyOtpBodySchema,
 } from '@/modules/auth/auth.schema.ts';
 import type { AuthService } from '@/modules/auth/auth.service.ts';
 import type { AppEnv } from '@/types/app.ts';
@@ -156,6 +159,77 @@ const resendVerificationRoute = createRoute({
     },
     503: {
       description: 'Email delivery is not configured',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const whatsappRequestOtpRoute = createRoute({
+  method: 'post',
+  path: '/whatsapp/request-otp',
+  tags: ['Auth'],
+  summary: 'Request a 6-digit WhatsApp OTP for phone registration or login',
+  description:
+    'Generates a single-use 6-digit OTP (valid for 5 minutes with a 60s per-phone cooldown) and sends it via the configured WhatsApp provider. Works for both new phone-only registrations and existing verified-phone logins. Always returns 202 to avoid phone enumeration.',
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: WhatsAppRequestOtpBodySchema } },
+    },
+  },
+  responses: {
+    202: {
+      description: 'WhatsApp OTP dispatched (or suppressed within cooldown window)',
+      content: { 'application/json': { schema: WhatsAppRequestOtpEnvelopeSchema } },
+    },
+    422: {
+      description: 'Validation failed (invalid phone format)',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    429: {
+      description: 'Auth rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    503: {
+      description: 'WhatsApp provider is not configured or rejected delivery',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const whatsappVerifyOtpRoute = createRoute({
+  method: 'post',
+  path: '/whatsapp/verify-otp',
+  tags: ['Auth'],
+  summary: 'Verify a WhatsApp OTP to sign in or auto-register a phone-only account',
+  description:
+    'Consumes the single-use 6-digit WhatsApp OTP. Signs in the existing verified-phone account or auto-registers a new phone-only customer account (`email: null`, `phoneVerified: true`) and returns a fresh JWT + refresh token session.',
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: WhatsAppVerifyOtpBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Phone verified and session issued',
+      content: { 'application/json': { schema: AuthSessionEnvelopeSchema } },
+    },
+    401: {
+      description: 'Invalid or expired OTP (`INVALID_OTP`)',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Account has been deactivated (`ACCOUNT_INACTIVE`)',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    429: {
+      description:
+        'Too many invalid OTP attempts (`OTP_MAX_ATTEMPTS_EXCEEDED`) or auth rate limit exceeded',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -408,6 +482,16 @@ export function createAuthRoutes(
       const body = c.req.valid('json');
       const data = await authService.resendVerification(body);
       return c.json(ok(data, data.message), 202);
+    })
+    .openapi(whatsappRequestOtpRoute, async (c) => {
+      const body = c.req.valid('json');
+      const data = await authService.requestWhatsAppOtp(body);
+      return c.json(ok(data, data.message), 202);
+    })
+    .openapi(whatsappVerifyOtpRoute, async (c) => {
+      const body = c.req.valid('json');
+      const data = await authService.verifyWhatsAppOtp(body);
+      return c.json(ok(data, 'Signed in with WhatsApp successfully'), 200);
     })
     .openapi(googleLoginRoute, async (c) => {
       const body = c.req.valid('json');

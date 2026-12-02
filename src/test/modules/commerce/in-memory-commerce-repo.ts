@@ -7,14 +7,20 @@ import type {
   PaymentTransactionRow,
   ShippingZoneRow,
 } from '@/db/schema/commerce.ts';
-import { ConflictError } from '@/lib/shared/errors.ts';
+import type { VoucherRedemptionRow, VoucherRow } from '@/db/schema/vouchers.ts';
+import { generateId } from '@/lib/auth/id.ts';
+import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
+import { evaluateVoucherBenefit } from '@/modules/vouchers/vouchers.eligibility.ts';
 import type {
   AdminOrderCustomer,
   AdminOrdersFilter,
   AdminOrderWithItems,
+  ApplyPaymentWebhookParams,
+  ApproveQuoteParams,
   CartLine,
   CheckoutProduct,
   CommerceRepository,
+  VoucherRedemptionRequest,
 } from '@/types/commerce.types.ts';
 
 interface StoredCartLine {
@@ -31,6 +37,8 @@ export interface InMemoryCommerceState {
   readonly payments: Map<string, PaymentTransactionRow>;
   readonly carts: Map<string, Map<string, StoredCartLine>>;
   readonly customers: Map<string, AdminOrderCustomer>;
+  readonly vouchers: Map<string, VoucherRow>;
+  readonly voucherRedemptions: Map<string, VoucherRedemptionRow>;
 }
 
 export function createInMemoryCommerceState(): InMemoryCommerceState {
@@ -42,6 +50,8 @@ export function createInMemoryCommerceState(): InMemoryCommerceState {
     payments: new Map(),
     carts: new Map(),
     customers: new Map(),
+    vouchers: new Map(),
+    voucherRedemptions: new Map(),
   };
 }
 
@@ -99,15 +109,94 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
     }
   }
 
+  function releaseStock(orderId: string): void {
+    const items = state.orderItems.get(orderId) ?? [];
+    for (const item of items) {
+      const product = state.products.get(item.productId);
+      if (product !== undefined) {
+        state.products.set(product.id, { ...product, stock: product.stock + item.quantity });
+      }
+    }
+  }
+
+  function releaseVouchers(orderId: string, now: Date): void {
+    for (const [id, redemption] of state.voucherRedemptions.entries()) {
+      if (redemption.orderId === orderId) {
+        state.voucherRedemptions.delete(id);
+        const voucher = state.vouchers.get(redemption.voucherId);
+        if (voucher !== undefined) {
+          state.vouchers.set(voucher.id, {
+            ...voucher,
+            usedCount: Math.max(0, voucher.usedCount - 1),
+            updatedAt: now,
+          });
+        }
+      }
+    }
+  }
+
+  function applyVoucher(
+    order: NewOrder,
+    voucherReq: VoucherRedemptionRequest,
+  ): {
+    readonly voucherId: string;
+    readonly discountIdr: number;
+    readonly effectiveShippingIdr: number;
+    readonly totalIdr: number;
+    readonly freeShippingApplied: boolean;
+  } {
+    const normalized = voucherReq.code.trim().toUpperCase();
+    const voucher = [...state.vouchers.values()].find(
+      (v) => v.code === normalized && v.isActive && v.deletedAt === null,
+    );
+    if (voucher === undefined) {
+      throw new NotFoundError('Voucher not found', 'VOUCHER_NOT_FOUND');
+    }
+    const previousCustomerUses = [...state.voucherRedemptions.values()].filter(
+      (r) => r.voucherId === voucher.id && r.userId === order.userId,
+    ).length;
+    const baseShippingIdr = order.shippingIdr ?? 0;
+    const benefit = evaluateVoucherBenefit({
+      voucher,
+      now: voucherReq.now,
+      subtotalIdr: order.subtotalIdr,
+      shippingIdr: baseShippingIdr,
+      ...(voucherReq.regencyCode !== undefined ? { regencyCode: voucherReq.regencyCode } : {}),
+      previousCustomerUses,
+    });
+    state.vouchers.set(voucher.id, {
+      ...voucher,
+      usedCount: voucher.usedCount + 1,
+      updatedAt: voucherReq.now,
+    });
+    return {
+      voucherId: voucher.id,
+      discountIdr: benefit.discountIdr,
+      effectiveShippingIdr: baseShippingIdr - benefit.shippingDiscountIdr,
+      totalIdr: benefit.finalTotalIdr,
+      freeShippingApplied: benefit.freeShipping,
+    };
+  }
+
   return {
     async getCart(userId) {
-      return [...cartFor(userId).values()].map((line) =>
-        cartLine(line.userId, line.productId, line.quantity),
-      );
+      return [...cartFor(userId).values()]
+        .filter((line) => {
+          const p = state.products.get(line.productId);
+          return p !== undefined && p.isActive && p.deletedAt === null;
+        })
+        .map((line) => cartLine(line.userId, line.productId, line.quantity));
     },
 
     async upsertCartItem(userId, productId, quantity) {
       const cart = cartFor(userId);
+      cart.set(productId, { userId, productId, quantity });
+      return cartLine(userId, productId, quantity);
+    },
+
+    async updateExistingCartItem(userId, productId, quantity) {
+      const cart = cartFor(userId);
+      if (!cart.has(productId)) return null;
       cart.set(productId, { userId, productId, quantity });
       return cartLine(userId, productId, quantity);
     },
@@ -134,31 +223,109 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       return product;
     },
 
+    async findUserEmailById(userId) {
+      return state.customers.get(userId)?.email ?? null;
+    },
+
     async findOrderById(orderId) {
       return state.orders.get(orderId) ?? null;
     },
 
-    async createOrder(order: NewOrder, items: readonly NewOrderItem[]) {
+    async findOrderByIdempotencyKey(userId, idempotencyKey) {
+      const order = [...state.orders.values()].find(
+        (o) => o.userId === userId && o.idempotencyKey === idempotencyKey,
+      );
+      if (order === undefined) return null;
+      const payment =
+        [...state.payments.values()].reverse().find((p) => p.orderId === order.id) ?? null;
+      return { order, items: state.orderItems.get(order.id) ?? [], payment };
+    },
+
+    async createOrder(order: NewOrder, items: readonly NewOrderItem[], voucher) {
+      for (const item of items) {
+        const product = state.products.get(item.productId);
+        if (product === undefined || !product.isActive || product.deletedAt !== null) {
+          throw new ConflictError('Product unavailable', 'PRODUCT_UNAVAILABLE');
+        }
+      }
+      let nextOrder = order;
+      let redemption: {
+        voucherId: string;
+        discountIdr: number;
+        freeShippingApplied: boolean;
+      } | null = null;
+      if (voucher !== undefined) {
+        const applied = applyVoucher(order, voucher);
+        nextOrder = {
+          ...order,
+          shippingIdr: applied.effectiveShippingIdr,
+          discountIdr: applied.discountIdr,
+          totalIdr: applied.totalIdr,
+        };
+        redemption = {
+          voucherId: applied.voucherId,
+          discountIdr: applied.discountIdr,
+          freeShippingApplied: applied.freeShippingApplied,
+        };
+      }
       const now = new Date();
       const row = {
         shippingCourier: null,
         trackingNumber: null,
         shippedAt: null,
         completedAt: null,
-        ...order,
-        createdAt: order.createdAt ?? now,
-        updatedAt: order.updatedAt ?? now,
+        ...nextOrder,
+        createdAt: nextOrder.createdAt ?? now,
+        updatedAt: nextOrder.updatedAt ?? now,
       } as OrderRow;
-      state.orders.set(order.id, row);
-      state.orderItems.set(
-        order.id,
-        items.map((item) => ({ ...item, createdAt: now }) as OrderItemRow),
-      );
-      return row;
+      state.orders.set(row.id, row);
+      const itemRows = items.map((item) => ({ ...item, createdAt: now }) as OrderItemRow);
+      state.orderItems.set(row.id, itemRows);
+      if (redemption !== null) {
+        const rId = generateId();
+        state.voucherRedemptions.set(rId, {
+          id: rId,
+          voucherId: redemption.voucherId,
+          userId: row.userId,
+          orderId: row.id,
+          discountIdr: redemption.discountIdr,
+          freeShippingApplied: redemption.freeShippingApplied,
+          redeemedAt: voucher?.now ?? now,
+        });
+      }
+      state.carts.set(row.userId, new Map());
+      return { order: row, items: itemRows, payment: null };
     },
 
-    async createOrderWithStockReservation(order: NewOrder, items: readonly NewOrderItem[]) {
+    async createOrderWithStockReservation(
+      order: NewOrder,
+      items: readonly NewOrderItem[],
+      voucher,
+    ) {
       assertStock(items);
+      let nextOrder = order;
+      let redemption: {
+        voucherId: string;
+        discountIdr: number;
+        freeShippingApplied: boolean;
+      } | null = null;
+      if (voucher !== undefined) {
+        const applied = applyVoucher(order, voucher);
+        nextOrder = {
+          ...order,
+          shippingIdr: applied.effectiveShippingIdr,
+          discountIdr: applied.discountIdr,
+          totalIdr: applied.totalIdr,
+          status: applied.totalIdr === 0 ? 'paid' : order.status,
+        };
+        redemption = {
+          voucherId: applied.voucherId,
+          discountIdr: applied.discountIdr,
+          freeShippingApplied: applied.freeShippingApplied,
+        };
+      } else if (order.totalIdr === 0) {
+        nextOrder = { ...order, status: 'paid' };
+      }
       decrementStock(items);
       const now = new Date();
       const row = {
@@ -166,16 +333,27 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         trackingNumber: null,
         shippedAt: null,
         completedAt: null,
-        ...order,
-        createdAt: order.createdAt ?? now,
-        updatedAt: order.updatedAt ?? now,
+        ...nextOrder,
+        createdAt: nextOrder.createdAt ?? now,
+        updatedAt: nextOrder.updatedAt ?? now,
       } as OrderRow;
-      state.orders.set(order.id, row);
-      state.orderItems.set(
-        order.id,
-        items.map((item) => ({ ...item, createdAt: now }) as OrderItemRow),
-      );
-      return row;
+      state.orders.set(row.id, row);
+      const itemRows = items.map((item) => ({ ...item, createdAt: now }) as OrderItemRow);
+      state.orderItems.set(row.id, itemRows);
+      if (redemption !== null) {
+        const rId = generateId();
+        state.voucherRedemptions.set(rId, {
+          id: rId,
+          voucherId: redemption.voucherId,
+          userId: row.userId,
+          orderId: row.id,
+          discountIdr: redemption.discountIdr,
+          freeShippingApplied: redemption.freeShippingApplied,
+          redeemedAt: voucher?.now ?? now,
+        });
+      }
+      state.carts.set(row.userId, new Map());
+      return { order: row, items: itemRows, payment: null };
     },
 
     async insertPaymentTransaction(record: NewPaymentTransaction) {
@@ -201,82 +379,101 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       return [...state.payments.values()].reverse().find((p) => p.orderId === orderId) ?? null;
     },
 
-    async updatePaymentStatus(id, status, paidAt, rawPayload) {
-      const existing = state.payments.get(id);
-      if (existing === undefined) return;
-      state.payments.set(id, {
-        ...existing,
-        status,
-        paidAt,
-        rawWebhookPayload: rawPayload ?? null,
-        updatedAt: new Date(),
+    async applyPaymentWebhook(params: ApplyPaymentWebhookParams) {
+      const payment = [...state.payments.values()].find(
+        (p) => p.externalInvoiceId === params.externalInvoiceId,
+      );
+      if (payment === undefined) return {};
+      if (payment.status === 'paid' || payment.status === params.targetStatus) return {};
+
+      state.payments.set(payment.id, {
+        ...payment,
+        status: params.targetStatus,
+        paidAt: params.targetStatus === 'paid' ? params.paidAt : payment.paidAt,
+        rawWebhookPayload: params.rawPayload ?? null,
+        updatedAt: params.now,
       });
+
+      const order = state.orders.get(payment.orderId);
+      if (order === undefined) return {};
+
+      if (params.targetStatus === 'paid') {
+        if (order.status === 'pending_payment') {
+          state.orders.set(order.id, { ...order, status: 'paid', updatedAt: params.now });
+          return {};
+        }
+        if (order.status === 'cancelled' || order.status === 'expired') {
+          return {
+            latePaymentOnClosedOrder: { orderId: order.id, orderStatus: order.status },
+          };
+        }
+        return {};
+      }
+
+      if (order.status === 'pending_payment') {
+        if (order.stockReserved) releaseStock(order.id);
+        releaseVouchers(order.id, params.now);
+        state.orders.set(order.id, {
+          ...order,
+          status: params.targetStatus === 'expired' ? 'expired' : 'cancelled',
+          stockReserved: false,
+          updatedAt: params.now,
+        });
+      }
+      return {};
     },
 
     async findOrderItems(orderId) {
       return state.orderItems.get(orderId) ?? [];
     },
 
-    async updateOrderStatus(orderId, status, adminQuoteNotes) {
-      const existing = state.orders.get(orderId);
-      if (existing === undefined) return null;
-      const updated = {
-        ...existing,
-        status,
-        ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
-        updatedAt: new Date(),
-      };
-      state.orders.set(orderId, updated);
-      return updated;
-    },
-
-    async updateOrderTotals(orderId, totals) {
-      const existing = state.orders.get(orderId);
-      if (existing === undefined) return null;
-      const updated = { ...existing, ...totals, updatedAt: new Date() };
-      state.orders.set(orderId, updated);
-      return updated;
-    },
-
-    async reserveStockForOrder(orderId, items) {
+    async approveQuoteOrder(params: ApproveQuoteParams) {
+      const existing = state.orders.get(params.orderId);
+      if (existing === undefined) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      if (existing.status !== 'awaiting_quote' || existing.stockReserved) {
+        throw new ConflictError('Order is not awaiting a quote', 'INVALID_ORDER_STATE');
+      }
+      const totalIdr = existing.subtotalIdr + params.shippingIdr - params.discountIdr;
+      if (totalIdr < 0) {
+        throw new ConflictError(
+          'Discount cannot exceed subtotal plus shipping',
+          'INVALID_ORDER_STATE',
+        );
+      }
+      const items = state.orderItems.get(existing.id) ?? [];
       assertStock(items);
       decrementStock(items);
-      const existing = state.orders.get(orderId);
-      if (existing === undefined) throw new ConflictError('Order not found', 'INVALID_ORDER_STATE');
-      const updated = { ...existing, stockReserved: true, updatedAt: new Date() };
-      state.orders.set(orderId, updated);
-      return updated;
+      const updated: OrderRow = {
+        ...existing,
+        shippingIdr: params.shippingIdr,
+        discountIdr: params.discountIdr,
+        totalIdr,
+        status: totalIdr === 0 ? 'paid' : 'pending_payment',
+        stockReserved: true,
+        adminQuoteNotes: params.notes,
+        updatedAt: params.now,
+      };
+      state.orders.set(existing.id, updated);
+      return { order: updated, items, payment: null };
     },
 
-    async releaseStockForOrder(orderId) {
-      const items = state.orderItems.get(orderId) ?? [];
-      for (const item of items) {
-        const product = state.products.get(item.productId);
-        if (product !== undefined) {
-          state.products.set(product.id, { ...product, stock: product.stock + item.quantity });
-        }
-      }
-      const existing = state.orders.get(orderId);
-      if (existing !== undefined) {
-        state.orders.set(orderId, { ...existing, stockReserved: false, updatedAt: new Date() });
-      }
-    },
-
-    async cancelOrder(orderId, releaseStock, adminQuoteNotes) {
+    async cancelOrder(orderId, allowedStatuses, adminQuoteNotes) {
       const existing = state.orders.get(orderId);
       if (existing === undefined) return null;
-      if (releaseStock) {
-        const items = state.orderItems.get(orderId) ?? [];
-        for (const item of items) {
-          const product = state.products.get(item.productId);
-          if (product !== undefined) {
-            state.products.set(product.id, { ...product, stock: product.stock + item.quantity });
-          }
-        }
+      if (!allowedStatuses.includes(existing.status)) {
+        throw new ConflictError(
+          `Order cannot be cancelled from status "${existing.status}"`,
+          'INVALID_ORDER_STATE',
+        );
       }
+      const now = new Date();
+      if (existing.stockReserved) {
+        releaseStock(orderId);
+      }
+      releaseVouchers(orderId, now);
       for (const [payId, payment] of state.payments) {
         if (payment.orderId === orderId && payment.status === 'pending') {
-          state.payments.set(payId, { ...payment, status: 'expired', updatedAt: new Date() });
+          state.payments.set(payId, { ...payment, status: 'expired', updatedAt: now });
         }
       }
       const updated = {
@@ -284,15 +481,16 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         status: 'cancelled',
         stockReserved: false,
         ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
-        updatedAt: new Date(),
+        updatedAt: now,
       };
       state.orders.set(orderId, updated);
       return updated;
     },
 
-    async updateOrderFulfillment(orderId, patch) {
+    async updateOrderFulfillment(orderId, expectedStatuses, patch) {
       const existing = state.orders.get(orderId);
       if (existing === undefined) return null;
+      if (!expectedStatuses.includes(existing.status)) return null;
       const updated: OrderRow = {
         ...existing,
         status: patch.status,
@@ -305,6 +503,40 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       };
       state.orders.set(orderId, updated);
       return updated;
+    },
+
+    async expireOverdueOrders(now, orphanOrderTtlMs, batchLimit = 50) {
+      const orphanCutoffMs = now.getTime() - orphanOrderTtlMs;
+      let expiredCount = 0;
+      for (const order of state.orders.values()) {
+        if (expiredCount >= batchLimit) break;
+        if (order.status !== 'pending_payment') continue;
+        const orderPayments = [...state.payments.values()].filter((p) => p.orderId === order.id);
+        const hasExpiredPending = orderPayments.some(
+          (p) => p.status === 'pending' && p.expiresAt.getTime() <= now.getTime(),
+        );
+        const hasUnexpiredPending = orderPayments.some(
+          (p) => p.status === 'pending' && p.expiresAt.getTime() > now.getTime(),
+        );
+        const isOrphanExpired = !hasUnexpiredPending && order.updatedAt.getTime() <= orphanCutoffMs;
+        if (!hasExpiredPending && !isOrphanExpired) continue;
+
+        if (order.stockReserved) releaseStock(order.id);
+        releaseVouchers(order.id, now);
+        for (const p of orderPayments) {
+          if (p.status === 'pending') {
+            state.payments.set(p.id, { ...p, status: 'expired', updatedAt: now });
+          }
+        }
+        state.orders.set(order.id, {
+          ...order,
+          status: 'expired',
+          stockReserved: false,
+          updatedAt: now,
+        });
+        expiredCount += 1;
+      }
+      return expiredCount;
     },
 
     async findOrderForUser(userId, orderId) {

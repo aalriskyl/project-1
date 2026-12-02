@@ -43,6 +43,7 @@ const StoreInvoiceResponseSchema = z.object({
 const SalesInvoiceDetailResponseSchema = z.object({
   data: z.object({
     number: z.string().optional(),
+    amount_due: z.number().optional(),
     status: z.object({
       payment_status: z.string().min(1),
     }),
@@ -304,6 +305,7 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
             client_id: creds.clientId,
             client_secret: creds.clientSecret,
           },
+          redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
         },
       );
@@ -311,7 +313,15 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
       const body: unknown = await response.json();
       const parsed = SalesInvoiceDetailResponseSchema.safeParse(body);
       if (!parsed.success) return null;
-      return mapPaperStatus(parsed.data.data.status.payment_status);
+      const status = mapPaperStatus(parsed.data.data.status.payment_status);
+      if (
+        status === 'paid' &&
+        parsed.data.data.amount_due !== undefined &&
+        parsed.data.data.amount_due > 0
+      ) {
+        return 'pending';
+      }
+      return status;
     } catch {
       return null;
     }
@@ -447,8 +457,11 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
       });
       if (liveStatus === null) return null;
 
+      if (liveStatus !== webhook.claimedStatus) {
+        return null;
+      }
+
       if (webhook.claimedStatus === 'paid') {
-        if (liveStatus !== 'paid') return null;
         return {
           type: 'paid',
           eventId: webhook.eventId,
@@ -458,9 +471,6 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
           raw: parsedJson,
         };
       }
-
-      // Never downgrade an invoice that Paper.id reports as already paid.
-      if (liveStatus === 'paid') return null;
 
       return {
         type: webhook.claimedStatus,

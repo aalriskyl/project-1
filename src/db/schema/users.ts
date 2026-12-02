@@ -14,8 +14,9 @@ import {
 
 /**
  * Users table (`public.users`).
- * - Supports both Argon2id email/password accounts and Google OAuth accounts (`google_sub`).
- * - `phone` is stored as a profile/shipping/WhatsApp contact (E.164), not an unverified login key.
+ * - Supports Argon2id email/password accounts, Google OAuth (`google_sub`), and verified WhatsApp OTP phone accounts (`phone_verified_at`).
+ * - `email` is nullable for phone-only accounts and unique when present.
+ * - `phone` is unique among verified phone accounts (`phone_verified_at IS NOT NULL`).
  * - Soft-delete sets `is_active = false` and `deleted_at = now()` while preserving audit & review FKs.
  * - `token_version` increments on deactivation, role/email change, and password reset/change to invalidate live JWTs.
  * - RLS is enabled per Supabase security rules.
@@ -24,7 +25,7 @@ export const users = pgTable(
   'users',
   {
     id: uuid('id').primaryKey(),
-    email: varchar('email', { length: 255 }).notNull().unique(),
+    email: varchar('email', { length: 255 }),
     passwordHash: text('password_hash'),
     googleSub: varchar('google_sub', { length: 128 }),
     phone: varchar('phone', { length: 24 }),
@@ -34,6 +35,11 @@ export const users = pgTable(
     tokenVersion: integer('token_version').notNull().default(1),
     isActive: boolean('is_active').notNull().default(true),
     emailVerifiedAt: timestamp('email_verified_at', {
+      withTimezone: true,
+      precision: 3,
+      mode: 'date',
+    }),
+    phoneVerifiedAt: timestamp('phone_verified_at', {
       withTimezone: true,
       precision: 3,
       mode: 'date',
@@ -50,15 +56,21 @@ export const users = pgTable(
     index('users_created_at_id_idx').on(table.createdAt, table.id),
     index('users_search_trgm_gin_idx').using(
       'gin',
-      sql`(${table.displayName} || ' ' || ${table.email} || ' ' || coalesce(${table.phone}, '') || ' ' || coalesce(${table.address}, '')) extensions.gin_trgm_ops`,
+      sql`(${table.displayName} || ' ' || coalesce(${table.email}, '') || ' ' || coalesce(${table.phone}, '') || ' ' || coalesce(${table.address}, '')) extensions.gin_trgm_ops`,
     ),
+    uniqueIndex('users_email_uidx')
+      .on(table.email)
+      .where(sql`${table.email} is not null`),
+    uniqueIndex('users_phone_verified_uidx')
+      .on(table.phone)
+      .where(sql`${table.phone} is not null and ${table.phoneVerifiedAt} is not null`),
     uniqueIndex('users_google_sub_uidx')
       .on(table.googleSub)
       .where(sql`${table.googleSub} is not null`),
     check('users_role_chk', sql`${table.role} in ('user', 'admin')`),
     check(
       'users_credential_present_chk',
-      sql`${table.passwordHash} is not null or ${table.googleSub} is not null`,
+      sql`${table.passwordHash} is not null or ${table.googleSub} is not null or ${table.phoneVerifiedAt} is not null`,
     ),
   ],
 ).enableRLS();

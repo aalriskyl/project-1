@@ -19,6 +19,8 @@ export async function refreshDatabase(database: Database): Promise<SeedSummary> 
   await database.execute(sql`
     TRUNCATE TABLE
       public.warranties,
+      public.voucher_redemptions,
+      public.vouchers,
       public.payment_transactions,
       public.order_items,
       public.orders,
@@ -28,13 +30,18 @@ export async function refreshDatabase(database: Database): Promise<SeedSummary> 
       public.product_spareparts,
       public.inquiries,
       public.articles,
+      public.clients,
       public.products,
+      public.brands,
       public.categories,
       public.media_uploads,
       public.media_references,
       public.mail_outbox,
+      public.whatsapp_otp_tokens,
+      public.email_verification_tokens,
       public.password_reset_tokens,
       public.refresh_tokens,
+      public.user_addresses,
       public.slug_redirects,
       public.users
     RESTART IDENTITY CASCADE

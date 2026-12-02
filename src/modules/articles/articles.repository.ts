@@ -460,39 +460,49 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       if (ids.length === 0) {
         return [];
       }
-      return db.transaction(async (tx) => {
-        const idList = [...ids];
-        const existing = await tx
-          .select({ id: articles.id })
-          .from(articles)
-          .where(inArray(articles.id, idList));
-        if (existing.length !== idList.length) {
-          throw new NotFoundError('One or more articles were not found', 'ARTICLE_NOT_FOUND');
-        }
+      try {
+        return await db.transaction(async (tx) => {
+          const idList = [...ids];
+          const existing = await tx
+            .select({ id: articles.id })
+            .from(articles)
+            .where(inArray(articles.id, idList));
+          if (existing.length !== idList.length) {
+            throw new NotFoundError('One or more articles were not found', 'ARTICLE_NOT_FOUND');
+          }
 
-        return tx
-          .update(articles)
-          .set({
-            ...(patch.noIndex !== undefined ? { noIndex: patch.noIndex } : {}),
-            ...(patch.isPublished !== undefined
-              ? {
-                  isPublished: patch.isPublished,
-                  ...(patch.isPublished
-                    ? { publishedAt: sql`coalesce(${articles.publishedAt}, ${now})` }
-                    : {}),
-                }
-              : {}),
-            ...(patch.isActive !== undefined
-              ? {
-                  isActive: patch.isActive,
-                  deletedAt: patch.isActive ? null : sql`coalesce(${articles.deletedAt}, ${now})`,
-                }
-              : {}),
-            updatedAt: now,
-          })
-          .where(inArray(articles.id, idList))
-          .returning({ id: articles.id, slug: articles.slug });
-      });
+          return tx
+            .update(articles)
+            .set({
+              ...(patch.noIndex !== undefined ? { noIndex: patch.noIndex } : {}),
+              ...(patch.isPublished !== undefined
+                ? {
+                    isPublished: patch.isPublished,
+                    ...(patch.isPublished
+                      ? { publishedAt: sql`coalesce(${articles.publishedAt}, ${now})` }
+                      : {}),
+                  }
+                : {}),
+              ...(patch.isActive !== undefined
+                ? {
+                    isActive: patch.isActive,
+                    deletedAt: patch.isActive ? null : sql`coalesce(${articles.deletedAt}, ${now})`,
+                  }
+                : {}),
+              updatedAt: now,
+            })
+            .where(inArray(articles.id, idList))
+            .returning({ id: articles.id, slug: articles.slug });
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError(
+            'An active article with this slug already exists',
+            'SLUG_ALREADY_EXISTS',
+          );
+        }
+        throw err;
+      }
     },
 
     async bulkSoftDeleteByIds(ids, now) {

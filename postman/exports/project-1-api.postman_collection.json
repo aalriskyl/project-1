@@ -512,6 +512,119 @@
           "response": []
         },
         {
+          "name": "Request WhatsApp OTP",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 202 Accepted', () => {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test('Returns OTP expiry duration', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.expiresInSec).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"+6281234567890\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/auth/whatsapp/request-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "auth",
+                "whatsapp",
+                "request-otp"
+              ]
+            },
+            "description": "Request a 6-digit WhatsApp OTP for phone registration or login. Accepts Indonesian (08...) or E.164 (+628...) numbers and enforces a 60s per-phone cooldown."
+          },
+          "response": []
+        },
+        {
+          "name": "Verify WhatsApp OTP",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns authenticated phone-verified session tokens', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.user.phoneVerified).to.eql(true);",
+                  "  pm.expect(json.data.tokens.accessToken).to.be.a('string');",
+                  "  pm.expect(json.data.tokens.refreshToken).to.be.a('string');",
+                  "  pm.environment.set('accessToken', json.data.tokens.accessToken);",
+                  "  pm.environment.set('refreshToken', json.data.tokens.refreshToken);",
+                  "  pm.environment.set('userId', json.data.user.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"+6281234567890\",\n  \"otp\": \"{{whatsappOtp}}\",\n  \"displayName\": \"Budi Santoso\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/auth/whatsapp/verify-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "auth",
+                "whatsapp",
+                "verify-otp"
+              ]
+            },
+            "description": "Verify the 6-digit WhatsApp OTP. Signs in an existing verified-phone account or auto-registers a new phone-only customer account and returns JWT + refresh tokens."
+          },
+          "response": []
+        },
+        {
           "name": "Refresh Token",
           "event": [
             {

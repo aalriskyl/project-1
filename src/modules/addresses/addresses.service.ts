@@ -15,10 +15,11 @@ import type { AddressesRepository, UserAddressWithRegions } from '@/types/addres
 import type { AuthUser } from '@/types/app.ts';
 import type { RegionsRepository } from '@/types/regions.types.ts';
 
-export const MAX_ADDRESSES_PER_USER = 20;
+export const MAX_ADDRESSES_PER_USER = 3;
 
 export interface ResolvedCheckoutAddress {
   readonly provinceCode: string;
+  readonly cityCode: string;
   readonly shippingRecipient: string;
   readonly shippingPhone: string;
   readonly shippingAddress: string;
@@ -240,6 +241,7 @@ export function createAddressesService(
       if (row === null) return null;
       return {
         provinceCode: row.provinceCode,
+        cityCode: row.cityCode,
         shippingRecipient: row.recipientName,
         shippingPhone: row.phone,
         shippingAddress: formatShippingAddress(row),

@@ -10,7 +10,7 @@ const MAX_CLOCK_SKEW_SEC = 5;
 
 const AccessTokenClaimsSchema = z.object({
   sub: z.uuid(),
-  email: z.email(),
+  email: z.email().nullable(),
   role: z.enum(USER_ROLES),
   tv: z.number().int().positive().default(1),
   iss: z.string(),

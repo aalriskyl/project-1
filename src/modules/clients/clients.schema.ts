@@ -17,24 +17,26 @@ const WebsiteUrlSchema = z
     (val) => {
       try {
         const parsed = new URL(val);
-        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+        return (
+          (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+          parsed.username === '' &&
+          parsed.password === ''
+        );
       } catch {
         return false;
       }
     },
-    { message: 'Website URL must use http:// or https://' },
+    { message: 'Website URL must use http:// or https:// without embedded credentials' },
   );
 
 export const ClientSchema = z
   .object({
     id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000801' }),
     name: z.string().openapi({ example: 'PT Wijaya Karya (Persero) Tbk' }),
-    bannerImageUrl: z
-      .string()
-      .openapi({
-        example:
-          'https://your-project.supabase.co/storage/v1/object/public/public-assets/clients/wika-banner.webp',
-      }),
+    bannerImageUrl: z.string().openapi({
+      example:
+        'https://your-project.supabase.co/storage/v1/object/public/public-assets/clients/wika-banner.webp',
+    }),
     websiteUrl: z.string().nullable().openapi({ example: 'https://www.wika.co.id' }),
     sortOrder: z.number().int().nonnegative().openapi({ example: 10 }),
     isActive: z.boolean().openapi({ deprecated: true }),

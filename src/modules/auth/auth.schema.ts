@@ -1,11 +1,27 @@
 import { z } from '@hono/zod-openapi';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { normalizePhoneToE164 } from '@/lib/shared/phone.ts';
 import {
   PhoneE164Schema,
   UserAddressSchema,
   UserEmailSchema,
   UserSchema,
 } from '@/modules/users/users.schema.ts';
+
+export const WhatsAppPhoneSchema = z
+  .string()
+  .trim()
+  .min(8, 'Phone number is too short')
+  .max(24, 'Phone number is too long')
+  .transform(normalizePhoneToE164)
+  .refine((value) => /^\+[1-9]\d{7,14}$/.test(value), {
+    message: 'Phone number must be a valid Indonesian (08...) or E.164 (+628...) number',
+  })
+  .openapi({
+    example: '+6281234567890',
+    description:
+      'WhatsApp phone number (accepts 08..., 628..., or +628... and normalizes to E.164)',
+  });
 
 export const RegisterBodySchema = z
   .strictObject({
@@ -178,4 +194,49 @@ export const ResendVerificationEnvelopeSchema = createSuccessEnvelopeSchema(
     message: z.string(),
   }),
   'ResendVerificationEnvelope',
+);
+
+export const WhatsAppRequestOtpBodySchema = z
+  .strictObject({
+    phone: WhatsAppPhoneSchema,
+  })
+  .openapi('WhatsAppRequestOtpBody');
+
+export type WhatsAppRequestOtpBody = z.infer<typeof WhatsAppRequestOtpBodySchema>;
+
+export const WhatsAppVerifyOtpBodySchema = z
+  .strictObject({
+    phone: WhatsAppPhoneSchema,
+    otp: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, 'OTP must be a 6-digit numeric code')
+      .openapi({ example: '123456' }),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .openapi({ example: 'Budi Santoso', deprecated: true }),
+    displayName: z.string().trim().min(1).max(120).optional().openapi({ example: 'Budi Santoso' }),
+  })
+  .refine(
+    (body) =>
+      body.name === undefined || body.displayName === undefined || body.name === body.displayName,
+    {
+      path: ['name'],
+      message: 'name and displayName must match when both are provided',
+    },
+  )
+  .openapi('WhatsAppVerifyOtpBody');
+
+export type WhatsAppVerifyOtpBody = z.infer<typeof WhatsAppVerifyOtpBodySchema>;
+
+export const WhatsAppRequestOtpEnvelopeSchema = createSuccessEnvelopeSchema(
+  z.object({
+    message: z.string(),
+    expiresInSec: z.number().int().positive().openapi({ example: 300 }),
+  }),
+  'WhatsAppRequestOtpEnvelope',
 );

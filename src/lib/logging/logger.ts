@@ -6,9 +6,15 @@ export const REDACTED_PATHS = [
   'to',
   'email',
   '*.email',
+  'phone',
+  '*.phone',
   '*.recipient',
   'resetUrl',
   '*.resetUrl',
+  'verifyUrl',
+  '*.verifyUrl',
+  'idToken',
+  '*.idToken',
   'payload',
   '*.payload',
   'req.headers.authorization',
@@ -17,6 +23,10 @@ export const REDACTED_PATHS = [
   'headers.cookie',
   'password',
   '*.password',
+  'currentPassword',
+  '*.currentPassword',
+  'newPassword',
+  '*.newPassword',
   'passwordHash',
   '*.passwordHash',
   'refreshToken',
@@ -25,16 +35,29 @@ export const REDACTED_PATHS = [
   '*.accessToken',
   'token',
   '*.token',
+  'otp',
+  '*.otp',
+  'codeHash',
+  '*.codeHash',
   'secret',
   '*.secret',
   'err.params',
   'err.parameters',
   'err.query',
+  'err.detail',
   '*.params',
   '*.parameters',
 ];
 
-const SENSITIVE_ERR_KEYS = new Set(['params', 'parameters', 'args', 'values', 'query']);
+const SENSITIVE_ERR_KEYS = new Set([
+  'params',
+  'parameters',
+  'args',
+  'values',
+  'query',
+  'detail',
+  'where',
+]);
 const MAX_ERR_CAUSE_DEPTH = 4;
 
 function scrubSqlParamsText(text: string): string {

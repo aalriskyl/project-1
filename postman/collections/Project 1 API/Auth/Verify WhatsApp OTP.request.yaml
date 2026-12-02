@@ -1,0 +1,33 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/auth/whatsapp/verify-otp'
+order: 2700
+description: 'Verify the 6-digit WhatsApp OTP. Signs in an existing verified-phone account or auto-registers a new phone-only customer account and returns JWT + refresh tokens.'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "phone": "+6281234567890",
+      "otp": "{{whatsappOtp}}",
+      "displayName": "Budi Santoso"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns authenticated phone-verified session tokens', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.user.phoneVerified).to.eql(true);
+        pm.expect(json.data.tokens.accessToken).to.be.a('string');
+        pm.expect(json.data.tokens.refreshToken).to.be.a('string');
+        pm.environment.set('accessToken', json.data.tokens.accessToken);
+        pm.environment.set('refreshToken', json.data.tokens.refreshToken);
+        pm.environment.set('userId', json.data.user.id);
+      });

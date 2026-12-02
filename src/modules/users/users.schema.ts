@@ -31,7 +31,7 @@ export const UserEmailSchema = z
 export const UserSchema = z
   .object({
     id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000001' }),
-    email: z.email().openapi({ example: 'ada@example.com' }),
+    email: z.email().nullable().openapi({ example: 'ada@example.com' }),
     name: z.string().min(1).max(120).openapi({ example: 'Rapienuraim' }),
     displayName: z.string().min(1).max(120).openapi({ example: 'Rapienuraim' }),
     phone: z.string().nullable().openapi({ example: '+6281234567890' }),
@@ -39,6 +39,8 @@ export const UserSchema = z
     role: z.enum(USER_ROLES).openapi({ example: 'user' }),
     emailVerified: z.boolean().openapi({ example: true }),
     emailVerifiedAt: z.iso.datetime().nullable().openapi({ example: '2026-11-24T06:00:00.000Z' }),
+    phoneVerified: z.boolean().openapi({ example: false }),
+    phoneVerifiedAt: z.iso.datetime().nullable().openapi({ example: null }),
     isActive: z.boolean().openapi({ example: true, deprecated: true }),
     status: RecordStatusSchema.openapi({ example: 'active' }),
     deletedAt: z.iso.datetime().nullable().openapi({ example: null, deprecated: true }),
@@ -191,7 +193,7 @@ export const UserSelectOptionSchema = z
   .object({
     value: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000001' }),
     label: z.string().openapi({ example: 'Rapienuraim' }),
-    email: z.email().openapi({ example: 'ada@example.com' }),
+    email: z.email().nullable().openapi({ example: 'ada@example.com' }),
     role: z.enum(USER_ROLES).openapi({ example: 'user' }),
   })
   .openapi('UserSelectOption');

@@ -388,6 +388,170 @@
         }
       }
     },
+    "/v1/auth/whatsapp/request-otp": {
+      "post": {
+        "responses": {
+          "202": {
+            "description": "WhatsApp OTP dispatched (or suppressed within cooldown window)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppRequestOtpEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed (invalid phone format)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "WhatsApp provider is not configured or rejected delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Request a 6-digit WhatsApp OTP for phone registration or login",
+        "description": "Generates a single-use 6-digit OTP (valid for 5 minutes with a 60s per-phone cooldown) and sends it via the configured WhatsApp provider. Works for both new phone-only registrations and existing verified-phone logins. Always returns 202 to avoid phone enumeration.",
+        "operationId": "authPostWhatsappRequestOtp",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppRequestOtpBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/whatsapp/verify-otp": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Phone verified and session issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired OTP (`INVALID_OTP`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account has been deactivated (`ACCOUNT_INACTIVE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many invalid OTP attempts (`OTP_MAX_ATTEMPTS_EXCEEDED`) or auth rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Verify a WhatsApp OTP to sign in or auto-register a phone-only account",
+        "description": "Consumes the single-use 6-digit WhatsApp OTP. Signs in the existing verified-phone account or auto-registers a new phone-only customer account (`email: null`, `phoneVerified: true`) and returns a fresh JWT + refresh token session.",
+        "operationId": "authPostWhatsappVerifyOtp",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppVerifyOtpBody"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/google": {
       "post": {
         "responses": {
@@ -11544,7 +11708,9 @@
             "description": "Updated cart line",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CartLineEnvelope"
+                }
               }
             }
           },
@@ -11638,7 +11804,9 @@
             "description": "Updated cart line",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CartLineEnvelope"
+                }
               }
             }
           },
@@ -14625,6 +14793,12 @@
               "INVALID_RESET_TOKEN",
               "EMAIL_NOT_VERIFIED",
               "INVALID_VERIFICATION_TOKEN",
+              "WHATSAPP_NOT_CONFIGURED",
+              "WHATSAPP_DELIVERY_FAILED",
+              "INVALID_OTP",
+              "OTP_MAX_ATTEMPTS_EXCEEDED",
+              "PHONE_ALREADY_EXISTS",
+              "PHONE_VERIFICATION_REQUIRED",
               "PASSWORD_NOT_SET",
               "INVALID_REFRESH_TOKEN",
               "REFRESH_TOKEN_EXPIRED",
@@ -14753,7 +14927,10 @@
             "example": "01936c8e-7f2a-7000-8000-000000000001"
           },
           "email": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "email",
             "example": "ada@example.com"
           },
@@ -14803,6 +14980,18 @@
             "format": "date-time",
             "example": "2026-11-24T06:00:00.000Z"
           },
+          "phoneVerified": {
+            "type": "boolean",
+            "example": false
+          },
+          "phoneVerifiedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": null
+          },
           "isActive": {
             "type": "boolean",
             "example": true,
@@ -14841,6 +15030,8 @@
           "role",
           "emailVerified",
           "emailVerifiedAt",
+          "phoneVerified",
+          "phoneVerifiedAt",
           "isActive",
           "status",
           "deletedAt",
@@ -15013,6 +15204,94 @@
         },
         "required": [
           "email"
+        ],
+        "additionalProperties": false
+      },
+      "WhatsAppRequestOtpEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "expiresInSec": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "example": 300
+              }
+            },
+            "required": [
+              "message",
+              "expiresInSec"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "WhatsAppRequestOtpBody": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 24,
+            "example": "+6281234567890",
+            "description": "WhatsApp phone number (accepts 08..., 628..., or +628... and normalizes to E.164)"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "additionalProperties": false
+      },
+      "WhatsAppVerifyOtpBody": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 24,
+            "example": "+6281234567890",
+            "description": "WhatsApp phone number (accepts 08..., 628..., or +628... and normalizes to E.164)"
+          },
+          "otp": {
+            "type": "string",
+            "pattern": "^\\d{6}$",
+            "example": "123456"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Budi Santoso",
+            "deprecated": true
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Budi Santoso"
+          }
+        },
+        "required": [
+          "phone",
+          "otp"
         ],
         "additionalProperties": false
       },
@@ -15688,7 +15967,10 @@
             "example": "Rapienuraim"
           },
           "email": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "email",
             "example": "ada@example.com"
           },
@@ -20411,6 +20693,29 @@
           "weightKg"
         ]
       },
+      "CartLineEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CartLine"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
       "AddCartItemBody": {
         "type": "object",
         "properties": {
@@ -20420,7 +20725,8 @@
           },
           "quantity": {
             "type": "integer",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "maximum": 10000
           }
         },
         "required": [
@@ -20434,7 +20740,8 @@
         "properties": {
           "quantity": {
             "type": "integer",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "maximum": 10000
           }
         },
         "required": [
@@ -20468,133 +20775,20 @@
       "CheckoutResult": {
         "type": "object",
         "properties": {
-          "order": {},
-          "payment": {},
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/OrderPaymentSummary"
+          },
           "retryable": {
             "type": "boolean"
           }
         },
         "required": [
+          "order",
+          "payment",
           "retryable"
-        ]
-      },
-      "CheckoutBody": {
-        "type": "object",
-        "properties": {
-          "addressId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, shippingRecipient, shippingPhone, and shippingAddress."
-          },
-          "provinceCode": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 10
-          },
-          "shippingRecipient": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 120
-          },
-          "shippingPhone": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 40
-          },
-          "shippingAddress": {
-            "type": "string",
-            "minLength": 5,
-            "maxLength": 500
-          },
-          "taxNpwp": {
-            "type": "string",
-            "maxLength": 40
-          },
-          "customerNotes": {
-            "type": "string",
-            "maxLength": 2000
-          },
-          "customerEmail": {
-            "type": "string",
-            "format": "email"
-          },
-          "customerName": {
-            "type": "string",
-            "maxLength": 120
-          }
-        },
-        "additionalProperties": false
-      },
-      "OrderCursorPage": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "enum": [
-              true
-            ]
-          },
-          "message": {
-            "type": "string",
-            "deprecated": true,
-            "description": "Human-readable summary; prefer the HTTP status"
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Order"
-            }
-          },
-          "meta": {
-            "type": "object",
-            "properties": {
-              "mode": {
-                "type": "string",
-                "enum": [
-                  "cursor",
-                  "offset"
-                ],
-                "description": "Pagination mode; offset responses also include page, total and totalPages"
-              },
-              "nextCursor": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "hasMore": {
-                "type": "boolean"
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              "page": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "total": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "totalPages": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "mode",
-              "nextCursor",
-              "hasMore",
-              "limit"
-            ]
-          }
-        },
-        "required": [
-          "success",
-          "data",
-          "meta"
         ]
       },
       "Order": {
@@ -20857,6 +21051,136 @@
           "expiresAt"
         ]
       },
+      "CheckoutBody": {
+        "type": "object",
+        "properties": {
+          "addressId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, regencyCode, shippingRecipient, shippingPhone, and shippingAddress."
+          },
+          "provinceCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10
+          },
+          "regencyCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "shippingRecipient": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "shippingPhone": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 24
+          },
+          "shippingAddress": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "taxNpwp": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "customerNotes": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "customerEmail": {
+            "type": "string",
+            "format": "email"
+          },
+          "customerName": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "voucherCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "example": "ONGKIRFREE2026"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrderCursorPage": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ]
+      },
       "OrderEnvelope": {
         "type": "object",
         "properties": {
@@ -20981,7 +21305,10 @@
             "format": "uuid"
           },
           "email": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "email"
           },
           "name": {
@@ -21064,11 +21391,13 @@
         "properties": {
           "shippingIdr": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 1000000000000
           },
           "discountIdr": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 1000000000000
           },
           "notes": {
             "type": "string",

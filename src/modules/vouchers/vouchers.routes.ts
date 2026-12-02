@@ -236,9 +236,13 @@ const deleteVoucherRoute = createRoute({
 export function createPublicVouchersRoutes(
   vouchersService: VouchersService,
   authMiddleware: MiddlewareHandler<AppEnv> = requireAuth,
+  rateLimiter?: MiddlewareHandler<AppEnv>,
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
+  if (rateLimiter !== undefined) {
+    router.use('*', rateLimiter);
+  }
   router.use('*', authMiddleware);
 
   return router.openapi(validateVoucherRoute, async (c) => {

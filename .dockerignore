@@ -18,6 +18,11 @@ dist
 *.md
 *.test.ts
 src/test
+src/db/data
+src/db/seed.ts
+src/db/seed-regions.ts
+src/db/seed-tsuzumi.ts
+src/db/seeders
 src/db/refresh.ts
 Dockerfile
 docker-compose.yml

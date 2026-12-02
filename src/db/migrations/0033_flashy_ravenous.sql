@@ -1,0 +1,7 @@
+ALTER TABLE "vouchers" DROP CONSTRAINT "vouchers_amounts_chk";--> statement-breakpoint
+CREATE INDEX "payment_transactions_order_created_id_idx" ON "payment_transactions" USING btree ("order_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "voucher_redemptions_user_id_idx" ON "voucher_redemptions" USING btree ("user_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "voucher_redemptions_voucher_order_uidx" ON "voucher_redemptions" USING btree ("voucher_id","order_id") WHERE "voucher_redemptions"."order_id" is not null;--> statement-breakpoint
+CREATE INDEX "warranties_created_at_id_idx" ON "warranties" USING btree ("created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE UNIQUE INDEX "whatsapp_otp_tokens_active_phone_uidx" ON "whatsapp_otp_tokens" USING btree ("phone") WHERE "whatsapp_otp_tokens"."used_at" is null;--> statement-breakpoint
+ALTER TABLE "vouchers" ADD CONSTRAINT "vouchers_amounts_chk" CHECK ("vouchers"."min_purchase_idr" >= 0 and "vouchers"."discount_value" >= 0 and ("vouchers"."max_discount_idr" is null or "vouchers"."max_discount_idr" >= 0) and "vouchers"."used_count" >= 0 and ("vouchers"."max_total_uses" is null or ("vouchers"."max_total_uses" > 0 and "vouchers"."used_count" <= "vouchers"."max_total_uses")));

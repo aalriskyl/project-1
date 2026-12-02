@@ -25,9 +25,25 @@ function resolveMigrationSsl(databaseUrl: string, nodeEnv: string): 'require' | 
   return nodeEnv === 'production' ? 'require' : false;
 }
 
+function isSupavisorTransactionPooler(databaseUrl: string): boolean {
+  try {
+    const parsed = new URL(databaseUrl);
+    return parsed.hostname.endsWith('.pooler.supabase.com') && parsed.port === '6543';
+  } catch {
+    return false;
+  }
+}
+
 const connectionUrl = process.env['DIRECT_URL'] ?? process.env['DATABASE_URL'];
 if (connectionUrl === undefined || connectionUrl.trim().length === 0) {
   console.error('DIRECT_URL or DATABASE_URL must be set to run migrations');
+  process.exit(1);
+}
+
+if (isSupavisorTransactionPooler(connectionUrl)) {
+  console.error(
+    'Refusing to run migrations against Supavisor transaction pooler (:6543). Set DIRECT_URL to the session pooler (:5432) or direct Postgres host.',
+  );
   process.exit(1);
 }
 
@@ -37,6 +53,10 @@ const sql = postgres(connectionUrl, {
   connect_timeout: 15,
   ssl: resolveMigrationSsl(connectionUrl, nodeEnv),
   onnotice: false,
+  connection: {
+    lock_timeout: 10_000,
+    statement_timeout: 120_000,
+  },
 });
 
 const MIGRATION_ADVISORY_LOCK_KEY = 88421091;
@@ -48,7 +68,12 @@ try {
     await migrate(drizzle(sql), { migrationsFolder: './src/db/migrations' });
     console.log('Database migrations applied successfully');
   } finally {
-    await sql`select pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY})`;
+    try {
+      await sql`select pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY})`;
+    } catch {
+      // Connection teardown releases session-level advisory locks automatically;
+      // do not mask an underlying migration error.
+    }
   }
 } finally {
   await sql.end({ timeout: 5 });

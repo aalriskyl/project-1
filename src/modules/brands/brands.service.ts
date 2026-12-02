@@ -4,7 +4,7 @@ import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
-import { NotFoundError } from '@/lib/shared/errors.ts';
+import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { slugify } from '@/lib/shared/slug.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
@@ -131,6 +131,11 @@ export function createBrandsService(
 
       const resolvedActive = resolveActiveStateInput(input) ?? true;
       const resolvedSlug = input.slug ?? slugify(input.name, 64);
+      if (resolvedSlug === 'select') {
+        throw new ValidationError('Brand slug is reserved', [
+          { field: 'slug', message: 'Slug "select" is reserved; provide a custom slug' },
+        ]);
+      }
 
       const created = await brandsRepo.create({
         id: generateId(),

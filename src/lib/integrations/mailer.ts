@@ -140,120 +140,71 @@ export function createMailProvider(
     from: env.MAIL_FROM,
   },
 ): MailProvider {
-  return {
-    async sendPasswordResetEmail(input: PasswordResetEmailInput): Promise<void> {
-      if (config.apiKey === undefined) {
-        throw new ServiceUnavailableError(
-          'Email delivery is not configured',
-          'MAIL_NOT_CONFIGURED',
-        );
-      }
+  async function postResendEmail(
+    payload: Record<string, unknown>,
+    idempotencyKey: string | undefined,
+    kind: string,
+  ): Promise<void> {
+    if (config.apiKey === undefined) {
+      throw new ServiceUnavailableError('Email delivery is not configured', 'MAIL_NOT_CONFIGURED');
+    }
 
-      const { subject, text, html } = buildPasswordResetTemplate(input);
-
-      const response = await (config.fetch ?? fetch)(RESEND_ENDPOINT, {
+    let response: Response;
+    try {
+      response = await (config.fetch ?? fetch)(RESEND_ENDPOINT, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${config.apiKey}`,
           'Content-Type': 'application/json',
-          ...(input.idempotencyKey !== undefined
-            ? { 'Idempotency-Key': input.idempotencyKey }
-            : {}),
+          ...(idempotencyKey !== undefined ? { 'Idempotency-Key': idempotencyKey } : {}),
         },
-        body: JSON.stringify({
-          from: config.from,
-          to: [input.to],
-          subject,
-          text,
-          html,
-        }),
+        body: JSON.stringify(payload),
+        redirect: 'error',
         signal: AbortSignal.timeout(config.timeoutMs ?? MAIL_TIMEOUT_MS),
       });
+    } catch (err) {
+      logger.error({ err, kind }, 'resend request failed');
+      throw new ServiceUnavailableError('Email delivery failed', 'MAIL_DELIVERY_FAILED');
+    }
 
-      await response.body?.cancel();
-      if (!response.ok) {
-        logger.error({ status: response.status }, 'resend password reset email failed');
-        throw new ServiceUnavailableError(
-          'Email provider rejected delivery',
-          'MAIL_DELIVERY_FAILED',
-        );
-      }
+    await response.body?.cancel();
+    if (!response.ok) {
+      logger.error({ status: response.status, kind }, 'resend email rejected');
+      throw new ServiceUnavailableError('Email provider rejected delivery', 'MAIL_DELIVERY_FAILED');
+    }
+  }
+
+  return {
+    async sendPasswordResetEmail(input: PasswordResetEmailInput): Promise<void> {
+      const { subject, text, html } = buildPasswordResetTemplate(input);
+      await postResendEmail(
+        { from: config.from, to: [input.to], subject, text, html },
+        input.idempotencyKey,
+        'password-reset',
+      );
     },
 
     async sendEmailVerificationEmail(input: EmailVerificationEmailInput): Promise<void> {
-      if (config.apiKey === undefined) {
-        throw new ServiceUnavailableError(
-          'Email delivery is not configured',
-          'MAIL_NOT_CONFIGURED',
-        );
-      }
-
       const { subject, text, html } = buildEmailVerificationTemplate(input);
-
-      const response = await (config.fetch ?? fetch)(RESEND_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-          'Content-Type': 'application/json',
-          ...(input.idempotencyKey !== undefined
-            ? { 'Idempotency-Key': input.idempotencyKey }
-            : {}),
-        },
-        body: JSON.stringify({
-          from: config.from,
-          to: [input.to],
-          subject,
-          text,
-          html,
-        }),
-        signal: AbortSignal.timeout(config.timeoutMs ?? MAIL_TIMEOUT_MS),
-      });
-
-      await response.body?.cancel();
-      if (!response.ok) {
-        logger.error({ status: response.status }, 'resend email verification email failed');
-        throw new ServiceUnavailableError(
-          'Email provider rejected delivery',
-          'MAIL_DELIVERY_FAILED',
-        );
-      }
+      await postResendEmail(
+        { from: config.from, to: [input.to], subject, text, html },
+        input.idempotencyKey,
+        'email-verification',
+      );
     },
 
     async sendInquiryEmail(input: InquiryEmailInput): Promise<void> {
-      if (config.apiKey === undefined) {
-        throw new ServiceUnavailableError(
-          'Email delivery is not configured',
-          'MAIL_NOT_CONFIGURED',
-        );
-      }
-
-      const response = await (config.fetch ?? fetch)(RESEND_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-          'Content-Type': 'application/json',
-          ...(input.idempotencyKey !== undefined
-            ? { 'Idempotency-Key': input.idempotencyKey }
-            : {}),
-        },
-        body: JSON.stringify({
+      await postResendEmail(
+        {
           from: config.from,
           to: [input.to],
           reply_to: input.replyTo,
           subject: input.subject,
           text: input.text,
-        }),
-        signal: AbortSignal.timeout(config.timeoutMs ?? MAIL_TIMEOUT_MS),
-      });
-
-      await response.body?.cancel();
-      if (!response.ok) {
-        logger.error({ status: response.status }, 'resend inquiry email failed');
-        throw new ServiceUnavailableError(
-          'Email provider rejected delivery',
-          'MAIL_DELIVERY_FAILED',
-        );
-      }
+        },
+        input.idempotencyKey,
+        'inquiry',
+      );
     },
   };
 }
@@ -286,6 +237,7 @@ export function createGmailMailProvider(config: GmailMailConfig): MailProvider {
         client_secret: clientSecret,
         refresh_token: refreshToken,
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
 
@@ -358,6 +310,7 @@ export function createGmailMailProvider(config: GmailMailConfig): MailProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ raw }),
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
   }

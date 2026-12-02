@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import {
   cartItems,
@@ -9,24 +9,24 @@ import {
 } from '@/db/schema/commerce.ts';
 import { products } from '@/db/schema/products.ts';
 import { users } from '@/db/schema/users.ts';
+import { voucherRedemptions, vouchers } from '@/db/schema/vouchers.ts';
 import { buildFuzzySearchCondition } from '@/lib/api/search.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { buildDateRangeConditions, buildDescCursorCondition } from '@/lib/shared/db-helpers.ts';
-import { ConflictError } from '@/lib/shared/errors.ts';
+import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
+import { evaluateVoucherBenefit } from '@/modules/vouchers/vouchers.eligibility.ts';
 import type {
   AdminOrderCustomer,
   AdminOrdersFilter,
   AdminOrderWithItems,
+  ApplyPaymentWebhookParams,
+  ApproveQuoteParams,
   CartLine,
   CommerceRepository,
   OrderWithItems,
+  VoucherRedemptionRequest,
 } from '@/types/commerce.types.ts';
-import type {
-  NewOrder,
-  NewOrderItem,
-  NewPaymentTransaction,
-  OrderRow,
-} from '@/db/schema/commerce.ts';
+import type { NewOrder, NewOrderItem, NewPaymentTransaction } from '@/db/schema/commerce.ts';
 
 export function createCommerceRepository(db: Database): CommerceRepository {
   function buildAdminOrderFilterConditions(
@@ -71,8 +71,126 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       .select(cartSelection)
       .from(cartItems)
       .innerJoin(products, eq(cartItems.productId, products.id))
-      .where(eq(cartItems.userId, userId))
+      .where(
+        and(eq(cartItems.userId, userId), eq(products.isActive, true), isNull(products.deletedAt)),
+      )
       .orderBy(asc(cartItems.createdAt), asc(cartItems.id));
+  }
+
+  async function findCartLine(userId: string, productId: string): Promise<CartLine | null> {
+    const [line] = await db
+      .select(cartSelection)
+      .from(cartItems)
+      .innerJoin(products, eq(cartItems.productId, products.id))
+      .where(
+        and(
+          eq(cartItems.userId, userId),
+          eq(cartItems.productId, productId),
+          eq(products.isActive, true),
+          isNull(products.deletedAt),
+        ),
+      )
+      .limit(1);
+    return line ?? null;
+  }
+
+  type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+  async function redeemVoucherInTx(
+    tx: Tx,
+    order: NewOrder,
+    voucherReq: VoucherRedemptionRequest,
+  ): Promise<{
+    readonly voucherId: string;
+    readonly discountIdr: number;
+    readonly effectiveShippingIdr: number;
+    readonly totalIdr: number;
+    readonly freeShippingApplied: boolean;
+  }> {
+    const [voucher] = await tx
+      .select()
+      .from(vouchers)
+      .where(
+        and(
+          eq(vouchers.code, voucherReq.code.trim().toUpperCase()),
+          eq(vouchers.isActive, true),
+          isNull(vouchers.deletedAt),
+        ),
+      )
+      .limit(1)
+      .for('update');
+
+    if (voucher === undefined) {
+      throw new NotFoundError('Voucher not found', 'VOUCHER_NOT_FOUND');
+    }
+
+    const [usage] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(voucherRedemptions)
+      .where(
+        and(
+          eq(voucherRedemptions.voucherId, voucher.id),
+          eq(voucherRedemptions.userId, order.userId),
+        ),
+      );
+
+    const baseShippingIdr = order.shippingIdr ?? 0;
+    const benefit = evaluateVoucherBenefit({
+      voucher,
+      now: voucherReq.now,
+      subtotalIdr: order.subtotalIdr,
+      shippingIdr: baseShippingIdr,
+      ...(voucherReq.regencyCode !== undefined ? { regencyCode: voucherReq.regencyCode } : {}),
+      previousCustomerUses: usage?.count ?? 0,
+    });
+
+    await tx
+      .update(vouchers)
+      .set({
+        usedCount: sql`${vouchers.usedCount} + 1`,
+        updatedAt: voucherReq.now,
+      })
+      .where(eq(vouchers.id, voucher.id));
+
+    return {
+      voucherId: voucher.id,
+      discountIdr: benefit.discountIdr,
+      effectiveShippingIdr: baseShippingIdr - benefit.shippingDiscountIdr,
+      totalIdr: benefit.finalTotalIdr,
+      freeShippingApplied: benefit.freeShipping,
+    };
+  }
+
+  async function releaseVoucherRedemptionsInTx(tx: Tx, orderId: string, now: Date): Promise<void> {
+    const removed = await tx
+      .delete(voucherRedemptions)
+      .where(eq(voucherRedemptions.orderId, orderId))
+      .returning({ voucherId: voucherRedemptions.voucherId });
+
+    for (const row of removed) {
+      await tx
+        .update(vouchers)
+        .set({
+          usedCount: sql`greatest(0, ${vouchers.usedCount} - 1)`,
+          updatedAt: now,
+        })
+        .where(eq(vouchers.id, row.voucherId));
+    }
+  }
+
+  async function releaseOrderStockInTx(tx: Tx, orderId: string, now: Date): Promise<void> {
+    const itemsForOrder = await tx
+      .select({ productId: orderItems.productId, quantity: orderItems.quantity })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId))
+      .orderBy(asc(orderItems.productId));
+
+    for (const item of itemsForOrder) {
+      await tx
+        .update(products)
+        .set({ stock: sql`${products.stock} + ${item.quantity}`, updatedAt: now })
+        .where(eq(products.id, item.productId));
+    }
   }
 
   return {
@@ -86,9 +204,21 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           target: [cartItems.userId, cartItems.productId],
           set: { quantity, updatedAt: new Date() },
         });
-      const line = (await getCart(userId)).find((item) => item.productId === productId);
-      if (line === undefined) throw new Error('Cart upsert did not return the expected line');
+      const line = await findCartLine(userId, productId);
+      if (line === undefined || line === null) {
+        throw new Error('Cart upsert did not return the expected line');
+      }
       return line;
+    },
+
+    async updateExistingCartItem(userId, productId, quantity) {
+      const updated = await db
+        .update(cartItems)
+        .set({ quantity, updatedAt: new Date() })
+        .where(and(eq(cartItems.userId, userId), eq(cartItems.productId, productId)))
+        .returning({ id: cartItems.id });
+      if (updated.length === 0) return null;
+      return findCartLine(userId, productId);
     },
 
     async deleteCartItem(userId, productId) {
@@ -134,23 +264,113 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       return row ?? null;
     },
 
+    async findUserEmailById(userId) {
+      const [row] = await db
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      return row?.email ?? null;
+    },
+
     async findOrderById(orderId) {
       const [row] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
       return row ?? null;
     },
 
-    async createOrder(order: NewOrder, items: readonly NewOrderItem[]): Promise<OrderRow> {
+    async findOrderByIdempotencyKey(userId, idempotencyKey): Promise<OrderWithItems | null> {
+      const [order] = await db
+        .select()
+        .from(orders)
+        .where(and(eq(orders.userId, userId), eq(orders.idempotencyKey, idempotencyKey)))
+        .limit(1);
+      if (order === undefined) return null;
+      const [items, latestPayments] = await Promise.all([
+        db
+          .select()
+          .from(orderItems)
+          .where(eq(orderItems.orderId, order.id))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+        db
+          .select()
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.orderId, order.id))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id))
+          .limit(1),
+      ]);
+      return { order, items, payment: latestPayments[0] ?? null };
+    },
+
+    async createOrder(
+      order: NewOrder,
+      items: readonly NewOrderItem[],
+      voucher?: VoucherRedemptionRequest,
+    ): Promise<OrderWithItems> {
       if (items.length === 0) throw new ConflictError('Order must contain at least one item');
-      const [created] = await db.insert(orders).values(order).returning();
-      if (created === undefined) throw new Error('Failed to insert order');
-      await db.insert(orderItems).values([...items]);
-      return created;
+      const productIds = [...new Set(items.map((item) => item.productId))].sort();
+
+      return db.transaction(async (tx) => {
+        const activeProducts = await tx
+          .select({ id: products.id, isActive: products.isActive, deletedAt: products.deletedAt })
+          .from(products)
+          .where(inArray(products.id, productIds));
+        if (
+          activeProducts.length !== productIds.length ||
+          activeProducts.some((p) => !p.isActive || p.deletedAt !== null)
+        ) {
+          throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
+        }
+
+        let orderToInsert: NewOrder = order;
+        let redemption: {
+          readonly voucherId: string;
+          readonly discountIdr: number;
+          readonly freeShippingApplied: boolean;
+        } | null = null;
+        if (voucher !== undefined) {
+          const applied = await redeemVoucherInTx(tx, order, voucher);
+          orderToInsert = {
+            ...order,
+            shippingIdr: applied.effectiveShippingIdr,
+            discountIdr: applied.discountIdr,
+            totalIdr: applied.totalIdr,
+          };
+          redemption = {
+            voucherId: applied.voucherId,
+            discountIdr: applied.discountIdr,
+            freeShippingApplied: applied.freeShippingApplied,
+          };
+        }
+
+        const [created] = await tx.insert(orders).values(orderToInsert).returning();
+        if (created === undefined) throw new Error('Failed to insert order');
+        const createdItems = await tx
+          .insert(orderItems)
+          .values([...items])
+          .returning();
+
+        if (redemption !== null) {
+          await tx.insert(voucherRedemptions).values({
+            id: generateId(),
+            voucherId: redemption.voucherId,
+            userId: created.userId,
+            orderId: created.id,
+            discountIdr: redemption.discountIdr,
+            freeShippingApplied: redemption.freeShippingApplied,
+            redeemedAt: voucher?.now ?? new Date(),
+          });
+        }
+
+        await tx.delete(cartItems).where(eq(cartItems.userId, created.userId));
+        return { order: created, items: createdItems, payment: null };
+      });
     },
 
     async createOrderWithStockReservation(
       order: NewOrder,
       items: readonly NewOrderItem[],
-    ): Promise<OrderRow> {
+      voucher?: VoucherRedemptionRequest,
+    ): Promise<OrderWithItems> {
       if (items.length === 0) throw new ConflictError('Order must contain at least one item');
 
       const productIds = [...new Set(items.map((item) => item.productId))].sort();
@@ -189,6 +409,30 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           }
         }
 
+        let orderToInsert: NewOrder = order;
+        let redemption: {
+          readonly voucherId: string;
+          readonly discountIdr: number;
+          readonly freeShippingApplied: boolean;
+        } | null = null;
+        if (voucher !== undefined) {
+          const applied = await redeemVoucherInTx(tx, order, voucher);
+          orderToInsert = {
+            ...order,
+            shippingIdr: applied.effectiveShippingIdr,
+            discountIdr: applied.discountIdr,
+            totalIdr: applied.totalIdr,
+            status: applied.totalIdr === 0 ? 'paid' : order.status,
+          };
+          redemption = {
+            voucherId: applied.voucherId,
+            discountIdr: applied.discountIdr,
+            freeShippingApplied: applied.freeShippingApplied,
+          };
+        } else if (order.totalIdr === 0) {
+          orderToInsert = { ...order, status: 'paid' };
+        }
+
         for (const product of locked) {
           const quantity = requested.get(product.id) ?? 0;
           await tx
@@ -197,10 +441,27 @@ export function createCommerceRepository(db: Database): CommerceRepository {
             .where(eq(products.id, product.id));
         }
 
-        const [created] = await tx.insert(orders).values(order).returning();
+        const [created] = await tx.insert(orders).values(orderToInsert).returning();
         if (created === undefined) throw new Error('Failed to insert order');
-        await tx.insert(orderItems).values([...items]);
-        return created;
+        const createdItems = await tx
+          .insert(orderItems)
+          .values([...items])
+          .returning();
+
+        if (redemption !== null) {
+          await tx.insert(voucherRedemptions).values({
+            id: generateId(),
+            voucherId: redemption.voucherId,
+            userId: created.userId,
+            orderId: created.id,
+            discountIdr: redemption.discountIdr,
+            freeShippingApplied: redemption.freeShippingApplied,
+            redeemedAt: voucher?.now ?? new Date(),
+          });
+        }
+
+        await tx.delete(cartItems).where(eq(cartItems.userId, created.userId));
+        return { order: created, items: createdItems, payment: null };
       });
     },
 
@@ -229,53 +490,114 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       return row ?? null;
     },
 
-    async updatePaymentStatus(id, status, paidAt, rawPayload) {
-      await db
-        .update(paymentTransactions)
-        .set({
-          status,
-          paidAt,
-          rawWebhookPayload: rawPayload ?? null,
-          updatedAt: new Date(),
-        })
-        .where(eq(paymentTransactions.id, id));
+    async applyPaymentWebhook(params: ApplyPaymentWebhookParams) {
+      return db.transaction(async (tx) => {
+        const [payment] = await tx
+          .select()
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.externalInvoiceId, params.externalInvoiceId))
+          .limit(1)
+          .for('update');
+        if (payment === undefined) return {};
+        if (payment.status === 'paid' || payment.status === params.targetStatus) return {};
+
+        const [order] = await tx
+          .select()
+          .from(orders)
+          .where(eq(orders.id, payment.orderId))
+          .limit(1)
+          .for('update');
+
+        await tx
+          .update(paymentTransactions)
+          .set({
+            status: params.targetStatus,
+            paidAt: params.targetStatus === 'paid' ? params.paidAt : payment.paidAt,
+            rawWebhookPayload: params.rawPayload ?? null,
+            updatedAt: params.now,
+          })
+          .where(eq(paymentTransactions.id, payment.id));
+
+        if (order === undefined) return {};
+
+        if (params.targetStatus === 'paid') {
+          if (order.status === 'pending_payment') {
+            await tx
+              .update(orders)
+              .set({ status: 'paid', updatedAt: params.now })
+              .where(eq(orders.id, order.id));
+            return {};
+          }
+          if (order.status === 'cancelled' || order.status === 'expired') {
+            return {
+              latePaymentOnClosedOrder: { orderId: order.id, orderStatus: order.status },
+            };
+          }
+          return {};
+        }
+
+        if (order.status === 'pending_payment') {
+          if (order.stockReserved) {
+            await releaseOrderStockInTx(tx, order.id, params.now);
+          }
+          await releaseVoucherRedemptionsInTx(tx, order.id, params.now);
+          await tx
+            .update(orders)
+            .set({
+              status: params.targetStatus === 'expired' ? 'expired' : 'cancelled',
+              stockReserved: false,
+              updatedAt: params.now,
+            })
+            .where(eq(orders.id, order.id));
+        }
+
+        return {};
+      });
     },
 
     async findOrderItems(orderId) {
       return db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
     },
 
-    async updateOrderStatus(orderId, status, adminQuoteNotes) {
-      const [updated] = await db
-        .update(orders)
-        .set({
-          status,
-          ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(orders.id, orderId))
-        .returning();
-      return updated ?? null;
-    },
-
-    async updateOrderTotals(orderId, totals) {
-      const [updated] = await db
-        .update(orders)
-        .set({ ...totals, updatedAt: new Date() })
-        .where(eq(orders.id, orderId))
-        .returning();
-      return updated ?? null;
-    },
-
-    async reserveStockForOrder(orderId, items) {
-      if (items.length === 0) throw new ConflictError('Order must contain at least one item');
-      const productIds = [...new Set(items.map((item) => item.productId))].sort();
-      const requested = new Map<string, number>();
-      for (const item of items) {
-        requested.set(item.productId, (requested.get(item.productId) ?? 0) + item.quantity);
-      }
-
+    async approveQuoteOrder(params: ApproveQuoteParams): Promise<OrderWithItems> {
       return db.transaction(async (tx) => {
+        const [order] = await tx
+          .select()
+          .from(orders)
+          .where(eq(orders.id, params.orderId))
+          .limit(1)
+          .for('update');
+
+        if (order === undefined) {
+          throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+        }
+        if (order.status !== 'awaiting_quote' || order.stockReserved) {
+          throw new ConflictError('Order is not awaiting a quote', 'INVALID_ORDER_STATE');
+        }
+
+        const totalIdr = order.subtotalIdr + params.shippingIdr - params.discountIdr;
+        if (totalIdr < 0) {
+          throw new ConflictError(
+            'Discount cannot exceed subtotal plus shipping',
+            'INVALID_ORDER_STATE',
+          );
+        }
+
+        const items = await tx
+          .select()
+          .from(orderItems)
+          .where(eq(orderItems.orderId, order.id))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id));
+        if (items.length === 0) {
+          throw new ConflictError('Order must contain at least one item', 'INVALID_ORDER_STATE');
+        }
+
+        const productIds = [...new Set(items.map((item) => item.productId))].sort();
+        const requested = new Map<string, number>();
+        for (const item of items) {
+          requested.set(item.productId, (requested.get(item.productId) ?? 0) + item.quantity);
+        }
+
         const locked = await tx
           .select({
             id: products.id,
@@ -287,6 +609,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           .where(inArray(products.id, productIds))
           .orderBy(asc(products.id))
           .for('update');
+
         if (locked.length !== productIds.length) {
           throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
         }
@@ -302,62 +625,60 @@ export function createCommerceRepository(db: Database): CommerceRepository {
             );
           }
         }
+
         for (const product of locked) {
+          const quantity = requested.get(product.id) ?? 0;
           await tx
             .update(products)
-            .set({
-              stock: sql`${products.stock} - ${requested.get(product.id) ?? 0}`,
-              updatedAt: new Date(),
-            })
+            .set({ stock: sql`${products.stock} - ${quantity}`, updatedAt: params.now })
             .where(eq(products.id, product.id));
         }
+
         const [updated] = await tx
           .update(orders)
-          .set({ stockReserved: true, updatedAt: new Date() })
-          .where(eq(orders.id, orderId))
+          .set({
+            shippingIdr: params.shippingIdr,
+            discountIdr: params.discountIdr,
+            totalIdr,
+            status: totalIdr === 0 ? 'paid' : 'pending_payment',
+            stockReserved: true,
+            adminQuoteNotes: params.notes,
+            updatedAt: params.now,
+          })
+          .where(eq(orders.id, order.id))
           .returning();
-        if (updated === undefined)
+
+        if (updated === undefined) {
           throw new ConflictError('Order not found', 'INVALID_ORDER_STATE');
-        return updated;
-      });
-    },
-
-    async releaseStockForOrder(orderId) {
-      await db.transaction(async (tx) => {
-        const itemsForOrder = await tx
-          .select({ productId: orderItems.productId, quantity: orderItems.quantity })
-          .from(orderItems)
-          .where(eq(orderItems.orderId, orderId));
-        for (const item of itemsForOrder) {
-          await tx
-            .update(products)
-            .set({ stock: sql`${products.stock} + ${item.quantity}`, updatedAt: new Date() })
-            .where(eq(products.id, item.productId));
         }
-        await tx
-          .update(orders)
-          .set({ stockReserved: false, updatedAt: new Date() })
-          .where(eq(orders.id, orderId));
+        return { order: updated, items, payment: null };
       });
     },
 
-    async cancelOrder(orderId, releaseStock, adminQuoteNotes) {
+    async cancelOrder(orderId, allowedStatuses, adminQuoteNotes) {
       return db.transaction(async (tx) => {
-        if (releaseStock) {
-          const itemsForOrder = await tx
-            .select({ productId: orderItems.productId, quantity: orderItems.quantity })
-            .from(orderItems)
-            .where(eq(orderItems.orderId, orderId));
-          for (const item of itemsForOrder) {
-            await tx
-              .update(products)
-              .set({ stock: sql`${products.stock} + ${item.quantity}`, updatedAt: new Date() })
-              .where(eq(products.id, item.productId));
-          }
+        const now = new Date();
+        const [order] = await tx
+          .select()
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .limit(1)
+          .for('update');
+        if (order === undefined) return null;
+        if (!allowedStatuses.includes(order.status)) {
+          throw new ConflictError(
+            `Order cannot be cancelled from status "${order.status}"`,
+            'INVALID_ORDER_STATE',
+          );
         }
+
+        if (order.stockReserved) {
+          await releaseOrderStockInTx(tx, orderId, now);
+        }
+        await releaseVoucherRedemptionsInTx(tx, orderId, now);
         await tx
           .update(paymentTransactions)
-          .set({ status: 'expired', updatedAt: new Date() })
+          .set({ status: 'expired', updatedAt: now })
           .where(
             and(
               eq(paymentTransactions.orderId, orderId),
@@ -370,7 +691,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
             status: 'cancelled',
             stockReserved: false,
             ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
-            updatedAt: new Date(),
+            updatedAt: now,
           })
           .where(eq(orders.id, orderId))
           .returning();
@@ -378,7 +699,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       });
     },
 
-    async updateOrderFulfillment(orderId, patch) {
+    async updateOrderFulfillment(orderId, expectedStatuses, patch) {
       const [updated] = await db
         .update(orders)
         .set({
@@ -394,9 +715,65 @@ export function createCommerceRepository(db: Database): CommerceRepository {
             : {}),
           updatedAt: new Date(),
         })
-        .where(eq(orders.id, orderId))
+        .where(and(eq(orders.id, orderId), inArray(orders.status, [...expectedStatuses])))
         .returning();
       return updated ?? null;
+    },
+
+    async expireOverdueOrders(now, orphanOrderTtlMs, batchLimit = 50): Promise<number> {
+      const orphanCutoff = new Date(now.getTime() - orphanOrderTtlMs);
+      return db.transaction(async (tx) => {
+        const candidateRows = await tx
+          .select({ id: orders.id, stockReserved: orders.stockReserved })
+          .from(orders)
+          .where(
+            and(
+              eq(orders.status, 'pending_payment'),
+              or(
+                sql`exists (
+                  select 1 from ${paymentTransactions} pt
+                  where pt.order_id = ${orders.id}
+                    and pt.status = 'pending'
+                    and pt.expires_at <= ${now}
+                )`,
+                and(
+                  lte(orders.updatedAt, orphanCutoff),
+                  sql`not exists (
+                    select 1 from ${paymentTransactions} pt
+                    where pt.order_id = ${orders.id}
+                      and pt.status = 'pending'
+                      and pt.expires_at > ${now}
+                  )`,
+                ),
+              ),
+            ),
+          )
+          .orderBy(asc(orders.updatedAt), asc(orders.id))
+          .limit(batchLimit)
+          .for('update', { skipLocked: true });
+
+        for (const candidate of candidateRows) {
+          if (candidate.stockReserved) {
+            await releaseOrderStockInTx(tx, candidate.id, now);
+          }
+          await releaseVoucherRedemptionsInTx(tx, candidate.id, now);
+          await tx
+            .update(paymentTransactions)
+            .set({ status: 'expired', updatedAt: now })
+            .where(
+              and(
+                eq(paymentTransactions.orderId, candidate.id),
+                eq(paymentTransactions.status, 'pending'),
+              ),
+            );
+          await tx
+            .update(orders)
+            .set({ status: 'expired', stockReserved: false, updatedAt: now })
+            .where(eq(orders.id, candidate.id));
+        }
+
+        return candidateRows.length;
+      });
     },
 
     async findOrderForUser(userId, orderId): Promise<OrderWithItems | null> {
@@ -511,7 +888,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       ]);
 
       const customer: AdminOrderCustomer | null =
-        row.customerId !== null && row.customerEmail !== null && row.customerName !== null
+        row.customerId !== null && row.customerName !== null
           ? {
               id: row.customerId,
               email: row.customerEmail,
@@ -584,7 +961,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         items: itemsByOrder.get(row.order.id) ?? [],
         payment: latestPaymentByOrder.get(row.order.id) ?? null,
         customer:
-          row.customerId !== null && row.customerEmail !== null && row.customerName !== null
+          row.customerId !== null && row.customerName !== null
             ? {
                 id: row.customerId,
                 email: row.customerEmail,
@@ -659,7 +1036,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         items: itemsByOrder.get(row.order.id) ?? [],
         payment: latestPaymentByOrder.get(row.order.id) ?? null,
         customer:
-          row.customerId !== null && row.customerEmail !== null && row.customerName !== null
+          row.customerId !== null && row.customerName !== null
             ? {
                 id: row.customerId,
                 email: row.customerEmail,

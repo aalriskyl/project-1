@@ -85,6 +85,7 @@ export function createGoogleTokenVerifier(
       let response: Response;
       try {
         response = await http(GOOGLE_JWKS_URI, {
+          redirect: 'error',
           signal: AbortSignal.timeout(GOOGLE_JWKS_TIMEOUT_MS),
         });
       } catch {

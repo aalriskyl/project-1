@@ -165,12 +165,8 @@ describe('CommerceService', () => {
     const checkout = await local.service.createCheckout(USER, checkoutInput);
     const payment = requireDefined(checkout.payment, 'payment');
 
-    await local.service.processWebhook(
-      paidEvent(payment.externalInvoiceId, payment.idempotencyReference),
-    );
-    await local.service.processWebhook(
-      paidEvent(payment.externalInvoiceId, payment.idempotencyReference),
-    );
+    await local.service.processWebhook(paidEvent(payment.externalInvoiceId, checkout.order.id));
+    await local.service.processWebhook(paidEvent(payment.externalInvoiceId, checkout.order.id));
     const stored = await local.repo.findPaymentByExternalInvoiceId(payment.externalInvoiceId);
     expect(stored?.status).toBe('paid');
     expect((await local.repo.findOrderById(checkout.order.id))?.status).toBe('paid');
@@ -179,7 +175,7 @@ describe('CommerceService', () => {
       type: 'expired',
       eventId: generateId(),
       externalInvoiceId: payment.externalInvoiceId,
-      idempotencyReference: payment.idempotencyReference,
+      idempotencyReference: checkout.order.id,
       raw: {},
     });
     expect((await local.repo.findOrderById(checkout.order.id))?.status).toBe('paid');
@@ -196,7 +192,7 @@ describe('CommerceService', () => {
       type: 'expired',
       eventId: generateId(),
       externalInvoiceId: payment.externalInvoiceId,
-      idempotencyReference: payment.idempotencyReference,
+      idempotencyReference: checkout.order.id,
       raw: {},
     });
 
@@ -279,7 +275,7 @@ describe('CommerceService', () => {
     await service.addToCart(USER, item.id, 1);
     const o2 = await service.createCheckout(USER, { ...checkoutInput, idempotencyKey: 'idem-t2' });
     await expect(service.completeOrder(USER, o2.order.id)).rejects.toThrow(ConflictError);
-    await repo.updateOrderStatus(o2.order.id, 'shipped');
+    await repo.updateOrderFulfillment(o2.order.id, ['pending_payment'], { status: 'shipped' });
     const completed = await service.completeOrder(USER, o2.order.id);
     expect(completed.status).toBe('completed');
     expect(completed.items).toHaveLength(1);
@@ -540,5 +536,102 @@ describe('CommerceService', () => {
     expect(cancelledOrder.adminQuoteNotes).toBe('Customer requested cancellation');
     expect(cancelledOrder.payment?.status).toBe('expired');
     expect(state.products.get(prod.id)?.stock).toBe(8);
+  });
+
+  test('audit regressions: idempotent checkout, cart clearing, voucher redemption & release, expiry sweeper, and webhook/cancel safety', async () => {
+    let clockMs = new Date('2026-12-01T10:00:00.000Z').getTime();
+    const state = createInMemoryCommerceState();
+    const item = product({ priceIdr: 100_000, stock: 10, weightKg: '5.00' });
+    state.products.set(item.id, item);
+    state.zones.set(zone().id, zone());
+    const voucherId = generateId();
+    state.vouchers.set(voucherId, {
+      id: voucherId,
+      code: 'HEMAT20',
+      name: 'Hemat 20k + Free Ongkir',
+      validFrom: new Date('2026-11-01T00:00:00.000Z'),
+      validUntil: new Date('2026-12-31T23:59:59.000Z'),
+      minPurchaseIdr: 50_000,
+      jabodetabekOnly: true,
+      allowedRegencyCodes: [],
+      oneTimePerCustomer: true,
+      maxTotalUses: 10,
+      usedCount: 0,
+      discountType: 'fixed',
+      discountValue: 20_000,
+      maxDiscountIdr: null,
+      freeShipping: true,
+      isActive: true,
+      createdAt: new Date(clockMs),
+      updatedAt: new Date(clockMs),
+      deletedAt: null,
+    });
+    const repo = createInMemoryCommerceRepository(state);
+    const provider = createMockPaymentProvider({
+      webhookToken: WEBHOOK_TOKEN,
+      now: () => new Date(clockMs),
+    });
+    const service = createCommerceService({
+      repo,
+      paymentProvider: provider,
+      now: () => new Date(clockMs),
+      invoiceTtlMs: 60_000,
+    });
+
+    // H7: updateCartItem rejects items not in cart and over-stock
+    await expect(service.updateCartItem(USER, item.id, 1)).rejects.toThrow(NotFoundError);
+    await service.addToCart(USER, item.id, 2);
+    await expect(service.updateCartItem(USER, item.id, 99)).rejects.toThrow(ConflictError);
+
+    // C5 + H5: checkout with voucher applies discount + free shipping, clears cart, and replays on same Idempotency-Key
+    const first = await service.createCheckout(USER, {
+      ...checkoutInput,
+      regencyCode: '31.71',
+      voucherCode: 'hemat20',
+      idempotencyKey: 'idem-voucher-1',
+    });
+    expect(first.order.discountIdr).toBe(20_000);
+    expect(first.order.shippingIdr).toBe(0);
+    expect(first.order.totalIdr).toBe(180_000);
+    expect((await service.getCart(USER)).lines).toHaveLength(0);
+    expect(state.vouchers.get(voucherId)?.usedCount).toBe(1);
+
+    const replay = await service.createCheckout(USER, {
+      ...checkoutInput,
+      regencyCode: '31.71',
+      voucherCode: 'HEMAT20',
+      idempotencyKey: 'idem-voucher-1',
+    });
+    expect(replay.order.id).toBe(first.order.id);
+    expect(state.products.get(item.id)?.stock).toBe(8);
+
+    // C4: cancelOrder releases stock & voucher redemption once; late paid webhook cannot flip cancelled -> paid
+    await service.cancelOrder(USER, first.order.id);
+    expect(state.products.get(item.id)?.stock).toBe(10);
+    expect(state.vouchers.get(voucherId)?.usedCount).toBe(0);
+    await expect(service.cancelOrder(USER, first.order.id)).rejects.toThrow(ConflictError);
+    expect(state.products.get(item.id)?.stock).toBe(10);
+
+    const payment = requireDefined(first.payment, 'payment');
+    await service.processWebhook(paidEvent(payment.externalInvoiceId, first.order.id));
+    expect((await repo.findOrderById(first.order.id))?.status).toBe('cancelled');
+
+    // C6: overdue pending_payment order is expired by sweeper, releasing stock & voucher
+    await service.addToCart(USER, item.id, 3);
+    const second = await service.createCheckout(USER, {
+      ...checkoutInput,
+      regencyCode: '31.71',
+      voucherCode: 'HEMAT20',
+      idempotencyKey: 'idem-expire-1',
+    });
+    expect(state.products.get(item.id)?.stock).toBe(7);
+    expect(state.vouchers.get(voucherId)?.usedCount).toBe(1);
+
+    clockMs += 120_000;
+    const expiredCount = await service.expireOverdueOrders(50);
+    expect(expiredCount).toBe(1);
+    expect((await repo.findOrderById(second.order.id))?.status).toBe('expired');
+    expect(state.products.get(item.id)?.stock).toBe(10);
+    expect(state.vouchers.get(voucherId)?.usedCount).toBe(0);
   });
 });

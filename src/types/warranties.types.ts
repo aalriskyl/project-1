@@ -41,7 +41,7 @@ export interface WarrantiesRepository {
   update(id: string, patch: UpdateWarrantyFields): Promise<WarrantyRecord | null>;
   userExists(userId: string): Promise<boolean>;
   productExists(productId: string): Promise<boolean>;
-  orderExists(orderId: string): Promise<boolean>;
+  orderExists(orderId: string, userId?: string): Promise<boolean>;
 }
 
 export type { NewWarranty, WarrantyRow, WarrantyStatus };

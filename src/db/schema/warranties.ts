@@ -54,6 +54,7 @@ export const warranties = pgTable(
     check('warranties_status_chk', sql`${table.status} in ('active', 'expired', 'voided')`),
     check('warranties_period_chk', sql`${table.expiresAt} > ${table.startsAt}`),
     uniqueIndex('warranties_warranty_code_uidx').on(table.warrantyCode),
+    index('warranties_created_at_id_idx').on(table.createdAt.desc(), table.id.desc()),
     index('warranties_user_created_id_idx').on(
       table.userId,
       table.createdAt.desc(),

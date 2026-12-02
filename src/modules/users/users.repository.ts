@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
+import { emailVerificationTokens } from '@/db/schema/email-verification-tokens.ts';
 import { passwordResetTokens } from '@/db/schema/password-reset-tokens.ts';
 import { refreshTokens } from '@/db/schema/refresh-tokens.ts';
 import { users } from '@/db/schema/users.ts';
@@ -7,6 +8,7 @@ import {
   buildDateRangeConditions,
   buildDescCursorCondition,
   buildStatusFilterConditions,
+  extractPostgresError,
   isUniqueViolation,
 } from '@/lib/shared/db-helpers.ts';
 import { ConflictError } from '@/lib/shared/errors.ts';
@@ -27,7 +29,7 @@ function normalizeRole(rawRole: string): UserRole {
 
 function toUserEntity(row: {
   id: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   address: string | null;
   displayName: string;
@@ -35,6 +37,7 @@ function toUserEntity(row: {
   tokenVersion: number;
   isActive: boolean;
   emailVerifiedAt: Date | null;
+  phoneVerifiedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -49,6 +52,7 @@ function toUserEntity(row: {
     tokenVersion: row.tokenVersion,
     isActive: row.isActive,
     emailVerifiedAt: row.emailVerifiedAt,
+    phoneVerifiedAt: row.phoneVerifiedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     deletedAt: row.deletedAt,
@@ -56,7 +60,7 @@ function toUserEntity(row: {
 }
 
 export function createUsersRepository(db: Database): UsersRepository {
-  const userSearchTarget = sql`(${users.displayName} || ' ' || ${users.email} || ' ' || coalesce(${users.phone}, '') || ' ' || coalesce(${users.address}, ''))`;
+  const userSearchTarget = sql`(${users.displayName} || ' ' || coalesce(${users.email}, '') || ' ' || coalesce(${users.phone}, '') || ' ' || coalesce(${users.address}, ''))`;
 
   const publicColumns = {
     id: users.id,
@@ -68,6 +72,7 @@ export function createUsersRepository(db: Database): UsersRepository {
     tokenVersion: users.tokenVersion,
     isActive: users.isActive,
     emailVerifiedAt: users.emailVerifiedAt,
+    phoneVerifiedAt: users.phoneVerifiedAt,
     createdAt: users.createdAt,
     updatedAt: users.updatedAt,
     deletedAt: users.deletedAt,
@@ -142,6 +147,13 @@ export function createUsersRepository(db: Database): UsersRepository {
         return toUserEntity(created);
       } catch (err) {
         if (isUniqueViolation(err)) {
+          const constraint = extractPostgresError(err)?.constraint_name ?? '';
+          if (constraint.includes('phone')) {
+            throw new ConflictError(
+              'An account with this verified phone number already exists',
+              'PHONE_ALREADY_EXISTS',
+            );
+          }
           throw new ConflictError(
             'An account with this email already exists',
             'EMAIL_ALREADY_EXISTS',
@@ -152,18 +164,68 @@ export function createUsersRepository(db: Database): UsersRepository {
     },
 
     async updateProfile(id: string, patch: UpdateUserProfilePatch): Promise<UserEntity | null> {
-      const [updated] = await db
-        .update(users)
-        .set({
-          ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
-          ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
-          ...(patch.address !== undefined ? { address: patch.address } : {}),
-          updatedAt: new Date(),
-        })
-        .where(and(eq(users.id, id), eq(users.isActive, true), isNull(users.deletedAt)))
-        .returning(publicColumns);
+      try {
+        const whereConditions: SQL[] = [
+          eq(users.id, id),
+          eq(users.isActive, true),
+          isNull(users.deletedAt),
+        ];
+        if (patch.phone !== undefined) {
+          const phoneGuard =
+            patch.phone === null
+              ? isNull(users.phoneVerifiedAt)
+              : or(isNull(users.phoneVerifiedAt), eq(users.phone, patch.phone));
+          if (phoneGuard !== undefined) {
+            whereConditions.push(phoneGuard);
+          }
+        }
+        const [updated] = await db
+          .update(users)
+          .set({
+            ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
+            ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+            ...(patch.address !== undefined ? { address: patch.address } : {}),
+            updatedAt: new Date(),
+          })
+          .where(and(...whereConditions))
+          .returning(publicColumns);
 
-      return updated !== undefined ? toUserEntity(updated) : null;
+        if (updated === undefined && patch.phone !== undefined) {
+          const [existing] = await db
+            .select({
+              id: users.id,
+              isActive: users.isActive,
+              deletedAt: users.deletedAt,
+              phoneVerifiedAt: users.phoneVerifiedAt,
+              phone: users.phone,
+            })
+            .from(users)
+            .where(eq(users.id, id))
+            .limit(1);
+          if (
+            existing !== undefined &&
+            existing.isActive &&
+            existing.deletedAt === null &&
+            existing.phoneVerifiedAt !== null &&
+            existing.phone !== patch.phone
+          ) {
+            throw new ConflictError(
+              'A verified WhatsApp phone number cannot be changed via profile update',
+              'PHONE_VERIFICATION_REQUIRED',
+            );
+          }
+        }
+
+        return updated !== undefined ? toUserEntity(updated) : null;
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError(
+            'An account with this verified phone number already exists',
+            'PHONE_ALREADY_EXISTS',
+          );
+        }
+        throw err;
+      }
     },
 
     async adminUpdateById(id, patch, now): Promise<UserEntity | null> {
@@ -190,6 +252,8 @@ export function createUsersRepository(db: Database): UsersRepository {
             .select({
               id: users.id,
               email: users.email,
+              phone: users.phone,
+              phoneVerifiedAt: users.phoneVerifiedAt,
               role: users.role,
               isActive: users.isActive,
               passwordHash: users.passwordHash,
@@ -206,23 +270,40 @@ export function createUsersRepository(db: Database): UsersRepository {
           const normalizedEmail =
             patch.email !== undefined ? patch.email.trim().toLowerCase() : undefined;
           const emailChanged = normalizedEmail !== undefined && normalizedEmail !== current.email;
-          if (emailChanged && current.passwordHash === null && current.googleSub !== null) {
+          const phoneChanged = patch.phone !== undefined && patch.phone !== current.phone;
+          const clearingVerifiedPhone = phoneChanged && current.phoneVerifiedAt !== null;
+
+          const hasCredentialAfterUpdate =
+            current.passwordHash !== null ||
+            (current.googleSub !== null && !emailChanged) ||
+            (current.phoneVerifiedAt !== null && !clearingVerifiedPhone);
+
+          if (!hasCredentialAfterUpdate) {
+            if (emailChanged) {
+              throw new ConflictError(
+                'Cannot change email on an account without another retained login method',
+                'PASSWORD_NOT_SET',
+              );
+            }
             throw new ConflictError(
-              'Cannot change email on a Google-only account without a local password',
-              'PASSWORD_NOT_SET',
+              'Cannot change phone on a WhatsApp-only account without another login method',
+              'PHONE_VERIFICATION_REQUIRED',
             );
           }
 
           const roleChanged = patch.role !== undefined && patch.role !== current.role;
           const deactivating = patch.isActive === false && current.isActive;
-          const shouldRevoke = deactivating || roleChanged || emailChanged;
+          const shouldRevoke = deactivating || roleChanged || emailChanged || clearingVerifiedPhone;
 
           const [updated] = await tx
             .update(users)
             .set({
               ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
-              ...(emailChanged ? { email: normalizedEmail, googleSub: null } : {}),
+              ...(emailChanged
+                ? { email: normalizedEmail, googleSub: null, emailVerifiedAt: now }
+                : {}),
               ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+              ...(clearingVerifiedPhone ? { phoneVerifiedAt: null } : {}),
               ...(patch.address !== undefined ? { address: patch.address } : {}),
               ...(patch.role !== undefined ? { role: patch.role } : {}),
               ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
@@ -246,12 +327,25 @@ export function createUsersRepository(db: Database): UsersRepository {
               .update(passwordResetTokens)
               .set({ usedAt: now })
               .where(and(eq(passwordResetTokens.userId, id), isNull(passwordResetTokens.usedAt)));
+            await tx
+              .update(emailVerificationTokens)
+              .set({ usedAt: now })
+              .where(
+                and(eq(emailVerificationTokens.userId, id), isNull(emailVerificationTokens.usedAt)),
+              );
           }
 
           return toUserEntity(updated);
         });
       } catch (err) {
         if (isUniqueViolation(err)) {
+          const constraint = extractPostgresError(err)?.constraint_name ?? '';
+          if (constraint.includes('phone')) {
+            throw new ConflictError(
+              'An account with this verified phone number already exists',
+              'PHONE_ALREADY_EXISTS',
+            );
+          }
           throw new ConflictError(
             'An account with this email already exists',
             'EMAIL_ALREADY_EXISTS',

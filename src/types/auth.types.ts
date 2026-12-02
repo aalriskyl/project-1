@@ -4,7 +4,7 @@ import type { UserRole } from '@/types/app.ts';
 
 export interface NewUserInput {
   readonly id: string;
-  readonly email: string;
+  readonly email: string | null;
   readonly passwordHash: string | null;
   readonly googleSub?: string | null;
   readonly phone?: string | null;
@@ -12,6 +12,7 @@ export interface NewUserInput {
   readonly displayName: string;
   readonly role: UserRole;
   readonly emailVerifiedAt?: Date | null;
+  readonly phoneVerifiedAt?: Date | null;
 }
 
 export interface NewRefreshTokenInput {
@@ -35,6 +36,22 @@ export interface NewEmailVerificationTokenInput {
   readonly tokenHash: string;
   readonly expiresAt: Date;
 }
+
+export interface NewWhatsAppOtpTokenInput {
+  readonly id: string;
+  readonly phone: string;
+  readonly codeHash: string;
+  readonly expiresAt: Date;
+}
+
+export type VerifyWhatsAppOtpResult =
+  | { readonly status: 'invalid' }
+  | { readonly status: 'max_attempts' }
+  | {
+      readonly status: 'ok';
+      readonly user: UserEntity;
+      readonly isNewUser: boolean;
+    };
 
 export interface RefreshTokenEntity {
   readonly id: string;
@@ -65,6 +82,7 @@ export interface AuthRepository {
   linkGoogleSubAndInsertRefreshToken(params: {
     readonly userId: string;
     readonly googleSub: string;
+    readonly displayName?: string;
     readonly refreshToken: NewRefreshTokenInput;
   }): Promise<UserEntity>;
   insertRefreshToken(token: NewRefreshTokenInput): Promise<void>;
@@ -106,6 +124,21 @@ export interface AuthRepository {
     readonly refreshToken: Omit<NewRefreshTokenInput, 'userId'>;
     readonly now: Date;
   }): Promise<UserEntity | null>;
+  createWhatsAppOtpTokenIfNotCoolingDown(
+    input: NewWhatsAppOtpTokenInput,
+    cooldownSince: Date | null,
+    now: Date,
+  ): Promise<boolean>;
+  deleteWhatsAppOtpToken(id: string): Promise<void>;
+  verifyAndConsumeWhatsAppOtp(params: {
+    readonly phone: string;
+    readonly otp: string;
+    readonly maxAttempts: number;
+    readonly now: Date;
+    readonly newUserId: string;
+    readonly defaultDisplayName: string;
+    readonly refreshToken: Omit<NewRefreshTokenInput, 'userId'>;
+  }): Promise<VerifyWhatsAppOtpResult>;
   pruneExpiredAuthRecords(
     cutoff: Date,
     batchLimit?: number,
@@ -113,5 +146,6 @@ export interface AuthRepository {
     readonly refreshTokensDeleted: number;
     readonly passwordResetTokensDeleted: number;
     readonly emailVerificationTokensDeleted?: number;
+    readonly whatsappOtpTokensDeleted?: number;
   }>;
 }

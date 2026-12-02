@@ -46,6 +46,8 @@ export function serializeUser(entity: UserEntity): PublicUser {
     role: entity.role,
     emailVerified: entity.emailVerifiedAt !== null,
     emailVerifiedAt: entity.emailVerifiedAt !== null ? entity.emailVerifiedAt.toISOString() : null,
+    phoneVerified: entity.phoneVerifiedAt !== null,
+    phoneVerifiedAt: entity.phoneVerifiedAt !== null ? entity.phoneVerifiedAt.toISOString() : null,
     isActive: isRecordActive(entity),
     status: toRecordStatus(entity),
     deletedAt: entity.deletedAt !== null ? entity.deletedAt.toISOString() : null,
@@ -67,6 +69,8 @@ export function createUsersService(usersRepo: UsersRepository): UsersService {
         role: user.role,
         isActive: user.isActive,
         deletedAt: user.deletedAt,
+        emailVerifiedAt: user.emailVerifiedAt,
+        phoneVerifiedAt: user.phoneVerifiedAt,
         tokenVersion: user.tokenVersion,
       };
     },
@@ -89,6 +93,16 @@ export function createUsersService(usersRepo: UsersRepository): UsersService {
       }
       if (!isRecordActive(existing)) {
         throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
+      }
+      if (
+        input.phone !== undefined &&
+        input.phone !== existing.phone &&
+        existing.phoneVerifiedAt !== null
+      ) {
+        throw new ConflictError(
+          'A verified WhatsApp phone number cannot be changed via profile update',
+          'PHONE_VERIFICATION_REQUIRED',
+        );
       }
 
       const nextName = input.name ?? input.displayName;
