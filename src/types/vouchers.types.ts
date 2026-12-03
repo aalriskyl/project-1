@@ -17,8 +17,7 @@ export interface CreateVoucherRecord {
   readonly validFrom: Date;
   readonly validUntil: Date;
   readonly minPurchaseIdr: number;
-  readonly jabodetabekOnly: boolean;
-  readonly allowedRegencyCodes: string[];
+  readonly applicableProductIds: string[];
   readonly oneTimePerCustomer: boolean;
   readonly maxTotalUses: number | null;
   readonly discountType: VoucherDiscountType;
@@ -35,8 +34,7 @@ export interface UpdateVoucherRecord extends SoftDeletePatch {
   readonly validFrom?: Date;
   readonly validUntil?: Date;
   readonly minPurchaseIdr?: number;
-  readonly jabodetabekOnly?: boolean;
-  readonly allowedRegencyCodes?: string[];
+  readonly applicableProductIds?: string[];
   readonly oneTimePerCustomer?: boolean;
   readonly maxTotalUses?: number | null;
   readonly discountType?: VoucherDiscountType;
@@ -48,6 +46,7 @@ export interface UpdateVoucherRecord extends SoftDeletePatch {
 export interface AdminVouchersFilter extends AdminDateListFilter {
   readonly validity?: VoucherValidityFilter;
   readonly freeShipping?: boolean;
+  readonly productId?: string;
   readonly now?: Date;
 }
 

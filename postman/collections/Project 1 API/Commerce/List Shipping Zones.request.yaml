@@ -1,0 +1,22 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/shipping/zones'
+order: 5500
+description: 'List active internal truck delivery zones and rates. Self-pickup ("pickup" / Ambil di Tempat) is always Rp 0; unlisted provinces automatically route to admin RFQ quote.'
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns active shipping zones array', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('shippingZoneId', json.data[0].id);
+        }
+      });

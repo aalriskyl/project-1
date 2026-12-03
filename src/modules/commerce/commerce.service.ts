@@ -3,6 +3,7 @@ import type {
   NewOrderItem,
   OrderRow,
   PaymentTransactionRow,
+  ShippingZoneRow,
 } from '@/db/schema/commerce.ts';
 import {
   buildCursorPage,
@@ -27,13 +28,18 @@ import type { ResolvedCheckoutAddress } from '@/modules/addresses/addresses.serv
 import {
   type AdminOrder,
   type CheckoutResultDto,
+  type CreateShippingZoneBody,
+  type DeliveryMethod,
   type ListAdminOrdersQuery,
   type ListOrdersQuery,
+  type ListShippingZonesQuery,
   ORDER_STATUSES,
   ORDER_TAB_STATUSES,
   type OrderStatus,
   type PublicOrder,
+  type PublicShippingZone,
   type UpdateAdminOrderStatusBody,
+  type UpdateShippingZoneBody,
 } from '@/modules/commerce/commerce.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
 import type {
@@ -45,6 +51,8 @@ import type {
 import type { PaymentProvider, PaymentStatus, PaymentWebhookEvent } from '@/types/payment.types.ts';
 
 const DEFAULT_INVOICE_TTL_MS = 24 * 60 * 60 * 1_000;
+const DEFAULT_PICKUP_ADDRESS = 'Ambil di Tempat (Gudang Tsuzumi Japan)';
+const DEFAULT_PICKUP_COURIER = 'Ambil di Tempat';
 const CANCELLABLE_STATUSES: ReadonlySet<string> = new Set(['awaiting_quote', 'pending_payment']);
 
 const ADMIN_ALLOWED_TRANSITIONS: Readonly<Record<OrderStatus, readonly string[]>> = {
@@ -52,6 +60,17 @@ const ADMIN_ALLOWED_TRANSITIONS: Readonly<Record<OrderStatus, readonly string[]>
   pending_payment: ['cancelled'],
   paid: ['processing', 'shipped', 'cancelled'],
   processing: ['shipped', 'cancelled'],
+  shipped: ['shipped', 'completed'],
+  completed: [],
+  cancelled: [],
+  expired: [],
+};
+
+const PICKUP_ADMIN_ALLOWED_TRANSITIONS: Readonly<Record<OrderStatus, readonly string[]>> = {
+  awaiting_quote: ['cancelled'],
+  pending_payment: ['cancelled'],
+  paid: ['processing', 'shipped', 'completed', 'cancelled'],
+  processing: ['shipped', 'completed', 'cancelled'],
   shipped: ['shipped', 'completed'],
   completed: [],
   cancelled: [],
@@ -68,9 +87,27 @@ function asCheckoutMode(raw: string): 'instant' | 'quote' {
   return raw === 'quote' ? 'quote' : 'instant';
 }
 
+function asDeliveryMethod(raw: string): DeliveryMethod {
+  return raw === 'pickup' ? 'pickup' : 'truck_delivery';
+}
+
 function asPaymentStatus(raw: string): PaymentStatus {
   if (raw === 'paid' || raw === 'expired' || raw === 'failed') return raw;
   return 'pending';
+}
+
+function serializeShippingZone(row: ShippingZoneRow): PublicShippingZone {
+  return {
+    id: row.id,
+    name: row.name,
+    provinceCode: row.provinceCode,
+    baseRateIdr: row.baseRateIdr,
+    perKgRateIdr: row.perKgRateIdr,
+    maxInstantWeightKg: row.maxInstantWeightKg,
+    isActive: row.isActive,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
 }
 
 function serializeOrder(entry: OrderWithItems): PublicOrder {
@@ -80,6 +117,7 @@ function serializeOrder(entry: OrderWithItems): PublicOrder {
     orderNumber: order.orderNumber,
     userId: order.userId,
     checkoutMode: asCheckoutMode(order.checkoutMode),
+    deliveryMethod: asDeliveryMethod(order.deliveryMethod),
     status: asOrderStatus(order.status),
     subtotalIdr: order.subtotalIdr,
     shippingIdr: order.shippingIdr,
@@ -92,6 +130,9 @@ function serializeOrder(entry: OrderWithItems): PublicOrder {
     shippingAddress: order.shippingAddress,
     shippingCourier: order.shippingCourier,
     trackingNumber: order.trackingNumber,
+    pickupScheduledAt:
+      order.pickupScheduledAt !== null ? order.pickupScheduledAt.toISOString() : null,
+    pickupNotes: order.pickupNotes,
     shippedAt: order.shippedAt !== null ? order.shippedAt.toISOString() : null,
     completedAt: order.completedAt !== null ? order.completedAt.toISOString() : null,
     taxNpwp: order.taxNpwp,
@@ -137,12 +178,15 @@ function serializeAdminOrder(entry: AdminOrderWithItems): AdminOrder {
 }
 
 export interface CheckoutInput {
+  readonly deliveryMethod?: DeliveryMethod;
   readonly addressId?: string;
   readonly provinceCode?: string;
   readonly regencyCode?: string;
   readonly shippingRecipient?: string;
   readonly shippingPhone?: string;
   readonly shippingAddress?: string;
+  readonly pickupScheduledAt?: Date;
+  readonly pickupNotes?: string;
   readonly taxNpwp?: string;
   readonly customerNotes?: string;
   readonly idempotencyKey: string;
@@ -186,6 +230,18 @@ export interface CommerceService {
   getOrder(userId: string, orderId: string): Promise<PublicOrder>;
   cancelOrder(userId: string, orderId: string): Promise<PublicOrder>;
   completeOrder(userId: string, orderId: string): Promise<PublicOrder>;
+  listPublicShippingZones(): Promise<PublicShippingZone[]>;
+  listAdminShippingZones(
+    actor: AuthUser,
+    query?: Partial<ListShippingZonesQuery>,
+  ): Promise<PublicShippingZone[]>;
+  createShippingZone(actor: AuthUser, input: CreateShippingZoneBody): Promise<PublicShippingZone>;
+  updateShippingZone(
+    actor: AuthUser,
+    id: string,
+    input: UpdateShippingZoneBody,
+  ): Promise<PublicShippingZone>;
+  deleteShippingZone(actor: AuthUser, id: string): Promise<void>;
   approveQuote(
     actor: AuthUser,
     orderId: string,
@@ -388,8 +444,8 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         return serializeCheckoutResult(existingOrder, needsPayment);
       }
 
+      const deliveryMethod: DeliveryMethod = input.deliveryMethod ?? 'truck_delivery';
       let provinceCode = input.provinceCode;
-      let regencyCode = input.regencyCode;
       let shippingRecipient = input.shippingRecipient;
       let shippingPhone = input.shippingPhone;
       let shippingAddress = input.shippingAddress;
@@ -403,13 +459,22 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           throw new NotFoundError('Saved address not found', 'ADDRESS_NOT_FOUND');
         }
         provinceCode = provinceCode ?? saved.provinceCode;
-        regencyCode = regencyCode ?? saved.cityCode;
         shippingRecipient = shippingRecipient ?? saved.shippingRecipient;
         shippingPhone = shippingPhone ?? saved.shippingPhone;
         shippingAddress = shippingAddress ?? saved.shippingAddress;
       }
 
-      if (
+      if (deliveryMethod === 'pickup') {
+        if (shippingRecipient === undefined || shippingPhone === undefined) {
+          throw new ValidationError('Pickup contact details are required', [
+            {
+              field: 'shippingRecipient',
+              message: 'Provide addressId or both shippingRecipient and shippingPhone for pickup',
+            },
+          ]);
+        }
+        shippingAddress = shippingAddress ?? DEFAULT_PICKUP_ADDRESS;
+      } else if (
         provinceCode === undefined ||
         shippingRecipient === undefined ||
         shippingPhone === undefined ||
@@ -430,18 +495,29 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           { field: 'cart', message: 'Add an item first' },
         ]);
       }
-      const zone = await deps.repo.findActiveShippingZone(provinceCode);
-      if (zone === null) {
-        throw new ValidationError('Shipping zone is unavailable', [
-          { field: 'provinceCode', message: 'No active shipping zone for this province' },
-        ]);
+
+      let isQuote: boolean;
+      let shippingZoneId: string | null = null;
+      let shippingIdr = 0;
+
+      if (deliveryMethod === 'pickup') {
+        isQuote = lines.some((line) => line.requiresQuote);
+      } else {
+        const zone = await deps.repo.findActiveShippingZone(provinceCode ?? '');
+        if (zone === null) {
+          // Province outside instant internal-truck coverage routes automatically to admin RFQ quote.
+          isQuote = true;
+        } else {
+          isQuote =
+            lines.some((line) => line.requiresQuote) ||
+            totalWeightKg > Number(zone.maxInstantWeightKg);
+          shippingZoneId = zone.id;
+          shippingIdr = isQuote
+            ? 0
+            : zone.baseRateIdr + zone.perKgRateIdr * Math.ceil(totalWeightKg);
+        }
       }
 
-      const isQuote =
-        lines.some((line) => line.requiresQuote) || totalWeightKg > Number(zone.maxInstantWeightKg);
-      const shippingIdr = isQuote
-        ? 0
-        : zone.baseRateIdr + zone.perKgRateIdr * Math.ceil(totalWeightKg);
       const totalIdr = subtotalIdr + shippingIdr;
 
       if (!isQuote && totalIdr > 0) assertGatewayReady();
@@ -453,16 +529,19 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         orderNumber: orderNumber(),
         userId,
         checkoutMode: isQuote ? 'quote' : 'instant',
+        deliveryMethod,
         status: isQuote ? 'awaiting_quote' : 'pending_payment',
         subtotalIdr,
         shippingIdr,
         discountIdr: 0,
         totalIdr,
         totalWeightKg: String(totalWeightKg),
-        shippingZoneId: zone.id,
+        shippingZoneId,
         shippingRecipient,
         shippingPhone,
         shippingAddress,
+        pickupScheduledAt: deliveryMethod === 'pickup' ? (input.pickupScheduledAt ?? null) : null,
+        pickupNotes: deliveryMethod === 'pickup' ? (input.pickupNotes ?? null) : null,
         taxNpwp: input.taxNpwp ?? null,
         customerNotes: input.customerNotes ?? null,
         adminQuoteNotes: null,
@@ -473,7 +552,6 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         input.voucherCode !== undefined
           ? {
               code: input.voucherCode,
-              ...(regencyCode !== undefined ? { regencyCode } : {}),
               now: now(),
             }
           : undefined;
@@ -633,6 +711,63 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       return serializeOrder({ order: updated, items: found.items, payment: found.payment });
     },
 
+    async listPublicShippingZones() {
+      const zones = await deps.repo.listShippingZones({ isActive: true });
+      return zones.map(serializeShippingZone);
+    },
+
+    async listAdminShippingZones(actor, query = {}) {
+      assertAdminUser(actor);
+      const zones = await deps.repo.listShippingZones({
+        ...(query.isActive !== undefined ? { isActive: query.isActive } : {}),
+        ...(query.q !== undefined ? { query: query.q } : {}),
+      });
+      return zones.map(serializeShippingZone);
+    },
+
+    async createShippingZone(actor, input) {
+      assertAdminUser(actor);
+      const timestamp = now();
+      const created = await deps.repo.createShippingZone({
+        id: generateId(),
+        name: input.name,
+        provinceCode: input.provinceCode,
+        baseRateIdr: input.baseRateIdr,
+        perKgRateIdr: input.perKgRateIdr,
+        maxInstantWeightKg: input.maxInstantWeightKg.toFixed(2),
+        isActive: input.isActive,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      return serializeShippingZone(created);
+    },
+
+    async updateShippingZone(actor, id, input) {
+      assertAdminUser(actor);
+      const updated = await deps.repo.updateShippingZone(id, {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.provinceCode !== undefined ? { provinceCode: input.provinceCode } : {}),
+        ...(input.baseRateIdr !== undefined ? { baseRateIdr: input.baseRateIdr } : {}),
+        ...(input.perKgRateIdr !== undefined ? { perKgRateIdr: input.perKgRateIdr } : {}),
+        ...(input.maxInstantWeightKg !== undefined
+          ? { maxInstantWeightKg: input.maxInstantWeightKg.toFixed(2) }
+          : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      });
+      if (updated === null) {
+        throw new NotFoundError('Shipping zone not found', 'SHIPPING_ZONE_NOT_FOUND');
+      }
+      return serializeShippingZone(updated);
+    },
+
+    async deleteShippingZone(actor, id) {
+      assertAdminUser(actor);
+      const deleted = await deps.repo.deleteShippingZone(id);
+      if (!deleted) {
+        throw new NotFoundError('Shipping zone not found', 'SHIPPING_ZONE_NOT_FOUND');
+      }
+    },
+
     async approveQuote(actor, orderId, input) {
       assertAdminUser(actor);
       if (input.shippingIdr < 0 || input.discountIdr < 0) {
@@ -733,7 +868,11 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
 
       const currentStatus = asOrderStatus(found.order.status);
-      const allowedNext = ADMIN_ALLOWED_TRANSITIONS[currentStatus];
+      const deliveryMethod = asDeliveryMethod(found.order.deliveryMethod);
+      const allowedNext =
+        deliveryMethod === 'pickup'
+          ? PICKUP_ADMIN_ALLOWED_TRANSITIONS[currentStatus]
+          : ADMIN_ALLOWED_TRANSITIONS[currentStatus];
       if (!allowedNext.includes(input.status)) {
         throw new ConflictError(
           `Cannot transition order from "${currentStatus}" to "${input.status}"`,
@@ -741,12 +880,24 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         );
       }
 
+      let effectiveShippingCourier = input.shippingCourier;
       if (input.status === 'shipped') {
         const resolvedCourier = input.shippingCourier ?? found.order.shippingCourier;
         if (resolvedCourier === null || resolvedCourier.trim().length === 0) {
-          throw new ValidationError('Shipping courier is required when marking an order shipped', [
-            { field: 'shippingCourier', message: 'Provide shippingCourier when status is shipped' },
-          ]);
+          if (deliveryMethod === 'pickup') {
+            effectiveShippingCourier = DEFAULT_PICKUP_COURIER;
+          } else {
+            throw new ValidationError(
+              'Shipping courier is required when marking a truck delivery order shipped',
+              [
+                {
+                  field: 'shippingCourier',
+                  message:
+                    'Provide shippingCourier (e.g. truck plate / driver) when status is shipped',
+                },
+              ],
+            );
+          }
         }
       }
 
@@ -771,7 +922,9 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       const timestamp = now();
       const updated = await deps.repo.updateOrderFulfillment(orderId, [currentStatus], {
         status: input.status,
-        ...(input.shippingCourier !== undefined ? { shippingCourier: input.shippingCourier } : {}),
+        ...(effectiveShippingCourier !== undefined
+          ? { shippingCourier: effectiveShippingCourier }
+          : {}),
         ...(input.trackingNumber !== undefined ? { trackingNumber: input.trackingNumber } : {}),
         ...(input.notes !== undefined ? { adminQuoteNotes: input.notes } : {}),
         ...(input.status === 'shipped' ? { shippedAt: found.order.shippedAt ?? timestamp } : {}),

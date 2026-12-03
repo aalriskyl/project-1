@@ -9,8 +9,7 @@ import {
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 import { RecordStatusSchema, StatusFilterQueryParamSchema } from '@/lib/api/status.ts';
-import { CityCodeInputSchema } from '@/modules/regions/regions.schema.ts';
-import { JABODETABEK_REGENCY_CODES } from '@/modules/vouchers/vouchers.eligibility.ts';
+import { ProductSummaryRefSchema } from '@/lib/shared/relations.ts';
 
 export const VOUCHER_DISCOUNT_TYPES = ['fixed', 'percentage', 'none'] as const;
 export const VOUCHER_VALIDITY_STATUSES = ['active', 'upcoming', 'expired'] as const;
@@ -69,27 +68,31 @@ const VoucherCodeSchema = z
   )
   .openapi({ example: 'TSUZUMI50K' });
 
-const UniqueRegencyCodesSchema = z
-  .array(CityCodeInputSchema)
-  .max(100)
-  .transform((codes) => [...new Set(codes)])
+const UniqueProductIdsSchema = z
+  .array(z.uuid())
+  .max(200)
+  .transform((ids) => [...new Set(ids)])
   .openapi({
     description:
-      'Optional list of allowed Kepmendagri Kabupaten/Kota codes (dotted e.g. `31.71` or undotted e.g. `3171`). Empty array means no specific regency list restriction.',
-    example: ['31.71', '32.75'],
+      'Optional list of product UUIDs this voucher applies to. Empty array (`[]`) means the voucher applies to all products.',
+    example: [],
   });
 
 export const VoucherSchema = z
   .object({
     id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000901' }),
     code: z.string().openapi({ example: 'TSUZUMI50K' }),
-    name: z.string().openapi({ example: 'Promo Akhir Tahun Jabodetabek' }),
+    name: z.string().openapi({ example: 'Promo Akhir Tahun' }),
     validFrom: z.iso.datetime(),
     validUntil: z.iso.datetime(),
     validityStatus: z.enum(VOUCHER_VALIDITY_STATUSES),
     minPurchaseIdr: z.number().int().nonnegative().openapi({ example: 500_000 }),
-    jabodetabekOnly: z.boolean().openapi({ example: true }),
-    allowedRegencyCodes: z.array(z.string()).openapi({ example: ['31.71', '32.75'] }),
+    productIds: z
+      .array(z.uuid())
+      .openapi({ description: 'Wired product UUIDs; empty means applies to all products' }),
+    products: z
+      .array(ProductSummaryRefSchema)
+      .openapi({ description: 'Hydrated product summaries for wired productIds' }),
     oneTimePerCustomer: z.boolean().openapi({ example: true }),
     maxTotalUses: z.number().int().positive().nullable().openapi({ example: 100 }),
     usedCount: z.number().int().nonnegative().openapi({ example: 0 }),
@@ -121,6 +124,13 @@ export const ListAdminVouchersQuerySchema = AdminPaginationQuerySchema.extend({
     param: { name: 'freeShipping', in: 'query' },
     description: 'Filter vouchers by whether Free Ongkir is enabled',
   }),
+  productId: z
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: 'productId', in: 'query' },
+      description: 'Filter vouchers wired to a specific product UUID',
+    }),
   createdFrom: CreatedFromQuerySchema,
   createdTo: CreatedToQuerySchema,
 });
@@ -137,12 +147,11 @@ export const VoucherIdParamSchema = z.object({
 export const CreateVoucherBodySchema = z
   .strictObject({
     code: VoucherCodeSchema,
-    name: z.string().trim().min(1).max(160).openapi({ example: 'Promo Akhir Tahun Jabodetabek' }),
+    name: z.string().trim().min(1).max(160).openapi({ example: 'Promo Akhir Tahun' }),
     validFrom: createVoucherDateSchema('validFrom', 'start'),
     validUntil: createVoucherDateSchema('validUntil', 'end'),
     minPurchaseIdr: z.number().int().nonnegative().max(1_000_000_000_000).default(0),
-    jabodetabekOnly: z.boolean().default(false),
-    allowedRegencyCodes: UniqueRegencyCodesSchema.default([]),
+    productIds: UniqueProductIdsSchema.default([]),
     oneTimePerCustomer: z.boolean().default(false),
     maxTotalUses: z.number().int().positive().max(10_000_000).nullable().optional(),
     discountType: z.enum(VOUCHER_DISCOUNT_TYPES).default('fixed'),
@@ -185,18 +194,6 @@ export const CreateVoucherBodySchema = z
         message: 'Provide a positive discount or enable freeShipping',
       });
     }
-    if (
-      data.jabodetabekOnly &&
-      data.allowedRegencyCodes.length > 0 &&
-      !data.allowedRegencyCodes.some((code) => JABODETABEK_REGENCY_CODES.has(code))
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['allowedRegencyCodes'],
-        message:
-          'allowedRegencyCodes contains no Jabodetabek regencies while jabodetabekOnly is enabled',
-      });
-    }
   })
   .openapi('CreateVoucherBody');
 
@@ -209,8 +206,7 @@ export const UpdateVoucherBodySchema = z
     validFrom: createVoucherDateSchema('validFrom', 'start').optional(),
     validUntil: createVoucherDateSchema('validUntil', 'end').optional(),
     minPurchaseIdr: z.number().int().nonnegative().max(1_000_000_000_000).optional(),
-    jabodetabekOnly: z.boolean().optional(),
-    allowedRegencyCodes: UniqueRegencyCodesSchema.optional(),
+    productIds: UniqueProductIdsSchema.optional(),
     oneTimePerCustomer: z.boolean().optional(),
     maxTotalUses: z.number().int().positive().max(10_000_000).nullable().optional(),
     discountType: z.enum(VOUCHER_DISCOUNT_TYPES).optional(),
@@ -226,6 +222,13 @@ export const UpdateVoucherBodySchema = z
   .openapi('UpdateVoucherBody');
 
 export type UpdateVoucherBody = z.infer<typeof UpdateVoucherBodySchema>;
+
+const ValidateVoucherItemSchema = z
+  .strictObject({
+    productId: z.uuid(),
+    lineTotalIdr: z.number().int().nonnegative().max(1_000_000_000_000),
+  })
+  .openapi('ValidateVoucherItem');
 
 export const ValidateVoucherBodySchema = z
   .strictObject({
@@ -243,9 +246,13 @@ export const ValidateVoucherBodySchema = z
       .max(1_000_000_000_000)
       .default(0)
       .openapi({ example: 75_000 }),
-    regencyCode: CityCodeInputSchema.optional().openapi({
-      description: 'Customer shipping Kabupaten/Kota code (e.g. `31.71` or `3171`)',
-      example: '31.71',
+    productIds: UniqueProductIdsSchema.optional().openapi({
+      description:
+        'Optional cart product UUIDs to verify product-scoped vouchers when per-line totals are not supplied.',
+    }),
+    items: z.array(ValidateVoucherItemSchema).max(100).optional().openapi({
+      description:
+        'Optional cart line items (`{ productId, lineTotalIdr }`) for exact eligible-subtotal calculation on mixed carts.',
     }),
   })
   .openapi('ValidateVoucherBody');

@@ -2,6 +2,7 @@ import type {
   NewOrder,
   NewOrderItem,
   NewPaymentTransaction,
+  NewShippingZone,
   OrderItemRow,
   OrderRow,
   PaymentTransactionRow,
@@ -20,6 +21,8 @@ import type {
   CartLine,
   CheckoutProduct,
   CommerceRepository,
+  ListShippingZonesFilter,
+  UpdateShippingZonePatch,
   VoucherRedemptionRequest,
 } from '@/types/commerce.types.ts';
 
@@ -137,6 +140,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
 
   function applyVoucher(
     order: NewOrder,
+    items: readonly NewOrderItem[],
     voucherReq: VoucherRedemptionRequest,
   ): {
     readonly voucherId: string;
@@ -161,7 +165,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       now: voucherReq.now,
       subtotalIdr: order.subtotalIdr,
       shippingIdr: baseShippingIdr,
-      ...(voucherReq.regencyCode !== undefined ? { regencyCode: voucherReq.regencyCode } : {}),
+      items: items.map((item) => ({ productId: item.productId, lineTotalIdr: item.lineTotalIdr })),
       previousCustomerUses,
     });
     state.vouchers.set(voucher.id, {
@@ -217,6 +221,86 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       );
     },
 
+    async listShippingZones(filter?: ListShippingZonesFilter) {
+      const qLower = filter?.query?.trim().toLowerCase();
+      return [...state.zones.values()]
+        .filter((zone) => {
+          if (filter?.isActive !== undefined && zone.isActive !== filter.isActive) return false;
+          if (qLower !== undefined && qLower.length > 0) {
+            const haystack = `${zone.name} ${zone.provinceCode}`.toLowerCase();
+            if (!haystack.includes(qLower)) return false;
+          }
+          return true;
+        })
+        .sort(
+          (a, b) => a.provinceCode.localeCompare(b.provinceCode) || a.name.localeCompare(b.name),
+        );
+    },
+
+    async findShippingZoneById(id) {
+      return state.zones.get(id) ?? null;
+    },
+
+    async createShippingZone(record: NewShippingZone) {
+      const duplicate = [...state.zones.values()].find(
+        (z) => z.provinceCode === record.provinceCode,
+      );
+      if (duplicate !== undefined) {
+        throw new ConflictError(
+          'Shipping zone for this province already exists',
+          'SHIPPING_ZONE_ALREADY_EXISTS',
+        );
+      }
+      const now = new Date();
+      const row: ShippingZoneRow = {
+        id: record.id,
+        name: record.name,
+        provinceCode: record.provinceCode,
+        baseRateIdr: record.baseRateIdr,
+        perKgRateIdr: record.perKgRateIdr ?? 0,
+        maxInstantWeightKg: record.maxInstantWeightKg ?? '500.00',
+        isActive: record.isActive ?? true,
+        createdAt: record.createdAt ?? now,
+        updatedAt: record.updatedAt ?? now,
+      };
+      state.zones.set(row.id, row);
+      return row;
+    },
+
+    async updateShippingZone(id, patch: UpdateShippingZonePatch) {
+      const existing = state.zones.get(id);
+      if (existing === undefined) return null;
+      if (patch.provinceCode !== undefined && patch.provinceCode !== existing.provinceCode) {
+        const duplicate = [...state.zones.values()].find(
+          (z) => z.id !== id && z.provinceCode === patch.provinceCode,
+        );
+        if (duplicate !== undefined) {
+          throw new ConflictError(
+            'Shipping zone for this province already exists',
+            'SHIPPING_ZONE_ALREADY_EXISTS',
+          );
+        }
+      }
+      const updated: ShippingZoneRow = {
+        ...existing,
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.provinceCode !== undefined ? { provinceCode: patch.provinceCode } : {}),
+        ...(patch.baseRateIdr !== undefined ? { baseRateIdr: patch.baseRateIdr } : {}),
+        ...(patch.perKgRateIdr !== undefined ? { perKgRateIdr: patch.perKgRateIdr } : {}),
+        ...(patch.maxInstantWeightKg !== undefined
+          ? { maxInstantWeightKg: patch.maxInstantWeightKg }
+          : {}),
+        ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+        updatedAt: new Date(),
+      };
+      state.zones.set(id, updated);
+      return updated;
+    },
+
+    async deleteShippingZone(id) {
+      return state.zones.delete(id);
+    },
+
     async findProductForCheckout(productId) {
       const product = state.products.get(productId);
       if (product === undefined || !product.isActive || product.deletedAt !== null) return null;
@@ -255,7 +339,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         freeShippingApplied: boolean;
       } | null = null;
       if (voucher !== undefined) {
-        const applied = applyVoucher(order, voucher);
+        const applied = applyVoucher(order, items, voucher);
         nextOrder = {
           ...order,
           shippingIdr: applied.effectiveShippingIdr,
@@ -270,8 +354,11 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       }
       const now = new Date();
       const row = {
+        deliveryMethod: 'truck_delivery',
         shippingCourier: null,
         trackingNumber: null,
+        pickupScheduledAt: null,
+        pickupNotes: null,
         shippedAt: null,
         completedAt: null,
         ...nextOrder,
@@ -310,7 +397,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         freeShippingApplied: boolean;
       } | null = null;
       if (voucher !== undefined) {
-        const applied = applyVoucher(order, voucher);
+        const applied = applyVoucher(order, items, voucher);
         nextOrder = {
           ...order,
           shippingIdr: applied.effectiveShippingIdr,
@@ -329,8 +416,11 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       decrementStock(items);
       const now = new Date();
       const row = {
+        deliveryMethod: 'truck_delivery',
         shippingCourier: null,
         trackingNumber: null,
+        pickupScheduledAt: null,
+        pickupNotes: null,
         shippedAt: null,
         completedAt: null,
         ...nextOrder,

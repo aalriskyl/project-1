@@ -21,6 +21,10 @@ queryParams:
     value: '{{categoryId}}'
     disabled: true
     description: Optional category UUID filter
+  - key: brandId
+    value: '{{brandId}}'
+    disabled: true
+    description: Optional brand UUID filter
   - key: brandSlug
     value: perkins,cummins
     disabled: true

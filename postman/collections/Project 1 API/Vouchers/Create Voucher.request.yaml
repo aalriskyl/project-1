@@ -10,12 +10,11 @@ body:
   content: |-
     {
       "code": "TSUZUMI50K",
-      "name": "Promo Akhir Tahun Jabodetabek",
+      "name": "Promo Akhir Tahun",
       "validFrom": "2026-12-01",
       "validUntil": "2026-12-31",
       "minPurchaseIdr": 500000,
-      "jabodetabekOnly": true,
-      "allowedRegencyCodes": ["31.71", "32.75"],
+      "productIds": [],
       "oneTimePerCustomer": true,
       "maxTotalUses": 100,
       "discountType": "fixed",

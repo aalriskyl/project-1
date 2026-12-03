@@ -68,7 +68,7 @@ const selectProductsRoute = createRoute({
   tags: ['Products'],
   summary: 'Select Products (Dropdown)',
   description:
-    'Lightweight unpaginated list of active products (`{ value, label, slug, sku, productType }`) for UI select dropdowns. Supports optional `?type=`, `?categoryId=`, and `?q=` filters.',
+    'Lightweight unpaginated list of active products (`{ id, name }`) for UI select dropdowns. Supports optional `?type=`, `?categoryId=`, and `?q=` filters.',
   request: {
     query: SelectProductsQuerySchema,
   },

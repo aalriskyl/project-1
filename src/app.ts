@@ -224,7 +224,10 @@ export function createApp(deps: AppDependencies = {}) {
   const warrantiesService =
     deps.warrantiesService ?? createWarrantiesService(createWarrantiesRepository(db));
   const vouchersService =
-    deps.vouchersService ?? createVouchersService(createVouchersRepository(db));
+    deps.vouchersService ??
+    createVouchersService(createVouchersRepository(db), {
+      resolveProducts: (ids) => productsService.resolveRelatedProductCards(ids),
+    });
   const clientsService =
     deps.clientsService ??
     createClientsService(createClientsRepository(db), { revalidator: activeRevalidator });

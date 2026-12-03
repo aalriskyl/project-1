@@ -12,7 +12,7 @@ body:
       "code": "TSUZUMI50K",
       "subtotalIdr": 1500000,
       "shippingIdr": 75000,
-      "regencyCode": "31.71"
+      "productIds": []
     }
 scripts:
   - type: afterResponse

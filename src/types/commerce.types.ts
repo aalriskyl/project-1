@@ -3,6 +3,7 @@ import type {
   NewOrder,
   NewOrderItem,
   NewPaymentTransaction,
+  NewShippingZone,
   OrderItemRow,
   OrderRow,
   PaymentTransactionRow,
@@ -80,7 +81,6 @@ export interface UpdateOrderFulfillmentPatch {
 
 export interface VoucherRedemptionRequest {
   readonly code: string;
-  readonly regencyCode?: string;
   readonly now: Date;
 }
 
@@ -100,6 +100,20 @@ export interface ApplyPaymentWebhookParams {
   readonly now: Date;
 }
 
+export interface ListShippingZonesFilter {
+  readonly isActive?: boolean;
+  readonly query?: string;
+}
+
+export interface UpdateShippingZonePatch {
+  readonly name?: string;
+  readonly provinceCode?: string;
+  readonly baseRateIdr?: number;
+  readonly perKgRateIdr?: number;
+  readonly maxInstantWeightKg?: string;
+  readonly isActive?: boolean;
+}
+
 /** Data access only. All business rules live in the service layer. */
 export interface CommerceRepository {
   getCart(userId: string): Promise<readonly CartLine[]>;
@@ -113,6 +127,11 @@ export interface CommerceRepository {
   clearCart(userId: string): Promise<void>;
 
   findActiveShippingZone(provinceCode: string): Promise<ShippingZoneRow | null>;
+  listShippingZones(filter?: ListShippingZonesFilter): Promise<readonly ShippingZoneRow[]>;
+  findShippingZoneById(id: string): Promise<ShippingZoneRow | null>;
+  createShippingZone(record: NewShippingZone): Promise<ShippingZoneRow>;
+  updateShippingZone(id: string, patch: UpdateShippingZonePatch): Promise<ShippingZoneRow | null>;
+  deleteShippingZone(id: string): Promise<boolean>;
   findProductForCheckout(productId: string): Promise<CheckoutProduct | null>;
   findUserEmailById(userId: string): Promise<string | null>;
   findOrderById(orderId: string): Promise<OrderRow | null>;
@@ -191,4 +210,11 @@ export interface CommerceRepository {
   ): Promise<OffsetListResult<AdminOrderWithItems>>;
 }
 
-export type { CartItemRow, OrderItemRow, OrderRow, PaymentTransactionRow, ShippingZoneRow };
+export type {
+  CartItemRow,
+  NewShippingZone,
+  OrderItemRow,
+  OrderRow,
+  PaymentTransactionRow,
+  ShippingZoneRow,
+};

@@ -42,6 +42,10 @@ export const vouchers = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    applicableProductIds: uuid('applicable_product_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     oneTimePerCustomer: boolean('one_time_per_customer').notNull().default(false),
     maxTotalUses: integer('max_total_uses'),
     usedCount: integer('used_count').notNull().default(0),
@@ -85,6 +89,7 @@ export const vouchers = pgTable(
     index('vouchers_validity_idx')
       .on(table.validFrom, table.validUntil)
       .where(sql`${table.deletedAt} is null and ${table.isActive} = true`),
+    index('vouchers_applicable_product_ids_gin_idx').using('gin', table.applicableProductIds),
   ],
 ).enableRLS();
 

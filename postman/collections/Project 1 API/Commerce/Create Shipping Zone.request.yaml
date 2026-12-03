@@ -1,0 +1,32 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/admin/commerce/shipping-zones'
+order: 12100
+description: 'Create an internal truck delivery rate zone for a 2-digit Indonesian province code.'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Jawa Tengah (Armada Tsuzumi)",
+      "provinceCode": "33",
+      "baseRateIdr": 750000,
+      "perKgRateIdr": 0,
+      "maxInstantWeightKg": 500,
+      "isActive": true
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 201 Created', () => {
+        pm.response.to.have.status(201);
+      });
+      pm.test('Returns created shipping zone', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+        pm.environment.set('shippingZoneId', json.data.id);
+      });

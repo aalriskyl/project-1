@@ -88,6 +88,7 @@ export const orders = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
     checkoutMode: varchar('checkout_mode', { length: 20 }).notNull(),
+    deliveryMethod: varchar('delivery_method', { length: 24 }).notNull().default('truck_delivery'),
     status: varchar('status', { length: 32 }).notNull(),
     subtotalIdr: bigint('subtotal_idr', { mode: 'number' }).notNull(),
     shippingIdr: bigint('shipping_idr', { mode: 'number' }).notNull().default(0),
@@ -103,6 +104,12 @@ export const orders = pgTable(
     shippingAddress: text('shipping_address').notNull(),
     shippingCourier: varchar('shipping_courier', { length: 80 }),
     trackingNumber: varchar('tracking_number', { length: 120 }),
+    pickupScheduledAt: timestamp('pickup_scheduled_at', {
+      withTimezone: true,
+      precision: 3,
+      mode: 'date',
+    }),
+    pickupNotes: text('pickup_notes'),
     shippedAt: timestamp('shipped_at', { withTimezone: true, precision: 3, mode: 'date' }),
     completedAt: timestamp('completed_at', { withTimezone: true, precision: 3, mode: 'date' }),
     taxNpwp: varchar('tax_npwp', { length: 32 }),
@@ -119,6 +126,10 @@ export const orders = pgTable(
   },
   (table) => [
     check('orders_checkout_mode_chk', sql`${table.checkoutMode} in ('instant', 'quote')`),
+    check(
+      'orders_delivery_method_chk',
+      sql`${table.deliveryMethod} in ('pickup', 'truck_delivery')`,
+    ),
     check(
       'orders_status_chk',
       sql`${table.status} in ('awaiting_quote', 'pending_payment', 'paid', 'processing', 'shipped', 'completed', 'cancelled', 'expired')`,

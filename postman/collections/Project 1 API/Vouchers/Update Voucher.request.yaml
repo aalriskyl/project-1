@@ -13,8 +13,9 @@ body:
   type: json
   content: |-
     {
-      "name": "Promo Akhir Tahun Jabodetabek (Updated)",
+      "name": "Promo Akhir Tahun (Updated)",
       "minPurchaseIdr": 750000,
+      "productIds": [],
       "discountValue": 75000,
       "freeShipping": true,
       "status": "active"

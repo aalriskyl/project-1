@@ -722,15 +722,10 @@ export type SelectProductsQuery = z.infer<typeof SelectProductsQuerySchema>;
 
 export const ProductSelectOptionSchema = z
   .object({
-    value: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000401' }),
-    label: z
+    id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000401' }),
+    name: z
       .string()
       .openapi({ example: 'Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins' }),
-    slug: z
-      .string()
-      .openapi({ example: 'genset-30-kva-silent-diesel-tsuzumi-tpg30-powered-by-perkins' }),
-    sku: z.string().nullable().openapi({ example: 'TPG30-SILENT' }),
-    productType: ProductTypeSchema.openapi({ example: 'equipment' }),
   })
   .openapi('ProductSelectOption');
 

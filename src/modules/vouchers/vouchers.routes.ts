@@ -26,7 +26,7 @@ const validateVoucherRoute = createRoute({
   tags: ['Vouchers'],
   summary: 'Validate Voucher Eligibility & Preview Discount',
   description:
-    'Check if a voucher code is valid for the authenticated customer given subtotal, shipping cost, and destination Kabupaten/Kota code, and preview the discount / Free Ongkir amounts.',
+    'Check if a voucher code is valid for the authenticated customer given subtotal, shipping cost, and optional productIds/items for product-scoped vouchers.',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -60,7 +60,7 @@ const listAdminVouchersRoute = createRoute({
   tags: ['Admin - Vouchers'],
   summary: 'Admin: List Vouchers',
   description:
-    'List vouchers with cursor or numbered `?page=` pagination, `?q=` code/name search, `?status=active|inactive`, `?validity=active|upcoming|expired`, and `?freeShipping=true|false`.',
+    'List vouchers with cursor or numbered `?page=` pagination, `?q=` code/name search, `?status=active|inactive`, `?validity=active|upcoming|expired`, `?freeShipping=true|false`, and `?productId=` wired-product filter.',
   security: [{ BearerAuth: [] }],
   request: {
     query: ListAdminVouchersQuerySchema,
@@ -125,7 +125,7 @@ const createVoucherRoute = createRoute({
   tags: ['Admin - Vouchers'],
   summary: 'Admin: Create Voucher',
   description:
-    'Create a promotional voucher with validity dates, min purchase, Jabodetabek / Kabupaten area restrictions, 1x per-customer limit, fixed/percentage discount, and/or Free Ongkir.',
+    'Create a promotional voucher with validity dates, min purchase, optional `productIds` wiring (`[]` = all products), 1x per-customer limit, total usage quota (`maxTotalUses`), fixed/percentage discount, and/or Free Ongkir.',
   security: [{ BearerAuth: [] }],
   request: {
     body: {

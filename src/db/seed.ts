@@ -4,11 +4,13 @@ import { seedArticles } from '@/db/seeders/articles.seeder.ts';
 import { seedCategories } from '@/db/seeders/categories.seeder.ts';
 import { seedProducts } from '@/db/seeders/products.seeder.ts';
 import { seedReviews } from '@/db/seeders/reviews.seeder.ts';
+import { seedShippingZones } from '@/db/seeders/shipping-zones.seeder.ts';
 import type { SeedSummary } from '@/db/seeders/types.ts';
 import { seedUsers } from '@/db/seeders/users.seeder.ts';
 import { logger } from '@/lib/logging/logger.ts';
 
-export type SeederName = 'users' | 'categories' | 'products' | 'articles' | 'reviews';
+export type SeederName =
+  'users' | 'categories' | 'products' | 'articles' | 'reviews' | 'shipping-zones';
 
 const ALL_SEEDERS: readonly SeederName[] = [
   'users',
@@ -16,6 +18,7 @@ const ALL_SEEDERS: readonly SeederName[] = [
   'products',
   'articles',
   'reviews',
+  'shipping-zones',
 ];
 
 function parseOnlyFlag(argv: readonly string[]): ReadonlySet<SeederName> {
@@ -37,7 +40,8 @@ function parseOnlyFlag(argv: readonly string[]): ReadonlySet<SeederName> {
       name === 'categories' ||
       name === 'products' ||
       name === 'articles' ||
-      name === 'reviews'
+      name === 'reviews' ||
+      name === 'shipping-zones'
     ) {
       selected.add(name);
     } else {
@@ -124,6 +128,10 @@ export async function seedDatabase(
         )
       : null;
 
+  const shippingZonesResult = selected.has('shipping-zones')
+    ? await seedShippingZones(database)
+    : null;
+
   return {
     usersEnsured: usersResult?.count ?? 0,
     categoriesEnsured: categoriesResult?.count ?? 0,
@@ -131,6 +139,7 @@ export async function seedDatabase(
     sparepartLinksEnsured: productsResult?.sparepartLinksCount ?? 0,
     articlesEnsured: articlesResult?.count ?? 0,
     reviewsEnsured: reviewsResult?.count ?? 0,
+    shippingZonesEnsured: shippingZonesResult?.count ?? 0,
   };
 }
 

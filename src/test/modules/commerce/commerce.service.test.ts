@@ -14,7 +14,10 @@ import { createAuthService } from '@/modules/auth/auth.service.ts';
 import {
   AdminOrderCursorPageSchema,
   AdminOrderEnvelopeSchema,
+  CheckoutResultEnvelopeSchema,
   OrderEnvelopeSchema,
+  ShippingZoneEnvelopeSchema,
+  ShippingZoneListEnvelopeSchema,
 } from '@/modules/commerce/commerce.schema.ts';
 import { createCommerceService, type CheckoutInput } from '@/modules/commerce/commerce.service.ts';
 import { createUsersService } from '@/modules/users/users.service.ts';
@@ -552,8 +555,9 @@ describe('CommerceService', () => {
       validFrom: new Date('2026-11-01T00:00:00.000Z'),
       validUntil: new Date('2026-12-31T23:59:59.000Z'),
       minPurchaseIdr: 50_000,
-      jabodetabekOnly: true,
-      allowedRegencyCodes: [],
+      jabodetabekOnly: false,
+      allowedRegencyCodes: ['31.71'],
+      applicableProductIds: [],
       oneTimePerCustomer: true,
       maxTotalUses: 10,
       usedCount: 0,
@@ -633,5 +637,346 @@ describe('CommerceService', () => {
     expect((await repo.findOrderById(second.order.id))?.status).toBe('expired');
     expect(state.products.get(item.id)?.stock).toBe(10);
     expect(state.vouchers.get(voucherId)?.usedCount).toBe(0);
+  });
+
+  test('pickup (Ambil di Tempat) checkout charges Rp 0, skips zone & weight cap, and allows direct admin completion', async () => {
+    const store = createInMemoryDatastore();
+    const state = createInMemoryCommerceState();
+    const heavyGenerator = product({
+      name: 'Genset 10kVA',
+      priceIdr: 8_000_000,
+      stock: 5,
+      weightKg: '850.00',
+    });
+    state.products.set(heavyGenerator.id, heavyGenerator);
+    const dki = zone({ provinceCode: '31', maxInstantWeightKg: '100.00' });
+    state.zones.set(dki.id, dki);
+
+    const adminUser = store.seedUser({
+      id: generateId(),
+      email: 'pickup-admin@tsuzumi.test',
+      passwordHash: 'hash',
+      displayName: 'Pickup Admin',
+      role: 'admin',
+    });
+    const buyer = store.seedUser({
+      id: generateId(),
+      email: 'pickup-buyer@tsuzumi.test',
+      passwordHash: 'hash',
+      displayName: 'Pak Hendra',
+      phone: '+6281299998888',
+      role: 'user',
+    });
+    state.customers.set(buyer.id, {
+      id: buyer.id,
+      email: buyer.email,
+      name: buyer.displayName,
+      phone: buyer.phone,
+    });
+
+    const repo = createInMemoryCommerceRepository(state);
+    const paymentProvider = createMockPaymentProvider({ webhookToken: WEBHOOK_TOKEN });
+    const commerceService = createCommerceService({ repo, paymentProvider });
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      commerceService,
+      checkReadiness: () => Promise.resolve(true),
+      globalRateLimitMax: 1000,
+    });
+
+    const adminHeaders = {
+      Authorization: `Bearer ${(await signAccessToken(adminUser)).token}`,
+      'Content-Type': 'application/json',
+    };
+    const buyerHeaders = {
+      Authorization: `Bearer ${(await signAccessToken(buyer)).token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Pickup checkout #1: no provinceCode, no shippingAddress, exceeds truck weight cap -> still instant with Rp 0 shipping
+    await commerceService.addToCart(buyer.id, heavyGenerator.id, 1);
+    const pickupRes = await testApp.request('/v1/checkout', {
+      method: 'POST',
+      headers: { ...buyerHeaders, 'Idempotency-Key': 'pickup-idem-001' },
+      body: JSON.stringify({
+        deliveryMethod: 'pickup',
+        shippingRecipient: 'Pak Hendra',
+        shippingPhone: '+6281299998888',
+        pickupScheduledAt: '2026-12-10T10:00:00+07:00',
+        pickupNotes: 'Ambil pakai mobil pickup L300',
+      }),
+    });
+    expect(pickupRes.status).toBe(200);
+    const pickupCheckout = CheckoutResultEnvelopeSchema.parse(await pickupRes.json()).data;
+    expect(pickupCheckout.order.deliveryMethod).toBe('pickup');
+    expect(pickupCheckout.order.checkoutMode).toBe('instant');
+    expect(pickupCheckout.order.status).toBe('pending_payment');
+    expect(pickupCheckout.order.shippingIdr).toBe(0);
+    expect(pickupCheckout.order.shippingZoneId).toBeNull();
+    expect(pickupCheckout.order.shippingAddress).toBe('Ambil di Tempat (Gudang Tsuzumi Japan)');
+    expect(pickupCheckout.order.pickupScheduledAt).toBe('2026-12-10T03:00:00.000Z');
+    expect(pickupCheckout.order.pickupNotes).toBe('Ambil pakai mobil pickup L300');
+    expect(pickupCheckout.order.totalIdr).toBe(8_000_000);
+
+    // Pay pickup order #1 -> admin marks completed directly from paid (no shipped step needed)
+    await commerceService.processWebhook(
+      paidEvent(pickupCheckout.payment?.externalInvoiceId ?? '', pickupCheckout.order.id),
+    );
+    const directCompleteRes = await testApp.request(
+      `/v1/admin/commerce/orders/${pickupCheckout.order.id}/status`,
+      {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'completed', notes: 'Sudah diambil customer di gudang' }),
+      },
+    );
+    expect(directCompleteRes.status).toBe(200);
+    const completedPickup = AdminOrderEnvelopeSchema.parse(await directCompleteRes.json()).data;
+    expect(completedPickup.status).toBe('completed');
+    expect(completedPickup.completedAt).not.toBeNull();
+
+    // Pickup checkout #2: if admin marks shipped (ready for pickup) without shippingCourier, defaults to 'Ambil di Tempat'
+    await commerceService.addToCart(buyer.id, heavyGenerator.id, 1);
+    const pickup2 = await commerceService.createCheckout(buyer.id, {
+      deliveryMethod: 'pickup',
+      shippingRecipient: 'Pak Hendra',
+      shippingPhone: '+6281299998888',
+      idempotencyKey: 'pickup-idem-002',
+    });
+    await commerceService.processWebhook(
+      paidEvent(pickup2.payment?.externalInvoiceId ?? '', pickup2.order.id),
+    );
+    const readyRes = await testApp.request(`/v1/admin/commerce/orders/${pickup2.order.id}/status`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'shipped' }),
+    });
+    expect(readyRes.status).toBe(200);
+    const readyPickup = AdminOrderEnvelopeSchema.parse(await readyRes.json()).data;
+    expect(readyPickup.shippingCourier).toBe('Ambil di Tempat');
+  });
+
+  test('truck_delivery unlisted province auto-routes to RFQ quote and Shipping Zones public + admin CRUD enforces RBAC and uniqueness', async () => {
+    const store = createInMemoryDatastore();
+    const state = createInMemoryCommerceState();
+    const item = product({ priceIdr: 200_000, stock: 5, weightKg: '15.00' });
+    state.products.set(item.id, item);
+    const dki = zone({
+      name: 'DKI Jakarta (Armada Tsuzumi)',
+      provinceCode: '31',
+      baseRateIdr: 150_000,
+      perKgRateIdr: 0,
+      maxInstantWeightKg: '500.00',
+      isActive: true,
+    });
+    const inactiveZone = zone({
+      name: 'Bali (Suspended)',
+      provinceCode: '51',
+      baseRateIdr: 1_500_000,
+      perKgRateIdr: 0,
+      maxInstantWeightKg: '500.00',
+      isActive: false,
+    });
+    state.zones.set(dki.id, dki);
+    state.zones.set(inactiveZone.id, inactiveZone);
+
+    const adminUser = store.seedUser({
+      id: generateId(),
+      email: 'zones-admin@tsuzumi.test',
+      passwordHash: 'hash',
+      displayName: 'Zones Admin',
+      role: 'admin',
+    });
+    const buyer = store.seedUser({
+      id: generateId(),
+      email: 'zones-buyer@tsuzumi.test',
+      passwordHash: 'hash',
+      displayName: 'Bu Sari',
+      role: 'user',
+    });
+
+    const repo = createInMemoryCommerceRepository(state);
+    const paymentProvider = createMockPaymentProvider({ webhookToken: WEBHOOK_TOKEN });
+    const commerceService = createCommerceService({ repo, paymentProvider });
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      commerceService,
+      checkReadiness: () => Promise.resolve(true),
+      globalRateLimitMax: 1000,
+    });
+
+    const adminHeaders = {
+      Authorization: `Bearer ${(await signAccessToken(adminUser)).token}`,
+      'Content-Type': 'application/json',
+    };
+    const buyerHeaders = {
+      Authorization: `Bearer ${(await signAccessToken(buyer)).token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Public GET /v1/shipping/zones works without auth and only returns active zones
+    const publicRes = await testApp.request('/v1/shipping/zones');
+    expect(publicRes.status).toBe(200);
+    const publicZones = ShippingZoneListEnvelopeSchema.parse(await publicRes.json()).data;
+    expect(publicZones).toHaveLength(1);
+    expect(publicZones[0]?.provinceCode).toBe('31');
+
+    // truck_delivery to unlisted province (e.g. '91' Papua) routes automatically to awaiting_quote
+    await commerceService.addToCart(buyer.id, item.id, 1);
+    const outsideCheckout = await commerceService.createCheckout(buyer.id, {
+      deliveryMethod: 'truck_delivery',
+      provinceCode: '91',
+      shippingRecipient: 'Bu Sari',
+      shippingPhone: '+6281300001111',
+      shippingAddress: 'Jl. Raya Jayapura No. 10',
+      idempotencyKey: 'outside-truck-001',
+    });
+    expect(outsideCheckout.order.deliveryMethod).toBe('truck_delivery');
+    expect(outsideCheckout.order.checkoutMode).toBe('quote');
+    expect(outsideCheckout.order.status).toBe('awaiting_quote');
+    expect(outsideCheckout.order.shippingIdr).toBe(0);
+    expect(outsideCheckout.order.shippingZoneId).toBeNull();
+    expect(outsideCheckout.order.stockReserved).toBe(false);
+    expect(state.products.get(item.id)?.stock).toBe(5);
+
+    // Admin Shipping Zones RBAC (401 unauth, 403 non-admin)
+    expect((await testApp.request('/v1/admin/commerce/shipping-zones')).status).toBe(401);
+    expect(
+      (await testApp.request('/v1/admin/commerce/shipping-zones', { headers: buyerHeaders }))
+        .status,
+    ).toBe(403);
+
+    // Admin list returns both active & inactive zones; supports filtering
+    const adminListRes = await testApp.request('/v1/admin/commerce/shipping-zones', {
+      headers: adminHeaders,
+    });
+    expect(adminListRes.status).toBe(200);
+    expect(ShippingZoneListEnvelopeSchema.parse(await adminListRes.json()).data).toHaveLength(2);
+
+    // Admin create zone -> 201
+    const createRes = await testApp.request('/v1/admin/commerce/shipping-zones', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'Jawa Barat / Bodebek (Armada Tsuzumi)',
+        provinceCode: '32',
+        baseRateIdr: 250_000,
+        perKgRateIdr: 0,
+        maxInstantWeightKg: 500,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const createdZone = ShippingZoneEnvelopeSchema.parse(await createRes.json()).data;
+    expect(createdZone.provinceCode).toBe('32');
+    expect(createdZone.maxInstantWeightKg).toBe('500.00');
+
+    // Duplicate provinceCode -> 409 SHIPPING_ZONE_ALREADY_EXISTS
+    const dupRes = await testApp.request('/v1/admin/commerce/shipping-zones', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'Duplicate Jabar',
+        provinceCode: '32',
+        baseRateIdr: 200_000,
+      }),
+    });
+    expect(dupRes.status).toBe(409);
+    expect(ErrorResponseSchema.parse(await dupRes.json()).errorCode).toBe(
+      'SHIPPING_ZONE_ALREADY_EXISTS',
+    );
+
+    // Admin update zone -> 200
+    const patchRes = await testApp.request(`/v1/admin/commerce/shipping-zones/${createdZone.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ baseRateIdr: 275_000, maxInstantWeightKg: 750 }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchedZone = ShippingZoneEnvelopeSchema.parse(await patchRes.json()).data;
+    expect(patchedZone.baseRateIdr).toBe(275_000);
+    expect(patchedZone.maxInstantWeightKg).toBe('750.00');
+
+    // Admin delete zone -> 204, deleting again -> 404
+    const deleteRes = await testApp.request(`/v1/admin/commerce/shipping-zones/${createdZone.id}`, {
+      method: 'DELETE',
+      headers: adminHeaders,
+    });
+    expect(deleteRes.status).toBe(204);
+    const deleteAgainRes = await testApp.request(
+      `/v1/admin/commerce/shipping-zones/${createdZone.id}`,
+      { method: 'DELETE', headers: adminHeaders },
+    );
+    expect(deleteAgainRes.status).toBe(404);
+  });
+
+  test('checkout enforces product-scoped vouchers and discounts only the wired product subtotal', async () => {
+    const fixedNow = new Date('2026-12-15T10:00:00.000Z');
+    const state = createInMemoryCommerceState();
+    const eligibleProd = product({ name: 'Genset Eligible', priceIdr: 100_000, stock: 5 });
+    const otherProd = product({ name: 'Other Sparepart', priceIdr: 500_000, stock: 5 });
+    state.products.set(eligibleProd.id, eligibleProd);
+    state.products.set(otherProd.id, otherProd);
+    state.zones.set(
+      zone({ baseRateIdr: 50_000, perKgRateIdr: 0 }).id,
+      zone({ baseRateIdr: 50_000, perKgRateIdr: 0 }),
+    );
+
+    const voucherId = generateId();
+    state.vouchers.set(voucherId, {
+      id: voucherId,
+      code: 'ONLYGENSET20',
+      name: '20% Off Eligible Genset Only',
+      validFrom: new Date('2026-12-01T00:00:00.000Z'),
+      validUntil: new Date('2026-12-31T23:59:59.000Z'),
+      minPurchaseIdr: 50_000,
+      jabodetabekOnly: false,
+      allowedRegencyCodes: [],
+      applicableProductIds: [eligibleProd.id],
+      oneTimePerCustomer: false,
+      maxTotalUses: 10,
+      usedCount: 0,
+      discountType: 'percentage',
+      discountValue: 20,
+      maxDiscountIdr: null,
+      freeShipping: false,
+      isActive: true,
+      createdAt: fixedNow,
+      updatedAt: fixedNow,
+      deletedAt: null,
+    });
+
+    const repo = createInMemoryCommerceRepository(state);
+    const provider = createMockPaymentProvider({
+      webhookToken: WEBHOOK_TOKEN,
+      now: () => fixedNow,
+    });
+    const service = createCommerceService({ repo, paymentProvider: provider, now: () => fixedNow });
+
+    // Cart with ONLY ineligible product -> rejected, stock & voucher usage untouched
+    await service.addToCart(USER, otherProd.id, 1);
+    await expect(
+      service.createCheckout(USER, {
+        ...checkoutInput,
+        voucherCode: 'ONLYGENSET20',
+        idempotencyKey: 'prod-voucher-ineligible',
+      }),
+    ).rejects.toThrow('Voucher ini tidak berlaku untuk produk di keranjang Anda');
+    expect(state.products.get(otherProd.id)?.stock).toBe(5);
+    expect(state.vouchers.get(voucherId)?.usedCount).toBe(0);
+
+    // Mixed cart (eligible 100k + other 500k = 600k subtotal, 50k shipping) -> 20% applies ONLY to 100k (20k discount)
+    await service.addToCart(USER, eligibleProd.id, 1);
+    const checkout = await service.createCheckout(USER, {
+      ...checkoutInput,
+      voucherCode: 'ONLYGENSET20',
+      idempotencyKey: 'prod-voucher-mixed',
+    });
+    expect(checkout.order.subtotalIdr).toBe(600_000);
+    expect(checkout.order.shippingIdr).toBe(50_000);
+    expect(checkout.order.discountIdr).toBe(20_000);
+    expect(checkout.order.totalIdr).toBe(630_000);
+    expect(state.vouchers.get(voucherId)?.usedCount).toBe(1);
   });
 });

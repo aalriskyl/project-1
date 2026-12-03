@@ -12,7 +12,11 @@ import { users } from '@/db/schema/users.ts';
 import { voucherRedemptions, vouchers } from '@/db/schema/vouchers.ts';
 import { buildFuzzySearchCondition } from '@/lib/api/search.ts';
 import { generateId } from '@/lib/auth/id.ts';
-import { buildDateRangeConditions, buildDescCursorCondition } from '@/lib/shared/db-helpers.ts';
+import {
+  buildDateRangeConditions,
+  buildDescCursorCondition,
+  isUniqueViolation,
+} from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { evaluateVoucherBenefit } from '@/modules/vouchers/vouchers.eligibility.ts';
 import type {
@@ -23,10 +27,17 @@ import type {
   ApproveQuoteParams,
   CartLine,
   CommerceRepository,
+  ListShippingZonesFilter,
   OrderWithItems,
+  UpdateShippingZonePatch,
   VoucherRedemptionRequest,
 } from '@/types/commerce.types.ts';
-import type { NewOrder, NewOrderItem, NewPaymentTransaction } from '@/db/schema/commerce.ts';
+import type {
+  NewOrder,
+  NewOrderItem,
+  NewPaymentTransaction,
+  NewShippingZone,
+} from '@/db/schema/commerce.ts';
 
 export function createCommerceRepository(db: Database): CommerceRepository {
   function buildAdminOrderFilterConditions(
@@ -99,6 +110,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
   async function redeemVoucherInTx(
     tx: Tx,
     order: NewOrder,
+    items: readonly NewOrderItem[],
     voucherReq: VoucherRedemptionRequest,
   ): Promise<{
     readonly voucherId: string;
@@ -140,7 +152,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       now: voucherReq.now,
       subtotalIdr: order.subtotalIdr,
       shippingIdr: baseShippingIdr,
-      ...(voucherReq.regencyCode !== undefined ? { regencyCode: voucherReq.regencyCode } : {}),
+      items: items.map((item) => ({ productId: item.productId, lineTotalIdr: item.lineTotalIdr })),
       previousCustomerUses: usage?.count ?? 0,
     });
 
@@ -242,6 +254,84 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       return row ?? null;
     },
 
+    async listShippingZones(filter?: ListShippingZonesFilter) {
+      const conditions: SQL[] = [];
+      if (filter?.isActive !== undefined) {
+        conditions.push(eq(shippingZones.isActive, filter.isActive));
+      }
+      if (filter?.query !== undefined) {
+        conditions.push(
+          buildFuzzySearchCondition({
+            targetSql: sql`concat_ws(' ', ${shippingZones.name}, ${shippingZones.provinceCode})`,
+            query: filter.query,
+          }),
+        );
+      }
+      const query = db.select().from(shippingZones);
+      return (conditions.length > 0 ? query.where(and(...conditions)) : query).orderBy(
+        asc(shippingZones.provinceCode),
+        asc(shippingZones.name),
+      );
+    },
+
+    async findShippingZoneById(id) {
+      const [row] = await db.select().from(shippingZones).where(eq(shippingZones.id, id)).limit(1);
+      return row ?? null;
+    },
+
+    async createShippingZone(record: NewShippingZone) {
+      try {
+        const [created] = await db.insert(shippingZones).values(record).returning();
+        if (created === undefined) throw new Error('Failed to insert shipping zone');
+        return created;
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError(
+            'Shipping zone for this province already exists',
+            'SHIPPING_ZONE_ALREADY_EXISTS',
+          );
+        }
+        throw err;
+      }
+    },
+
+    async updateShippingZone(id, patch: UpdateShippingZonePatch) {
+      try {
+        const [updated] = await db
+          .update(shippingZones)
+          .set({
+            ...(patch.name !== undefined ? { name: patch.name } : {}),
+            ...(patch.provinceCode !== undefined ? { provinceCode: patch.provinceCode } : {}),
+            ...(patch.baseRateIdr !== undefined ? { baseRateIdr: patch.baseRateIdr } : {}),
+            ...(patch.perKgRateIdr !== undefined ? { perKgRateIdr: patch.perKgRateIdr } : {}),
+            ...(patch.maxInstantWeightKg !== undefined
+              ? { maxInstantWeightKg: patch.maxInstantWeightKg }
+              : {}),
+            ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(shippingZones.id, id))
+          .returning();
+        return updated ?? null;
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new ConflictError(
+            'Shipping zone for this province already exists',
+            'SHIPPING_ZONE_ALREADY_EXISTS',
+          );
+        }
+        throw err;
+      }
+    },
+
+    async deleteShippingZone(id) {
+      const deleted = await db
+        .delete(shippingZones)
+        .where(eq(shippingZones.id, id))
+        .returning({ id: shippingZones.id });
+      return deleted.length > 0;
+    },
+
     async findProductForCheckout(productId) {
       const [row] = await db
         .select({
@@ -328,7 +418,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           readonly freeShippingApplied: boolean;
         } | null = null;
         if (voucher !== undefined) {
-          const applied = await redeemVoucherInTx(tx, order, voucher);
+          const applied = await redeemVoucherInTx(tx, order, items, voucher);
           orderToInsert = {
             ...order,
             shippingIdr: applied.effectiveShippingIdr,
@@ -416,7 +506,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           readonly freeShippingApplied: boolean;
         } | null = null;
         if (voucher !== undefined) {
-          const applied = await redeemVoucherInTx(tx, order, voucher);
+          const applied = await redeemVoucherInTx(tx, order, items, voucher);
           orderToInsert = {
             ...order,
             shippingIdr: applied.effectiveShippingIdr,

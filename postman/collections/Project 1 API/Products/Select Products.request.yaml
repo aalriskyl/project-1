@@ -4,7 +4,7 @@ url: '{{baseUrl}}/v1/products/select'
 order: 1100
 auth:
   type: noauth
-description: 'Lightweight unpaginated list of active products ({ value, label, slug, sku, productType }) for UI select dropdowns.'
+description: 'Lightweight unpaginated list of active products ({ id, name }) for UI select dropdowns.'
 queryParams:
   - key: type
     value: equipment
@@ -30,6 +30,6 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(json.data).to.be.an('array');
         if (json.data.length > 0) {
-          pm.expect(json.data[0]).to.have.all.keys('value', 'label', 'slug', 'sku', 'productType');
+          pm.expect(json.data[0]).to.have.all.keys('id', 'name');
         }
       });

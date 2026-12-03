@@ -1,4 +1,4 @@
 $kind: collection
 name: Vouchers
-description: Full Vouchers CRUD — customer eligibility validation/preview plus admin list, get, create, update, and soft-delete endpoints (supports IDR/% discount, Free Ongkir, Jabodetabek/Kabupaten area scope, and 1x per customer limit).
+description: Full Vouchers CRUD — customer eligibility validation/preview plus admin list, get, create, update, and soft-delete endpoints (supports IDR/% discount, Free Ongkir, wired productIds, total quantity quota, and 1x per customer limit).
 order: 9500

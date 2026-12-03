@@ -28,6 +28,10 @@ export function createVouchersRepository(db: Database): VouchersRepository {
       conditions.push(eq(vouchers.freeShipping, params.freeShipping));
     }
 
+    if (params.productId !== undefined) {
+      conditions.push(sql`${vouchers.applicableProductIds} @> array[${params.productId}]::uuid[]`);
+    }
+
     if (params.validity !== undefined) {
       const now = params.now ?? new Date();
       if (params.validity === 'upcoming') {
@@ -57,6 +61,7 @@ export function createVouchersRepository(db: Database): VouchersRepository {
       status,
       validity,
       freeShipping,
+      productId,
       createdFrom,
       createdTo,
       now,
@@ -66,6 +71,7 @@ export function createVouchersRepository(db: Database): VouchersRepository {
         ...(status !== undefined ? { status } : {}),
         ...(validity !== undefined ? { validity } : {}),
         ...(freeShipping !== undefined ? { freeShipping } : {}),
+        ...(productId !== undefined ? { productId } : {}),
         ...(createdFrom !== undefined ? { createdFrom } : {}),
         ...(createdTo !== undefined ? { createdTo } : {}),
         ...(now !== undefined ? { now } : {}),
@@ -90,6 +96,7 @@ export function createVouchersRepository(db: Database): VouchersRepository {
       status,
       validity,
       freeShipping,
+      productId,
       createdFrom,
       createdTo,
       now,
@@ -99,6 +106,7 @@ export function createVouchersRepository(db: Database): VouchersRepository {
         ...(status !== undefined ? { status } : {}),
         ...(validity !== undefined ? { validity } : {}),
         ...(freeShipping !== undefined ? { freeShipping } : {}),
+        ...(productId !== undefined ? { productId } : {}),
         ...(createdFrom !== undefined ? { createdFrom } : {}),
         ...(createdTo !== undefined ? { createdTo } : {}),
         ...(now !== undefined ? { now } : {}),
@@ -157,8 +165,7 @@ export function createVouchersRepository(db: Database): VouchersRepository {
             validFrom: input.validFrom,
             validUntil: input.validUntil,
             minPurchaseIdr: input.minPurchaseIdr,
-            jabodetabekOnly: input.jabodetabekOnly,
-            allowedRegencyCodes: input.allowedRegencyCodes,
+            applicableProductIds: input.applicableProductIds,
             oneTimePerCustomer: input.oneTimePerCustomer,
             maxTotalUses: input.maxTotalUses,
             discountType: input.discountType,

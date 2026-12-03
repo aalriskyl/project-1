@@ -1,0 +1,16 @@
+$kind: http-request
+method: DELETE
+url: '{{baseUrl}}/v1/admin/commerce/shipping-zones/:id'
+order: 12300
+description: 'Delete an internal truck shipping zone. Existing orders keep their recorded shipping cost and have shippingZoneId set to null.'
+pathVariables:
+  - key: id
+    value: '{{shippingZoneId}}'
+    description: Shipping zone UUIDv7
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 204 No Content', () => {
+        pm.response.to.have.status(204);
+      });

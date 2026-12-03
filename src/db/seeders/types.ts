@@ -24,6 +24,10 @@ export interface SeededReviewsResult {
   readonly count: number;
 }
 
+export interface SeededShippingZonesResult {
+  readonly count: number;
+}
+
 export interface SeedSummary {
   readonly usersEnsured: number;
   readonly categoriesEnsured: number;
@@ -31,4 +35,5 @@ export interface SeedSummary {
   readonly sparepartLinksEnsured: number;
   readonly articlesEnsured: number;
   readonly reviewsEnsured: number;
+  readonly shippingZonesEnsured: number;
 }

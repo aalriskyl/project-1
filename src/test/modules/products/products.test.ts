@@ -940,34 +940,28 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
     const allOptions = ProductSelectListEnvelopeSchema.parse(await allRes.json()).data;
     expect(allOptions).toEqual([
       {
-        value: sp.id,
-        label: 'Filter Oli Perkins',
-        slug: sp.slug,
-        sku: 'FLT-OIL-01',
-        productType: 'sparepart',
+        id: sp.id,
+        name: 'Filter Oli Perkins',
       },
       {
-        value: eq.id,
-        label: 'Genset Perkins 50 kVA',
-        slug: eq.slug,
-        sku: 'TPG-50',
-        productType: 'equipment',
+        id: eq.id,
+        name: 'Genset Perkins 50 kVA',
       },
     ]);
 
     const sparepartsOnly = ProductSelectListEnvelopeSchema.parse(
       await (await testApp.request('/v1/products/select?type=sparepart')).json(),
     ).data;
-    expect(sparepartsOnly.map((o) => o.value)).toEqual([sp.id]);
+    expect(sparepartsOnly.map((o) => o.id)).toEqual([sp.id]);
 
     const byCategory = ProductSelectListEnvelopeSchema.parse(
       await (await testApp.request(`/v1/products/select?categoryId=${rootCat.id}`)).json(),
     ).data;
-    expect(byCategory.map((o) => o.value)).toEqual([eq.id]);
+    expect(byCategory.map((o) => o.id)).toEqual([eq.id]);
 
     const byQuery = ProductSelectListEnvelopeSchema.parse(
       await (await testApp.request('/v1/products/select?q=filter+oli')).json(),
     ).data;
-    expect(byQuery.map((o) => o.value)).toEqual([sp.id]);
+    expect(byQuery.map((o) => o.id)).toEqual([sp.id]);
   });
 });

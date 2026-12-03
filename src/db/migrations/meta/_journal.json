@@ -239,6 +239,20 @@
       "when": 1796204078966,
       "tag": "0033_flashy_ravenous",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796266788432,
+      "tag": "0034_cute_corsair",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796270429073,
+      "tag": "0035_spotty_snowbird",
+      "breakpoints": true
     }
   ]
 }

@@ -2,26 +2,45 @@ $kind: http-request
 method: GET
 url: '{{baseUrl}}/v1/products?limit=20'
 order: 1000
+description: 'List & search active products with PostgreSQL full-text (websearch_to_tsquery) + pg_trgm typo-tolerant fuzzy search (?q=), relevance ranking (?sort=relevance, default when ?q= is set), cursor or numbered ?page= pagination, category/brand/price/stock/rating filters, and dynamic JSONB ?specs= filters. Toggle any optional query param below in the Params tab.'
 auth:
   type: noauth
 queryParams:
   - key: limit
     value: '20'
-  - key: sort
-    value: price_asc
+    description: Items per page (1..100)
+  - key: page
+    value: '1'
     disabled: true
-    description: Sort order (newest, price_asc, price_desc, rating_desc, relevance). relevance requires q and ranks by full-text/trigram score; it is the default when q is present.
+    description: Optional 1-based page number (1..200; returns total & totalPages; mutually exclusive with cursor)
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Next page cursor returned from previous response meta.nextCursor (mutually exclusive with page)
+  - key: q
+    value: genset perkins
+    disabled: true
+    description: Full-text + typo-tolerant fuzzy search across product name, SKU, and brand (supports websearch phrases, OR, -exclude)
+  - key: sort
+    value: relevance
+    disabled: true
+    description: Sort order (newest, price_asc, price_desc, rating_desc, relevance). relevance requires q and is the default when q is present.
   - key: categorySlug
     value: genset-silent
     disabled: true
+    description: Optional category or subcategory slug (root categories include child subcategories; mutually exclusive with categoryId)
   - key: categoryId
     value: '{{categoryId}}'
     disabled: true
     description: Optional category UUID filter (mutually exclusive with categorySlug)
+  - key: brandId
+    value: '{{brandId}}'
+    disabled: true
+    description: Optional brand UUID filter
   - key: brandSlug
     value: perkins,cummins
     disabled: true
-    description: Optional single or comma-separated brand slugs
+    description: Optional single or comma-separated brand slugs (up to 10)
   - key: type
     value: equipment
     disabled: true
@@ -54,13 +73,6 @@ queryParams:
     value: 'rated_power_kva:gte:30,silent_canopy:eq:true'
     disabled: true
     description: 'Dynamic JSONB spec filters (comma-separated key:op:value; ops eq, gt, gte, lt, lte, contains)'
-  - key: q
-    value: TPG30
-    disabled: true
-  - key: cursor
-    value: ''
-    disabled: true
-    description: Next page cursor returned from previous response meta.nextCursor
 scripts:
   - type: afterResponse
     language: text/javascript

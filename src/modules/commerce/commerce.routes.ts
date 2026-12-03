@@ -18,13 +18,18 @@ import {
   CartViewEnvelopeSchema,
   CheckoutBodySchema,
   CheckoutResultEnvelopeSchema,
+  CreateShippingZoneBodySchema,
   IdempotencyKeyHeaderSchema,
   ListAdminOrdersQuerySchema,
   ListOrdersQuerySchema,
+  ListShippingZonesQuerySchema,
   OrderCursorPageSchema,
   OrderEnvelopeSchema,
+  ShippingZoneEnvelopeSchema,
+  ShippingZoneListEnvelopeSchema,
   UpdateAdminOrderStatusBodySchema,
   UpdateCartItemBodySchema,
+  UpdateShippingZoneBodySchema,
 } from '@/modules/commerce/commerce.schema.ts';
 
 export function createPublicCommerceRoutes(
@@ -145,13 +150,28 @@ export function createPublicCommerceRoutes(
     },
   });
 
+  const listPublicShippingZonesRoute = createRoute({
+    method: 'get',
+    path: '/shipping/zones',
+    tags: ['Commerce'],
+    summary: 'List active internal truck delivery zones',
+    description:
+      'Returns active provinces covered by Tsuzumi internal truck delivery along with flat/per-kg rates and instant-checkout weight caps. Orders outside listed zones automatically route to an admin shipping quote (RFQ); self-pickup ("pickup" / Ambil di Tempat) is always Rp 0.',
+    responses: {
+      200: {
+        description: 'Active shipping zones',
+        content: { 'application/json': { schema: ShippingZoneListEnvelopeSchema } },
+      },
+    },
+  });
+
   const checkoutRoute = createRoute({
     method: 'post',
     path: '/checkout',
     tags: ['Commerce'],
     summary: 'Checkout cart',
     description:
-      'Checkout the current user cart. Supply either `addressId` (from `/v1/users/me/addresses`) or explicit `provinceCode` + `shipping*` fields.',
+      'Checkout the current user cart. Set `deliveryMethod` to `"pickup"` (Ambil di Tempat, Rp 0 shipping, requires contact name/phone + optional `pickupScheduledAt` and `pickupNotes`) or `"truck_delivery"` (Tsuzumi internal truck fleet; supply `addressId` or `provinceCode` + `shipping*` fields; unlisted provinces or heavy orders automatically route to RFQ quote).',
     security: [{ BearerAuth: [] }],
     request: {
       headers: IdempotencyKeyHeaderSchema,
@@ -306,6 +326,10 @@ export function createPublicCommerceRoutes(
   });
 
   return router
+    .openapi(listPublicShippingZonesRoute, async (c) => {
+      const data = await commerceService.listPublicShippingZones();
+      return c.json(ok(data, 'Shipping zones retrieved'), 200);
+    })
     .openapi(cartRoute, async (c) => {
       const user = getRequiredUser(c);
       const data = await commerceService.getCart(user.id);
@@ -464,7 +488,7 @@ export function createAdminCommerceRoutes(
     tags: ['Admin - Commerce'],
     summary: 'Admin: Update Order Status & Tracking',
     description:
-      'Advance order fulfillment lifecycle (`paid` -> `processing` -> `shipped` -> `completed`, or `cancelled` with automatic stock release). `shippingCourier` is required when marking an order `shipped`.',
+      'Advance order fulfillment lifecycle (`paid` -> `processing` -> `shipped` -> `completed`, or `cancelled` with automatic stock release). For `truck_delivery` orders, `shippingCourier` (e.g. truck plate / driver) is required when marking `shipped`. For `pickup` (Ambil di Tempat) orders, `paid`/`processing` can transition directly to `completed` once collected, and `shippingCourier` defaults to `"Ambil di Tempat"` if marked `shipped`.',
     security: [{ BearerAuth: [] }],
     request: {
       params: adminOrderIdParams,
@@ -531,6 +555,150 @@ export function createAdminCommerceRoutes(
     },
   });
 
+  const listAdminShippingZonesRoute = createRoute({
+    method: 'get',
+    path: '/shipping-zones',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: List Shipping Zones',
+    description:
+      'List all internal truck delivery shipping zones (active and inactive) with optional `?isActive=` and `?q=` filters.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: ListShippingZonesQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Shipping zones list',
+        content: { 'application/json': { schema: ShippingZoneListEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Invalid query parameters',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
+  const createShippingZoneRoute = createRoute({
+    method: 'post',
+    path: '/shipping-zones',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: Create Shipping Zone',
+    description:
+      'Create an internal truck delivery rate zone for a 2-digit Indonesian province code.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        required: true,
+        content: { 'application/json': { schema: CreateShippingZoneBodySchema } },
+      },
+    },
+    responses: {
+      201: {
+        description: 'Shipping zone created',
+        content: { 'application/json': { schema: ShippingZoneEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      409: {
+        description: 'Shipping zone for this province already exists',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Validation failed',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
+  const updateShippingZoneRoute = createRoute({
+    method: 'patch',
+    path: '/shipping-zones/{id}',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: Update Shipping Zone',
+    description:
+      'Update internal truck delivery rates, weight cap, province code, or active status.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: adminOrderIdParams,
+      body: {
+        required: true,
+        content: { 'application/json': { schema: UpdateShippingZoneBodySchema } },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Shipping zone updated',
+        content: { 'application/json': { schema: ShippingZoneEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Shipping zone not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      409: {
+        description: 'Shipping zone for this province already exists',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Validation failed',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
+  const deleteShippingZoneRoute = createRoute({
+    method: 'delete',
+    path: '/shipping-zones/{id}',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: Delete Shipping Zone',
+    description:
+      'Delete an internal truck shipping zone. Historical orders keep their recorded shipping fee and have `shippingZoneId` set to null.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: adminOrderIdParams,
+    },
+    responses: {
+      204: { description: 'Shipping zone deleted' },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Shipping zone not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Invalid UUID',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
   return router
     .openapi(listAdminOrdersRoute, async (c) => {
       const actor = getRequiredUser(c);
@@ -557,6 +725,31 @@ export function createAdminCommerceRoutes(
       const body = c.req.valid('json');
       const data = await commerceService.approveQuote(actor, params.id, body);
       return c.json(ok(data, 'Quote approved'), 200);
+    })
+    .openapi(listAdminShippingZonesRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const query = c.req.valid('query');
+      const data = await commerceService.listAdminShippingZones(actor, query);
+      return c.json(ok(data, 'Shipping zones retrieved successfully'), 200);
+    })
+    .openapi(createShippingZoneRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await commerceService.createShippingZone(actor, body);
+      return c.json(ok(data, 'Shipping zone created successfully'), 201);
+    })
+    .openapi(updateShippingZoneRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      const body = c.req.valid('json');
+      const data = await commerceService.updateShippingZone(actor, id, body);
+      return c.json(ok(data, 'Shipping zone updated successfully'), 200);
+    })
+    .openapi(deleteShippingZoneRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      await commerceService.deleteShippingZone(actor, id);
+      return c.body(null, 204);
     });
 }
 

@@ -25,6 +25,10 @@ queryParams:
     value: 'true'
     disabled: true
     description: Optional Free Ongkir filter (true or false)
+  - key: productId
+    value: '{{productId}}'
+    disabled: true
+    description: Optional wired product UUID filter
   - key: createdFrom
     value: '2026-11-01'
     disabled: true

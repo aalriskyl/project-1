@@ -3965,7 +3965,7 @@
           "Products"
         ],
         "summary": "Select Products (Dropdown)",
-        "description": "Lightweight unpaginated list of active products (`{ value, label, slug, sku, productType }`) for UI select dropdowns. Supports optional `?type=`, `?categoryId=`, and `?q=` filters.",
+        "description": "Lightweight unpaginated list of active products (`{ id, name }`) for UI select dropdowns. Supports optional `?type=`, `?categoryId=`, and `?q=` filters.",
         "operationId": "productsGetSelect",
         "parameters": [
           {
@@ -11558,6 +11558,58 @@
         }
       }
     },
+    "/v1/shipping/zones": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Active shipping zones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippingZoneListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Commerce"
+        ],
+        "summary": "List active internal truck delivery zones",
+        "description": "Returns active provinces covered by Tsuzumi internal truck delivery along with flat/per-kg rates and instant-checkout weight caps. Orders outside listed zones automatically route to an admin shipping quote (RFQ); self-pickup (\"pickup\" / Ambil di Tempat) is always Rp 0.",
+        "operationId": "commerceGetShippingZones"
+      }
+    },
     "/v1/cart": {
       "get": {
         "responses": {
@@ -12075,7 +12127,7 @@
           "Commerce"
         ],
         "summary": "Checkout cart",
-        "description": "Checkout the current user cart. Supply either `addressId` (from `/v1/users/me/addresses`) or explicit `provinceCode` + `shipping*` fields.",
+        "description": "Checkout the current user cart. Set `deliveryMethod` to `\"pickup\"` (Ambil di Tempat, Rp 0 shipping, requires contact name/phone + optional `pickupScheduledAt` and `pickupNotes`) or `\"truck_delivery\"` (Tsuzumi internal truck fleet; supply `addressId` or `provinceCode` + `shipping*` fields; unlisted provinces or heavy orders automatically route to RFQ quote).",
         "operationId": "commercePostCheckout",
         "parameters": [
           {
@@ -13161,7 +13213,7 @@
           "Admin - Commerce"
         ],
         "summary": "Admin: Update Order Status & Tracking",
-        "description": "Advance order fulfillment lifecycle (`paid` -> `processing` -> `shipped` -> `completed`, or `cancelled` with automatic stock release). `shippingCourier` is required when marking an order `shipped`.",
+        "description": "Advance order fulfillment lifecycle (`paid` -> `processing` -> `shipped` -> `completed`, or `cancelled` with automatic stock release). For `truck_delivery` orders, `shippingCourier` (e.g. truck plate / driver) is required when marking `shipped`. For `pickup` (Ambil di Tempat) orders, `paid`/`processing` can transition directly to `completed` once collected, and `shippingCourier` defaults to `\"Ambil di Tempat\"` if marked `shipped`.",
         "operationId": "admincommercePatchOrdersIdStatus",
         "parameters": [
           {
@@ -13291,6 +13343,454 @@
             }
           }
         }
+      }
+    },
+    "/v1/admin/commerce/shipping-zones": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Shipping zones list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippingZoneListEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Commerce"
+        ],
+        "summary": "Admin: List Shipping Zones",
+        "description": "List all internal truck delivery shipping zones (active and inactive) with optional `?isActive=` and `?q=` filters.",
+        "operationId": "admincommerceGetShippingZones",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "description": "Filter shipping zones by active status"
+            },
+            "required": false,
+            "description": "Filter shipping zones by active status",
+            "name": "isActive",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Shipping zone created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippingZoneEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Shipping zone for this province already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Commerce"
+        ],
+        "summary": "Admin: Create Shipping Zone",
+        "description": "Create an internal truck delivery rate zone for a 2-digit Indonesian province code.",
+        "operationId": "admincommercePostShippingZones",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShippingZoneBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/commerce/shipping-zones/{id}": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Shipping zone updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippingZoneEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Shipping zone not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Shipping zone for this province already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Commerce"
+        ],
+        "summary": "Admin: Update Shipping Zone",
+        "description": "Update internal truck delivery rates, weight cap, province code, or active status.",
+        "operationId": "admincommercePatchShippingZonesId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateShippingZoneBody"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Shipping zone deleted"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Shipping zone not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Commerce"
+        ],
+        "summary": "Admin: Delete Shipping Zone",
+        "description": "Delete an internal truck shipping zone. Historical orders keep their recorded shipping fee and have `shippingZoneId` set to null.",
+        "operationId": "admincommerceDeleteShippingZonesId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
       }
     },
     "/v1/warranties": {
@@ -14014,7 +14514,7 @@
           "Vouchers"
         ],
         "summary": "Validate Voucher Eligibility & Preview Discount",
-        "description": "Check if a voucher code is valid for the authenticated customer given subtotal, shipping cost, and destination Kabupaten/Kota code, and preview the discount / Free Ongkir amounts.",
+        "description": "Check if a voucher code is valid for the authenticated customer given subtotal, shipping cost, and optional productIds/items for product-scoped vouchers.",
         "operationId": "vouchersPostValidate",
         "requestBody": {
           "required": true,
@@ -14111,7 +14611,7 @@
           "Admin - Vouchers"
         ],
         "summary": "Admin: List Vouchers",
-        "description": "List vouchers with cursor or numbered `?page=` pagination, `?q=` code/name search, `?status=active|inactive`, `?validity=active|upcoming|expired`, and `?freeShipping=true|false`.",
+        "description": "List vouchers with cursor or numbered `?page=` pagination, `?q=` code/name search, `?status=active|inactive`, `?validity=active|upcoming|expired`, `?freeShipping=true|false`, and `?productId=` wired-product filter.",
         "operationId": "adminvouchersGet",
         "parameters": [
           {
@@ -14209,6 +14709,17 @@
             "required": false,
             "description": "Filter vouchers by whether Free Ongkir is enabled",
             "name": "freeShipping",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Filter vouchers wired to a specific product UUID"
+            },
+            "required": false,
+            "description": "Filter vouchers wired to a specific product UUID",
+            "name": "productId",
             "in": "query"
           },
           {
@@ -14327,7 +14838,7 @@
           "Admin - Vouchers"
         ],
         "summary": "Admin: Create Voucher",
-        "description": "Create a promotional voucher with validity dates, min purchase, Jabodetabek / Kabupaten area restrictions, 1x per-customer limit, fixed/percentage discount, and/or Free Ongkir.",
+        "description": "Create a promotional voucher with validity dates, min purchase, optional `productIds` wiring (`[]` = all products), 1x per-customer limit, total usage quota (`maxTotalUses`), fixed/percentage discount, and/or Free Ongkir.",
         "operationId": "adminvouchersPost",
         "requestBody": {
           "required": true,
@@ -14771,6 +15282,8 @@
               "PRODUCT_UNAVAILABLE",
               "INVALID_ORDER_STATE",
               "ORDER_NOT_FOUND",
+              "SHIPPING_ZONE_NOT_FOUND",
+              "SHIPPING_ZONE_ALREADY_EXISTS",
               "WARRANTY_NOT_FOUND",
               "WARRANTY_CODE_ALREADY_EXISTS",
               "VOUCHER_NOT_FOUND",
@@ -17179,41 +17692,19 @@
       "ProductSelectOption": {
         "type": "object",
         "properties": {
-          "value": {
+          "id": {
             "type": "string",
             "format": "uuid",
             "example": "01936c8e-7f2a-7000-8000-000000000401"
           },
-          "label": {
+          "name": {
             "type": "string",
             "example": "Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins"
-          },
-          "slug": {
-            "type": "string",
-            "example": "genset-30-kva-silent-diesel-tsuzumi-tpg30-powered-by-perkins"
-          },
-          "sku": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "TPG30-SILENT"
-          },
-          "productType": {
-            "type": "string",
-            "enum": [
-              "equipment",
-              "sparepart"
-            ],
-            "example": "equipment"
           }
         },
         "required": [
-          "value",
-          "label",
-          "slug",
-          "sku",
-          "productType"
+          "id",
+          "name"
         ]
       },
       "CompareProductsEnvelope": {
@@ -20596,6 +21087,86 @@
         },
         "additionalProperties": false
       },
+      "ShippingZoneListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShippingZone"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "ShippingZone": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "DKI Jakarta (Armada Tsuzumi)"
+          },
+          "provinceCode": {
+            "type": "string",
+            "example": "31"
+          },
+          "baseRateIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 150000
+          },
+          "perKgRateIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0
+          },
+          "maxInstantWeightKg": {
+            "type": "string",
+            "example": "500.00"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "provinceCode",
+          "baseRateIdr",
+          "perKgRateIdr",
+          "maxInstantWeightKg",
+          "isActive",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
       "CartViewEnvelope": {
         "type": "object",
         "properties": {
@@ -20812,6 +21383,14 @@
               "quote"
             ]
           },
+          "deliveryMethod": {
+            "type": "string",
+            "enum": [
+              "pickup",
+              "truck_delivery"
+            ],
+            "example": "truck_delivery"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -20861,14 +21440,29 @@
               "string",
               "null"
             ],
-            "example": "JNE Cargo"
+            "example": "Armada Tsuzumi (B 1234 XYZ)"
           },
           "trackingNumber": {
             "type": [
               "string",
               "null"
             ],
-            "example": "JNE-CGK-0192837465"
+            "example": "DO-20261203-001"
+          },
+          "pickupScheduledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": null
+          },
+          "pickupNotes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null
           },
           "shippedAt": {
             "type": [
@@ -20928,6 +21522,7 @@
           "orderNumber",
           "userId",
           "checkoutMode",
+          "deliveryMethod",
           "status",
           "subtotalIdr",
           "shippingIdr",
@@ -20940,6 +21535,8 @@
           "shippingAddress",
           "shippingCourier",
           "trackingNumber",
+          "pickupScheduledAt",
+          "pickupNotes",
           "shippedAt",
           "completedAt",
           "taxNpwp",
@@ -21054,10 +21651,20 @@
       "CheckoutBody": {
         "type": "object",
         "properties": {
+          "deliveryMethod": {
+            "type": "string",
+            "enum": [
+              "pickup",
+              "truck_delivery"
+            ],
+            "default": "truck_delivery",
+            "example": "truck_delivery",
+            "description": "Delivery method: \"pickup\" (Ambil di Tempat / self-pickup at Tsuzumi warehouse, Rp 0 shipping) or \"truck_delivery\" (Tsuzumi internal truck fleet). Defaults to \"truck_delivery\"."
+          },
           "addressId": {
             "type": "string",
             "format": "uuid",
-            "description": "Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, regencyCode, shippingRecipient, shippingPhone, and shippingAddress."
+            "description": "Optional saved address UUID from GET /v1/users/me/addresses. Automatically fills provinceCode, regencyCode, shippingRecipient, shippingPhone, and shippingAddress (or contact name/phone for pickup)."
           },
           "provinceCode": {
             "type": "string",
@@ -21083,6 +21690,17 @@
             "type": "string",
             "minLength": 5,
             "maxLength": 500
+          },
+          "pickupScheduledAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-05T10:00:00+07:00",
+            "description": "Optional preferred warehouse pickup date/time when deliveryMethod is \"pickup\" (accepts ISO datetime or YYYY-MM-DD)."
+          },
+          "pickupNotes": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Ambil dengan mobil pickup L300, hubungi Pak Budi saat tiba"
           },
           "taxNpwp": {
             "type": "string",
@@ -21368,13 +21986,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80,
-            "example": "JNE Cargo"
+            "example": "Armada Tsuzumi (B 1234 XYZ)"
           },
           "trackingNumber": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "example": "JNE-CGK-0192837465"
+            "example": "DO-20261203-001"
           },
           "notes": {
             "type": "string",
@@ -21408,6 +22026,111 @@
           "shippingIdr",
           "discountIdr"
         ],
+        "additionalProperties": false
+      },
+      "ShippingZoneEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ShippingZone"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CreateShippingZoneBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "example": "DKI Jakarta (Armada Tsuzumi)"
+          },
+          "provinceCode": {
+            "type": "string",
+            "pattern": "^\\d{2}$",
+            "example": "31"
+          },
+          "baseRateIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "example": 150000,
+            "description": "Base / flat truck delivery fee in IDR"
+          },
+          "perKgRateIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000,
+            "default": 0,
+            "example": 0,
+            "description": "Optional per-kg surcharge in IDR (0 for flat rate)"
+          },
+          "maxInstantWeightKg": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000,
+            "default": 500,
+            "example": 500,
+            "description": "Orders heavier than this weight automatically route to admin RFQ quote"
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "name",
+          "provinceCode",
+          "baseRateIdr"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateShippingZoneBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "provinceCode": {
+            "type": "string",
+            "pattern": "^\\d{2}$"
+          },
+          "baseRateIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "perKgRateIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "maxInstantWeightKg": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "WarrantyCursorPage": {
@@ -21821,7 +22544,7 @@
           },
           "name": {
             "type": "string",
-            "example": "Promo Akhir Tahun Jabodetabek"
+            "example": "Promo Akhir Tahun"
           },
           "validFrom": {
             "type": "string",
@@ -21844,19 +22567,20 @@
             "minimum": 0,
             "example": 500000
           },
-          "jabodetabekOnly": {
-            "type": "boolean",
-            "example": true
-          },
-          "allowedRegencyCodes": {
+          "productIds": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
-            "example": [
-              "31.71",
-              "32.75"
-            ]
+            "description": "Wired product UUIDs; empty means applies to all products"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSummaryRef"
+            },
+            "description": "Hydrated product summaries for wired productIds"
           },
           "oneTimePerCustomer": {
             "type": "boolean",
@@ -21933,8 +22657,8 @@
           "validUntil",
           "validityStatus",
           "minPurchaseIdr",
-          "jabodetabekOnly",
-          "allowedRegencyCodes",
+          "productIds",
+          "products",
           "oneTimePerCustomer",
           "maxTotalUses",
           "usedCount",
@@ -21968,15 +22692,47 @@
             "default": 0,
             "example": 75000
           },
-          "regencyCode": {
-            "type": "string",
-            "description": "Customer shipping Kabupaten/Kota code (e.g. `31.71` or `3171`)",
-            "example": "31.71"
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 200,
+            "description": "Optional cart product UUIDs to verify product-scoped vouchers when per-line totals are not supplied.",
+            "example": []
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidateVoucherItem"
+            },
+            "maxItems": 100,
+            "description": "Optional cart line items (`{ productId, lineTotalIdr }`) for exact eligible-subtotal calculation on mixed carts."
           }
         },
         "required": [
           "code",
           "subtotalIdr"
+        ],
+        "additionalProperties": false
+      },
+      "ValidateVoucherItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lineTotalIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          }
+        },
+        "required": [
+          "productId",
+          "lineTotalIdr"
         ],
         "additionalProperties": false
       },
@@ -22086,7 +22842,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 160,
-            "example": "Promo Akhir Tahun Jabodetabek"
+            "example": "Promo Akhir Tahun"
           },
           "validFrom": {
             "type": "string",
@@ -22104,22 +22860,16 @@
             "maximum": 1000000000000,
             "default": 0
           },
-          "jabodetabekOnly": {
-            "type": "boolean",
-            "default": false
-          },
-          "allowedRegencyCodes": {
+          "productIds": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
-            "maxItems": 100,
+            "maxItems": 200,
             "default": [],
-            "description": "Optional list of allowed Kepmendagri Kabupaten/Kota codes (dotted e.g. `31.71` or undotted e.g. `3171`). Empty array means no specific regency list restriction.",
-            "example": [
-              "31.71",
-              "32.75"
-            ]
+            "description": "Optional list of product UUIDs this voucher applies to. Empty array (`[]`) means the voucher applies to all products.",
+            "example": []
           },
           "oneTimePerCustomer": {
             "type": "boolean",
@@ -22202,20 +22952,15 @@
             "minimum": 0,
             "maximum": 1000000000000
           },
-          "jabodetabekOnly": {
-            "type": "boolean"
-          },
-          "allowedRegencyCodes": {
+          "productIds": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
-            "maxItems": 100,
-            "description": "Optional list of allowed Kepmendagri Kabupaten/Kota codes (dotted e.g. `31.71` or undotted e.g. `3171`). Empty array means no specific regency list restriction.",
-            "example": [
-              "31.71",
-              "32.75"
-            ]
+            "maxItems": 200,
+            "description": "Optional list of product UUIDs this voucher applies to. Empty array (`[]`) means the voucher applies to all products.",
+            "example": []
           },
           "oneTimePerCustomer": {
             "type": "boolean"

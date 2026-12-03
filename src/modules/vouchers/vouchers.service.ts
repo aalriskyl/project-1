@@ -4,6 +4,7 @@ import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import type { ProductSummaryRef } from '@/lib/shared/relations.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
   CreateVoucherBody,
@@ -20,12 +21,13 @@ import type {
   VoucherValidityFilter,
 } from '@/types/vouchers.types.ts';
 
-import {
-  evaluateVoucherBenefit,
-  JABODETABEK_REGENCY_CODES,
-} from '@/modules/vouchers/vouchers.eligibility.ts';
+import { evaluateVoucherBenefit } from '@/modules/vouchers/vouchers.eligibility.ts';
 
-export { JABODETABEK_REGENCY_CODES };
+export type VoucherProductsResolver = (
+  productIds: readonly string[],
+) => Promise<readonly ProductSummaryRef[]>;
+
+const emptyProductsResolver: VoucherProductsResolver = () => Promise.resolve([]);
 
 export interface VouchersService {
   listAdminVouchers(actor: AuthUser, query: ListAdminVouchersQuery): Promise<CursorPage<Voucher>>;
@@ -47,7 +49,11 @@ function toDiscountType(raw: string): VoucherDiscountType {
   return 'fixed';
 }
 
-export function serializeVoucher(row: VoucherRow, now: Date = new Date()): Voucher {
+export function serializeVoucher(
+  row: VoucherRow,
+  now: Date = new Date(),
+  products: readonly ProductSummaryRef[] = [],
+): Voucher {
   return {
     id: row.id,
     code: row.code,
@@ -56,8 +62,12 @@ export function serializeVoucher(row: VoucherRow, now: Date = new Date()): Vouch
     validUntil: row.validUntil.toISOString(),
     validityStatus: computeValidityStatus(row, now),
     minPurchaseIdr: row.minPurchaseIdr,
-    jabodetabekOnly: row.jabodetabekOnly,
-    allowedRegencyCodes: [...row.allowedRegencyCodes],
+    productIds: [...row.applicableProductIds],
+    products: products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      slug: product.slug,
+    })),
     oneTimePerCustomer: row.oneTimePerCustomer,
     maxTotalUses: row.maxTotalUses,
     usedCount: row.usedCount,
@@ -108,9 +118,55 @@ function assertValidVoucherInvariants(state: {
 
 export function createVouchersService(
   vouchersRepo: VouchersRepository,
-  options: { readonly now?: () => Date } = {},
+  options: {
+    readonly now?: () => Date;
+    readonly resolveProducts?: VoucherProductsResolver;
+  } = {},
 ): VouchersService {
   const getNow = options.now ?? (() => new Date());
+  const hasProductsResolver = options.resolveProducts !== undefined;
+  const resolveProducts = options.resolveProducts ?? emptyProductsResolver;
+
+  async function validateProductIds(
+    productIds: readonly string[],
+  ): Promise<readonly ProductSummaryRef[]> {
+    if (productIds.length === 0 || !hasProductsResolver) {
+      return [];
+    }
+    const uniqueIds = [...new Set(productIds)];
+    const resolved = await resolveProducts(uniqueIds);
+    if (resolved.length !== uniqueIds.length) {
+      throw new NotFoundError(
+        'One or more wired products were not found or are inactive',
+        'PRODUCT_NOT_FOUND',
+      );
+    }
+    const byId = new Map(resolved.map((product) => [product.id, product]));
+    return uniqueIds
+      .map((id) => byId.get(id))
+      .filter((product): product is ProductSummaryRef => product !== undefined);
+  }
+
+  async function hydrateVouchers(rows: readonly VoucherRow[], now: Date): Promise<Voucher[]> {
+    const allIds = [...new Set(rows.flatMap((row) => row.applicableProductIds))];
+    const resolved = allIds.length > 0 && hasProductsResolver ? await resolveProducts(allIds) : [];
+    const byId = new Map(resolved.map((product) => [product.id, product]));
+
+    return rows.map((row) => {
+      const products = row.applicableProductIds
+        .map((id) => byId.get(id))
+        .filter((product): product is ProductSummaryRef => product !== undefined);
+      return serializeVoucher(row, now, products);
+    });
+  }
+
+  async function hydrateSingleVoucher(row: VoucherRow, now: Date): Promise<Voucher> {
+    const [hydrated] = await hydrateVouchers([row], now);
+    if (hydrated === undefined) {
+      return serializeVoucher(row, now);
+    }
+    return hydrated;
+  }
 
   return {
     async listAdminVouchers(
@@ -125,12 +181,13 @@ export function createVouchersService(
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.validity !== undefined ? { validity: query.validity } : {}),
         ...(query.freeShipping !== undefined ? { freeShipping: query.freeShipping } : {}),
+        ...(query.productId !== undefined ? { productId: query.productId } : {}),
         ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
         ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),
         now,
       };
 
-      return paginateAdminList({
+      const rawPage = await paginateAdminList({
         query,
         listOffset: ({ limit, offset }) =>
           vouchersRepo.listAdminOffset({ limit, offset, ...filters }),
@@ -140,8 +197,13 @@ export function createVouchersService(
             ...(cursor !== undefined ? { cursor } : {}),
             ...filters,
           }),
-        serialize: (row) => serializeVoucher(row, now),
+        serialize: (row) => row,
       });
+
+      return {
+        data: await hydrateVouchers(rawPage.data, now),
+        meta: rawPage.meta,
+      };
     },
 
     async getAdminVoucherById(actor: AuthUser, id: string): Promise<Voucher> {
@@ -151,7 +213,7 @@ export function createVouchersService(
       if (found === null) {
         throw new NotFoundError('Voucher not found', 'VOUCHER_NOT_FOUND');
       }
-      return serializeVoucher(found, getNow());
+      return hydrateSingleVoucher(found, getNow());
     },
 
     async createVoucher(actor: AuthUser, input: CreateVoucherBody): Promise<Voucher> {
@@ -165,6 +227,8 @@ export function createVouchersService(
         freeShipping: input.freeShipping,
       });
 
+      const resolvedProducts = await validateProductIds(input.productIds);
+
       const resolvedActive = resolveActiveStateInput(input) ?? true;
       const created = await vouchersRepo.create({
         id: generateId(),
@@ -173,8 +237,7 @@ export function createVouchersService(
         validFrom: input.validFrom,
         validUntil: input.validUntil,
         minPurchaseIdr: input.minPurchaseIdr,
-        jabodetabekOnly: input.jabodetabekOnly,
-        allowedRegencyCodes: input.allowedRegencyCodes,
+        applicableProductIds: input.productIds,
         oneTimePerCustomer: input.oneTimePerCustomer,
         maxTotalUses: input.maxTotalUses ?? null,
         discountType: input.discountType,
@@ -185,7 +248,7 @@ export function createVouchersService(
         deletedAt: resolvedActive ? null : getNow(),
       });
 
-      return serializeVoucher(created, getNow());
+      return serializeVoucher(created, getNow(), resolvedProducts);
     },
 
     async updateVoucher(actor: AuthUser, id: string, input: UpdateVoucherBody): Promise<Voucher> {
@@ -211,6 +274,10 @@ export function createVouchersService(
         freeShipping: nextFreeShipping,
       });
 
+      if (input.productIds !== undefined) {
+        await validateProductIds(input.productIds);
+      }
+
       const nextActive = resolveActiveStateInput(input);
       const activePatch =
         nextActive !== undefined
@@ -226,10 +293,7 @@ export function createVouchersService(
         ...(input.validFrom !== undefined ? { validFrom: input.validFrom } : {}),
         ...(input.validUntil !== undefined ? { validUntil: input.validUntil } : {}),
         ...(input.minPurchaseIdr !== undefined ? { minPurchaseIdr: input.minPurchaseIdr } : {}),
-        ...(input.jabodetabekOnly !== undefined ? { jabodetabekOnly: input.jabodetabekOnly } : {}),
-        ...(input.allowedRegencyCodes !== undefined
-          ? { allowedRegencyCodes: input.allowedRegencyCodes }
-          : {}),
+        ...(input.productIds !== undefined ? { applicableProductIds: input.productIds } : {}),
         ...(input.oneTimePerCustomer !== undefined
           ? { oneTimePerCustomer: input.oneTimePerCustomer }
           : {}),
@@ -246,7 +310,7 @@ export function createVouchersService(
       if (updated === null) {
         throw new NotFoundError('Voucher not found', 'VOUCHER_NOT_FOUND');
       }
-      return serializeVoucher(updated, getNow());
+      return hydrateSingleVoucher(updated, getNow());
     },
 
     async deleteVoucher(actor: AuthUser, id: string): Promise<void> {
@@ -279,12 +343,14 @@ export function createVouchersService(
         now,
         subtotalIdr: input.subtotalIdr,
         shippingIdr: input.shippingIdr,
-        ...(input.regencyCode !== undefined ? { regencyCode: input.regencyCode } : {}),
+        ...(input.productIds !== undefined ? { productIds: input.productIds } : {}),
+        ...(input.items !== undefined ? { items: input.items } : {}),
         previousCustomerUses: previousUses,
       });
 
+      const hydrated = await hydrateSingleVoucher(voucher, now);
       return {
-        voucher: publicView(serializeVoucher(voucher, now)),
+        voucher: publicView(hydrated),
         discountIdr: benefit.discountIdr,
         shippingDiscountIdr: benefit.shippingDiscountIdr,
         freeShipping: benefit.freeShipping,

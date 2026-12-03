@@ -2585,17 +2585,37 @@
               "query": [
                 {
                   "key": "limit",
-                  "value": "20"
+                  "value": "20",
+                  "description": "Items per page (1..100)"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (1..200; returns total & totalPages; mutually exclusive with cursor)",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "Next page cursor returned from previous response meta.nextCursor (mutually exclusive with page)",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "genset perkins",
+                  "description": "Full-text + typo-tolerant fuzzy search across product name, SKU, and brand (supports websearch phrases, OR, -exclude)",
+                  "disabled": true
                 },
                 {
                   "key": "sort",
-                  "value": "price_asc",
-                  "description": "Sort order (newest, price_asc, price_desc, rating_desc, relevance). relevance requires q and ranks by full-text/trigram score; it is the default when q is present.",
+                  "value": "relevance",
+                  "description": "Sort order (newest, price_asc, price_desc, rating_desc, relevance). relevance requires q and is the default when q is present.",
                   "disabled": true
                 },
                 {
                   "key": "categorySlug",
                   "value": "genset-silent",
+                  "description": "Optional category or subcategory slug (root categories include child subcategories; mutually exclusive with categoryId)",
                   "disabled": true
                 },
                 {
@@ -2605,9 +2625,15 @@
                   "disabled": true
                 },
                 {
+                  "key": "brandId",
+                  "value": "{{brandId}}",
+                  "description": "Optional brand UUID filter",
+                  "disabled": true
+                },
+                {
                   "key": "brandSlug",
                   "value": "perkins,cummins",
-                  "description": "Optional single or comma-separated brand slugs",
+                  "description": "Optional single or comma-separated brand slugs (up to 10)",
                   "disabled": true
                 },
                 {
@@ -2657,20 +2683,10 @@
                   "value": "rated_power_kva:gte:30,silent_canopy:eq:true",
                   "description": "Dynamic JSONB spec filters (comma-separated key:op:value; ops eq, gt, gte, lt, lte, contains)",
                   "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "TPG30",
-                  "disabled": true
-                },
-                {
-                  "key": "cursor",
-                  "value": "",
-                  "description": "Next page cursor returned from previous response meta.nextCursor",
-                  "disabled": true
                 }
               ]
-            }
+            },
+            "description": "List & search active products with PostgreSQL full-text (websearch_to_tsquery) + pg_trgm typo-tolerant fuzzy search (?q=), relevance ranking (?sort=relevance, default when ?q= is set), cursor or numbered ?page= pagination, category/brand/price/stock/rating filters, and dynamic JSONB ?specs= filters. Toggle any optional query param below in the Params tab."
           },
           "response": []
         },
@@ -2690,7 +2706,7 @@
                   "  pm.expect(json.success).to.eql(true);",
                   "  pm.expect(json.data).to.be.an('array');",
                   "  if (json.data.length > 0) {",
-                  "    pm.expect(json.data[0]).to.have.all.keys('value', 'label', 'slug', 'sku', 'productType');",
+                  "    pm.expect(json.data[0]).to.have.all.keys('id', 'name');",
                   "  }",
                   "});"
                 ]
@@ -2734,7 +2750,7 @@
                 }
               ]
             },
-            "description": "Lightweight unpaginated list of active products ({ value, label, slug, sku, productType }) for UI select dropdowns."
+            "description": "Lightweight unpaginated list of active products ({ id, name }) for UI select dropdowns."
           },
           "response": []
         },
@@ -3059,6 +3075,12 @@
                   "key": "categoryId",
                   "value": "{{categoryId}}",
                   "description": "Optional category UUID filter",
+                  "disabled": true
+                },
+                {
+                  "key": "brandId",
+                  "value": "{{brandId}}",
+                  "description": "Optional brand UUID filter",
                   "disabled": true
                 },
                 {
@@ -5451,6 +5473,50 @@
           "response": []
         },
         {
+          "name": "List Shipping Zones",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns active shipping zones array', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0 && json.data[0].id) {",
+                  "    pm.environment.set('shippingZoneId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/shipping/zones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "shipping",
+                "zones"
+              ]
+            },
+            "description": "List active internal truck delivery zones and rates. Self-pickup (\"pickup\" / Ambil di Tempat) is always Rp 0; unlisted provinces automatically route to admin RFQ quote."
+          },
+          "response": []
+        },
+        {
           "name": "Checkout Cart",
           "event": [
             {
@@ -5495,7 +5561,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"provinceCode\": \"31\",\n  \"shippingRecipient\": \"Budi Santoso\",\n  \"shippingPhone\": \"+6281234567890\",\n  \"shippingAddress\": \"Jl. Sudirman Kav. 52-53, Jakarta Selatan 12190\",\n  \"taxNpwp\": \"01.234.567.8-901.000\",\n  \"customerNotes\": \"Mohon hubungi sebelum pengiriman.\",\n  \"customerEmail\": \"customer@tsuzumi.test\",\n  \"customerName\": \"Budi Santoso\"\n}",
+              "raw": "{\n  \"deliveryMethod\": \"truck_delivery\",\n  \"provinceCode\": \"31\",\n  \"shippingRecipient\": \"Budi Santoso\",\n  \"shippingPhone\": \"+6281234567890\",\n  \"shippingAddress\": \"Jl. Sudirman Kav. 52-53, Jakarta Selatan 12190\",\n  \"taxNpwp\": \"01.234.567.8-901.000\",\n  \"customerNotes\": \"Mohon hubungi sebelum pengiriman.\",\n  \"customerEmail\": \"customer@tsuzumi.test\",\n  \"customerName\": \"Budi Santoso\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5511,7 +5577,8 @@
                 "v1",
                 "checkout"
               ]
-            }
+            },
+            "description": "Checkout the current user cart. Set deliveryMethod to \"pickup\" (Ambil di Tempat, Rp 0 shipping, only shippingRecipient + shippingPhone + optional pickupScheduledAt/pickupNotes required) or \"truck_delivery\" (Tsuzumi internal truck fleet; unlisted provinces or heavy orders automatically route to RFQ quote)."
           },
           "response": []
         },
@@ -5998,7 +6065,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"shipped\",\n  \"shippingCourier\": \"JNE Cargo\",\n  \"trackingNumber\": \"JNE-CGK-0192837465\",\n  \"notes\": \"Dikirim dari gudang Jakarta Utara\"\n}",
+              "raw": "{\n  \"status\": \"shipped\",\n  \"shippingCourier\": \"Armada Tsuzumi (B 1234 XYZ)\",\n  \"trackingNumber\": \"DO-20261203-001\",\n  \"notes\": \"Dikirim dari gudang Jakarta Utara dengan truk internal\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6026,7 +6093,7 @@
                 }
               ]
             },
-            "description": "Update order fulfillment status (processing, shipped, completed, cancelled) with shipping courier and tracking number."
+            "description": "Update order fulfillment status (processing, shipped, completed, cancelled) with internal truck fleet / driver info or delivery order number. For pickup (Ambil di Tempat) orders, paid/processing can transition directly to completed."
           },
           "response": []
         },
@@ -6098,12 +6165,227 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "List Admin Shipping Zones",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns shipping zones list', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0 && json.data[0].id) {",
+                  "    pm.environment.set('shippingZoneId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/commerce/shipping-zones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "commerce",
+                "shipping-zones"
+              ],
+              "query": [
+                {
+                  "key": "isActive",
+                  "value": "true",
+                  "description": "Optional active filter (true or false)",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "Jakarta",
+                  "description": "Optional search by zone name or provinceCode",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List all internal truck delivery shipping zones (active and inactive) for admin management."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Shipping Zone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns created shipping zone', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "  pm.environment.set('shippingZoneId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jawa Tengah (Armada Tsuzumi)\",\n  \"provinceCode\": \"33\",\n  \"baseRateIdr\": 750000,\n  \"perKgRateIdr\": 0,\n  \"maxInstantWeightKg\": 500,\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/commerce/shipping-zones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "commerce",
+                "shipping-zones"
+              ]
+            },
+            "description": "Create an internal truck delivery rate zone for a 2-digit Indonesian province code."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Shipping Zone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns updated shipping zone', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"baseRateIdr\": 800000,\n  \"maxInstantWeightKg\": 600,\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/commerce/shipping-zones/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "commerce",
+                "shipping-zones",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{shippingZoneId}}",
+                  "description": "Shipping zone UUIDv7"
+                }
+              ]
+            },
+            "description": "Update internal truck delivery rates, weight cap, province code, or active status."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Shipping Zone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/commerce/shipping-zones/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "commerce",
+                "shipping-zones",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{shippingZoneId}}",
+                  "description": "Shipping zone UUIDv7"
+                }
+              ]
+            },
+            "description": "Delete an internal truck shipping zone. Existing orders keep their recorded shipping cost and have shippingZoneId set to null."
+          },
+          "response": []
         }
       ]
     },
     {
       "name": "Vouchers",
-      "description": "Full Vouchers CRUD — customer eligibility validation/preview plus admin list, get, create, update, and soft-delete endpoints (supports IDR/% discount, Free Ongkir, Jabodetabek/Kabupaten area scope, and 1x per customer limit).",
+      "description": "Full Vouchers CRUD — customer eligibility validation/preview plus admin list, get, create, update, and soft-delete endpoints (supports IDR/% discount, Free Ongkir, wired productIds, total quantity quota, and 1x per customer limit).",
       "item": [
         {
           "name": "Validate Voucher",
@@ -6137,7 +6419,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"TSUZUMI50K\",\n  \"subtotalIdr\": 1500000,\n  \"shippingIdr\": 75000,\n  \"regencyCode\": \"31.71\"\n}",
+              "raw": "{\n  \"code\": \"TSUZUMI50K\",\n  \"subtotalIdr\": 1500000,\n  \"shippingIdr\": 75000,\n  \"productIds\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6227,6 +6509,12 @@
                   "key": "freeShipping",
                   "value": "true",
                   "description": "Optional Free Ongkir filter (true or false)",
+                  "disabled": true
+                },
+                {
+                  "key": "productId",
+                  "value": "{{productId}}",
+                  "description": "Optional wired product UUID filter",
                   "disabled": true
                 },
                 {
@@ -6329,7 +6617,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"TSUZUMI50K\",\n  \"name\": \"Promo Akhir Tahun Jabodetabek\",\n  \"validFrom\": \"2026-12-01\",\n  \"validUntil\": \"2026-12-31\",\n  \"minPurchaseIdr\": 500000,\n  \"jabodetabekOnly\": true,\n  \"allowedRegencyCodes\": [\"31.71\", \"32.75\"],\n  \"oneTimePerCustomer\": true,\n  \"maxTotalUses\": 100,\n  \"discountType\": \"fixed\",\n  \"discountValue\": 50000,\n  \"freeShipping\": true,\n  \"status\": \"active\"\n}",
+              "raw": "{\n  \"code\": \"TSUZUMI50K\",\n  \"name\": \"Promo Akhir Tahun\",\n  \"validFrom\": \"2026-12-01\",\n  \"validUntil\": \"2026-12-31\",\n  \"minPurchaseIdr\": 500000,\n  \"productIds\": [],\n  \"oneTimePerCustomer\": true,\n  \"maxTotalUses\": 100,\n  \"discountType\": \"fixed\",\n  \"discountValue\": 50000,\n  \"freeShipping\": true,\n  \"status\": \"active\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6381,7 +6669,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Promo Akhir Tahun Jabodetabek (Updated)\",\n  \"minPurchaseIdr\": 750000,\n  \"discountValue\": 75000,\n  \"freeShipping\": true,\n  \"status\": \"active\"\n}",
+              "raw": "{\n  \"name\": \"Promo Akhir Tahun (Updated)\",\n  \"minPurchaseIdr\": 750000,\n  \"productIds\": [],\n  \"discountValue\": 75000,\n  \"freeShipping\": true,\n  \"status\": \"active\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

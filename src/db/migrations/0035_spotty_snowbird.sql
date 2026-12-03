@@ -1,0 +1,2 @@
+ALTER TABLE "vouchers" ADD COLUMN "applicable_product_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL;--> statement-breakpoint
+CREATE INDEX "vouchers_applicable_product_ids_gin_idx" ON "vouchers" USING gin ("applicable_product_ids");

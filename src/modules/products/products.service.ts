@@ -631,15 +631,12 @@ export function createProductsService(
       });
 
       const options: ProductSelectOption[] = rows.map((row) => ({
-        value: row.id,
-        label: row.name,
-        slug: row.slug,
-        sku: row.sku,
-        productType: normalizeProductType(row.productType),
+        id: row.id,
+        name: row.name,
       }));
 
       if (query.q === undefined) {
-        options.sort((a, b) => a.label.localeCompare(b.label));
+        options.sort((a, b) => a.name.localeCompare(b.name));
       }
 
       return options;

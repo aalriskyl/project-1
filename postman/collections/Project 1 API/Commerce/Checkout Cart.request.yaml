@@ -2,6 +2,7 @@ $kind: http-request
 method: POST
 url: '{{baseUrl}}/v1/checkout'
 order: 6000
+description: 'Checkout the current user cart. Set deliveryMethod to "pickup" (Ambil di Tempat, Rp 0 shipping, only shippingRecipient + shippingPhone + optional pickupScheduledAt/pickupNotes required) or "truck_delivery" (Tsuzumi internal truck fleet; unlisted provinces or heavy orders automatically route to RFQ quote).'
 headers:
   - key: Content-Type
     value: application/json
@@ -12,6 +13,7 @@ body:
   type: json
   content: |-
     {
+      "deliveryMethod": "truck_delivery",
       "provinceCode": "31",
       "shippingRecipient": "Budi Santoso",
       "shippingPhone": "+6281234567890",
