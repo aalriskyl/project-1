@@ -56,6 +56,8 @@ import {
   createPublicCommerceRoutes,
 } from '@/modules/commerce/commerce.routes.ts';
 import type { CommerceService } from '@/modules/commerce/commerce.service.ts';
+import { createAdminDashboardRoutes } from '@/modules/dashboard/dashboard.routes.ts';
+import type { DashboardService } from '@/modules/dashboard/dashboard.service.ts';
 import {
   createAdminVouchersRoutes,
   createPublicVouchersRoutes,
@@ -84,6 +86,7 @@ export interface V1RoutesDependencies {
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
   readonly commerceService: CommerceService;
+  readonly dashboardService: DashboardService;
   readonly paymentProvider?: PaymentProvider;
   readonly vouchersService: VouchersService;
   readonly warrantiesService: WarrantiesService;
@@ -126,6 +129,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/', createPublicCommerceRoutes(deps.commerceService, authGuard))
     .route('/', createCommerceWebhookRoutes(deps.commerceService, activePaymentProvider))
     .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))
+    .route('/admin/dashboard', createAdminDashboardRoutes(deps.dashboardService, authGuard))
     .route('/warranties', createPublicWarrantiesRoutes(deps.warrantiesService, authGuard))
     .route('/admin/warranties', createAdminWarrantiesRoutes(deps.warrantiesService, authGuard))
     .route(

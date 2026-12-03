@@ -1,0 +1,28 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/dashboard/alerts?limit=10'
+order: 4000
+description: 'Always-live (uncached) operational feed: low-stock products, oldest awaiting-quote orders, newest uncontacted inquiries, and recent orders.'
+queryParams:
+  - key: limit
+    value: '10'
+    description: Max rows per alert list (1..50, default 10)
+  - key: lowStockThreshold
+    value: '5'
+    disabled: true
+    description: Products with stock <= threshold appear in lowStockProducts (default 5)
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns live operational alert lists', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.lowStockProducts).to.be.an('array');
+        pm.expect(json.data.awaitingQuoteOrders).to.be.an('array');
+        pm.expect(json.data.newInquiries).to.be.an('array');
+        pm.expect(json.data.recentOrders).to.be.an('array');
+      });

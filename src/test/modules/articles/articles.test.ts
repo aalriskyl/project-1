@@ -60,7 +60,7 @@ describe('Articles HTTP routes (/v1/articles, /v1/admin/articles)', () => {
       checkReadiness: () => Promise.resolve(true),
     });
 
-    return { testApp, adminToken, userToken, revalidated };
+    return { testApp, adminToken, userToken, revalidated, store };
   }
 
   test('manages draft -> publish lifecycle, tag filtering, cursor pagination, related articles, and sitemap inclusion', async () => {
@@ -488,5 +488,82 @@ describe('Articles HTTP routes (/v1/articles, /v1/admin/articles)', () => {
       }),
     });
     expect(unknownProdRes.status).toBe(404);
+  });
+
+  test('filters public and admin articles by publishedFrom/publishedTo date range and rejects reversed dates with 422', async () => {
+    const { testApp, adminToken, store } = await setupApp();
+    const authHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const makeArticle = async (title: string) => {
+      const res = await testApp.request('/v1/admin/articles', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          title,
+          contentMd: 'Konten panduan teknis genset.',
+          isPublished: true,
+        }),
+      });
+      expect(res.status).toBe(201);
+      return ArticleDetailEnvelopeSchema.parse(await res.json()).data;
+    };
+
+    const octArticle = await makeArticle('Panduan Genset Oktober');
+    const novArticle = await makeArticle('Panduan Genset November');
+    const decArticle = await makeArticle('Panduan Genset Desember');
+
+    // Adjust publishedAt dates deterministically on stored records
+    await store.articlesRepo.updateById(octArticle.id, {
+      publishedAt: new Date('2026-10-10T08:00:00.000Z'),
+    });
+    await store.articlesRepo.updateById(novArticle.id, {
+      publishedAt: new Date('2026-11-15T08:00:00.000Z'),
+    });
+    await store.articlesRepo.updateById(decArticle.id, {
+      publishedAt: new Date('2026-12-02T08:00:00.000Z'),
+    });
+
+    // Public cursor filter
+    const publicNovRes = await testApp.request(
+      '/v1/articles?publishedFrom=2026-11-01&publishedTo=2026-11-30',
+    );
+    expect(publicNovRes.status).toBe(200);
+    const publicNov = ArticleCursorPageSchema.parse(await publicNovRes.json());
+    expect(publicNov.data.map((a) => a.id)).toEqual([novArticle.id]);
+
+    // Public offset page filter
+    const publicFromNovRes = await testApp.request(
+      '/v1/articles?publishedFrom=2026-11-01&page=1&limit=10',
+    );
+    expect(publicFromNovRes.status).toBe(200);
+    const publicFromNov = ArticleCursorPageSchema.parse(await publicFromNovRes.json());
+    expect(publicFromNov.meta.total).toBe(2);
+    expect(publicFromNov.data.map((a) => a.id)).toEqual([decArticle.id, novArticle.id]);
+
+    // Admin publishedFrom/publishedTo filter
+    const adminOctRes = await testApp.request(
+      '/v1/admin/articles?publishedFrom=2026-10-01&publishedTo=2026-10-31',
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    expect(adminOctRes.status).toBe(200);
+    const adminOct = ArticleCursorPageSchema.parse(await adminOctRes.json());
+    expect(adminOct.data.map((a) => a.id)).toEqual([octArticle.id]);
+
+    // Reversed date bounds rejected with 422 on both public and admin routes
+    expect(
+      (await testApp.request('/v1/articles?publishedFrom=2026-12-01&publishedTo=2026-11-01'))
+        .status,
+    ).toBe(422);
+    expect(
+      (
+        await testApp.request(
+          '/v1/admin/articles?publishedFrom=2026-12-01&publishedTo=2026-11-01',
+          { headers: { Authorization: `Bearer ${adminToken}` } },
+        )
+      ).status,
+    ).toBe(422);
   });
 });

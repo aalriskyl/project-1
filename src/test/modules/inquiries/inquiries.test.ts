@@ -41,16 +41,41 @@ class FakeInquiriesRepository implements InquiriesRepository {
     return Promise.resolve(row);
   }
 
+  private matchesFilter(row: InquiryRow, filter?: InquiryListFilter): boolean {
+    if (filter?.status !== undefined && row.status !== filter.status) return false;
+    if (filter?.productId !== undefined && row.productId !== filter.productId) return false;
+    if (
+      filter?.createdFrom !== undefined &&
+      row.createdAt.getTime() < filter.createdFrom.getTime()
+    ) {
+      return false;
+    }
+    if (filter?.createdTo !== undefined && row.createdAt.getTime() > filter.createdTo.getTime()) {
+      return false;
+    }
+    return true;
+  }
+
   listCursor({ limit, filter }: { limit: number; filter?: InquiryListFilter | undefined }) {
     const rows = [...this.rows.values()]
-      .filter((row) => (filter?.status === undefined ? true : row.status === filter.status))
+      .filter((row) => this.matchesFilter(row, filter))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, limit);
     return Promise.resolve(rows);
   }
 
-  listOffset({ limit, offset }: { limit: number; offset: number }) {
-    const rows = [...this.rows.values()];
+  listOffset({
+    limit,
+    offset,
+    filter,
+  }: {
+    limit: number;
+    offset: number;
+    filter?: InquiryListFilter | undefined;
+  }) {
+    const rows = [...this.rows.values()]
+      .filter((row) => this.matchesFilter(row, filter))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return Promise.resolve({ items: rows.slice(offset, offset + limit), total: rows.length });
   }
 
@@ -265,5 +290,58 @@ describe('Inquiries module', () => {
     });
     expect(updated.status).toBe(200);
     expect(repo.rows.get(id)?.status).toBe('contacted');
+  });
+
+  test('filters admin inquiries by createdFrom/createdTo date range and rejects reversed dates with 422', async () => {
+    const { testApp, repo, token } = await setup();
+    const octDate = new Date('2026-10-15T10:00:00.000Z');
+    const novDate = new Date('2026-11-15T10:00:00.000Z');
+    const decDate = new Date('2026-12-02T10:00:00.000Z');
+
+    const seed = (id: string, createdAt: Date) => {
+      repo.rows.set(id, {
+        id,
+        productId: null,
+        name: 'Buyer',
+        email: 'buyer@example.com',
+        phone: null,
+        message: 'Inquiry message body',
+        status: 'new',
+        idempotencyKey: `key-${id}`,
+        requestFingerprint: `fp-${id}`,
+        createdAt,
+        updatedAt: createdAt,
+      });
+    };
+
+    const octId = '01936c8e-7f2a-7000-8000-000000000801';
+    const novId = '01936c8e-7f2a-7000-8000-000000000802';
+    const decId = '01936c8e-7f2a-7000-8000-000000000803';
+    seed(octId, octDate);
+    seed(novId, novDate);
+    seed(decId, decDate);
+
+    const headers = { Authorization: `Bearer ${token}` };
+
+    const novOnly = (await (
+      await testApp.request('/v1/admin/inquiries?createdFrom=2026-11-01&createdTo=2026-11-30', {
+        headers,
+      })
+    ).json()) as { data: { id: string }[] };
+    expect(novOnly.data.map((row) => row.id)).toEqual([novId]);
+
+    const fromNovPage = (await (
+      await testApp.request('/v1/admin/inquiries?createdFrom=2026-11-01&page=1&limit=10', {
+        headers,
+      })
+    ).json()) as { data: { id: string }[]; meta: { total: number } };
+    expect(fromNovPage.meta.total).toBe(2);
+    expect(fromNovPage.data.map((row) => row.id)).toEqual([decId, novId]);
+
+    const reversedRes = await testApp.request(
+      '/v1/admin/inquiries?createdFrom=2026-12-01&createdTo=2026-11-01',
+      { headers },
+    );
+    expect(reversedRes.status).toBe(422);
   });
 });

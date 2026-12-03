@@ -1,0 +1,38 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/dashboard/overview?preset=30d'
+order: 1000
+description: 'Admin dashboard overview KPIs (gross/net revenue, discounts, shipping, paid orders, AOV, new customers, new inquiries) with previous-period % deltas plus live action-queue counts. Cached 60s (bypass via refresh=true).'
+queryParams:
+  - key: preset
+    value: 30d
+    description: Date preset (7d, 30d, 90d, 12m; mutually exclusive with from/to)
+  - key: from
+    value: '2026-11-01'
+    disabled: true
+    description: Custom WIB start date (YYYY-MM-DD or ISO datetime; max 366 days)
+  - key: to
+    value: '2026-12-03'
+    disabled: true
+    description: Custom WIB end date (YYYY-MM-DD or ISO datetime; max 366 days)
+  - key: lowStockThreshold
+    value: '5'
+    disabled: true
+    description: Stock count threshold for lowStockProducts action-queue count (default 5)
+  - key: refresh
+    value: 'true'
+    disabled: true
+    description: Bypass 60s Redis cache and recompute live
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns dashboard overview KPIs and actionQueue', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.kpis).to.be.an('object');
+        pm.expect(json.data.actionQueue).to.be.an('object');
+      });

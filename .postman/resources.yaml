@@ -8,7 +8,7 @@ resourceNameMappings:
 # Each entry here maps a local resource to one or more corresponding objects in Postman Cloud
 cloudResources:
   collections:
-    ../postman/collections/Project 1 API: 60389906-003901c8-e434-4e5a-a7cc-6c37cd5fb483
+    ../postman/collections/Project 1 API: 60389906-28211437-8248-4f44-b704-559e64412c9d
   environments:
     ../postman/environments/Local.environment.yaml: 60389906-f396abc6-550e-4982-9a99-a14be5144be5
     ../postman/environments/Token Admin.environment.yaml: 60389906-605c315c-7ce8-4f37-a34b-3a37fe55beeb

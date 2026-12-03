@@ -1,0 +1,45 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/dashboard/top-products?preset=30d&limit=10'
+order: 3000
+description: 'Top-performing products and categories for recognized sales ranked by revenue or units sold, optionally filtered by productType (equipment or sparepart).'
+queryParams:
+  - key: preset
+    value: 30d
+    description: Date preset (7d, 30d, 90d, 12m; mutually exclusive with from/to)
+  - key: limit
+    value: '10'
+    description: Max items per ranking list (1..50, default 10)
+  - key: sortBy
+    value: revenue
+    disabled: true
+    description: Ranking metric (revenue or units, default revenue)
+  - key: productType
+    value: equipment
+    disabled: true
+    description: Optional product type filter (equipment or sparepart)
+  - key: from
+    value: '2026-11-01'
+    disabled: true
+    description: Custom WIB start date (YYYY-MM-DD or ISO datetime)
+  - key: to
+    value: '2026-12-03'
+    disabled: true
+    description: Custom WIB end date (YYYY-MM-DD or ISO datetime)
+  - key: refresh
+    value: 'true'
+    disabled: true
+    description: Bypass 60s Redis cache and recompute live
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns top products and categories arrays', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.products).to.be.an('array');
+        pm.expect(json.data.categories).to.be.an('array');
+      });

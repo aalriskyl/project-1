@@ -18,6 +18,8 @@ export interface CreateInquiryRecord {
 export interface InquiryListFilter {
   readonly status?: InquiryStatus | undefined;
   readonly productId?: string | undefined;
+  readonly createdFrom?: Date | undefined;
+  readonly createdTo?: Date | undefined;
 }
 
 export interface InquiriesRepository {

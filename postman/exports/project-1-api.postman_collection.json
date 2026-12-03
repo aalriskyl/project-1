@@ -150,6 +150,292 @@
       ]
     },
     {
+      "name": "Dashboard",
+      "description": "Admin dashboard analytics and operational alerts — overview KPIs with period-over-period % deltas, WIB zero-filled sales time-series and breakdowns, top products & categories, and live operational alerts.",
+      "item": [
+        {
+          "name": "Get Dashboard Overview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns dashboard overview KPIs and actionQueue', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.kpis).to.be.an('object');",
+                  "  pm.expect(json.data.actionQueue).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/dashboard/overview?preset=30d",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "dashboard",
+                "overview"
+              ],
+              "query": [
+                {
+                  "key": "preset",
+                  "value": "30d",
+                  "description": "Date preset (7d, 30d, 90d, 12m; mutually exclusive with from/to)"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-11-01",
+                  "description": "Custom WIB start date (YYYY-MM-DD or ISO datetime; max 366 days)",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-03",
+                  "description": "Custom WIB end date (YYYY-MM-DD or ISO datetime; max 366 days)",
+                  "disabled": true
+                },
+                {
+                  "key": "lowStockThreshold",
+                  "value": "5",
+                  "description": "Stock count threshold for lowStockProducts action-queue count (default 5)",
+                  "disabled": true
+                },
+                {
+                  "key": "refresh",
+                  "value": "true",
+                  "description": "Bypass 60s Redis cache and recompute live",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Admin dashboard overview KPIs (gross/net revenue, discounts, shipping, paid orders, AOV, new customers, new inquiries) with previous-period % deltas plus live action-queue counts. Cached 60s (bypass via refresh=true)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Dashboard Sales",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns sales timeSeries and breakdowns', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.timeSeries).to.be.an('array');",
+                  "  pm.expect(json.data.byStatus).to.be.an('array');",
+                  "  pm.expect(json.data.byDeliveryMethod).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/dashboard/sales?preset=30d",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "dashboard",
+                "sales"
+              ],
+              "query": [
+                {
+                  "key": "preset",
+                  "value": "30d",
+                  "description": "Date preset (7d, 30d, 90d, 12m; mutually exclusive with from/to)"
+                },
+                {
+                  "key": "granularity",
+                  "value": "day",
+                  "description": "Bucket granularity (day, week, month; defaults to day for <= 90d, month otherwise)",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-11-01",
+                  "description": "Custom WIB start date (YYYY-MM-DD or ISO datetime; max 366 days)",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-03",
+                  "description": "Custom WIB end date (YYYY-MM-DD or ISO datetime; max 366 days)",
+                  "disabled": true
+                },
+                {
+                  "key": "refresh",
+                  "value": "true",
+                  "description": "Bypass 60s Redis cache and recompute live",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Zero-filled WIB (Asia/Jakarta) sales time-series (day, week, or month), recognized sales totals, order status distribution, checkoutMode breakdown (instant vs quote), deliveryMethod breakdown (pickup vs truck_delivery), and voucher usage summary."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Dashboard Top Products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns top products and categories arrays', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.products).to.be.an('array');",
+                  "  pm.expect(json.data.categories).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/dashboard/top-products?preset=30d&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "dashboard",
+                "top-products"
+              ],
+              "query": [
+                {
+                  "key": "preset",
+                  "value": "30d",
+                  "description": "Date preset (7d, 30d, 90d, 12m; mutually exclusive with from/to)"
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Max items per ranking list (1..50, default 10)"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "revenue",
+                  "description": "Ranking metric (revenue or units, default revenue)",
+                  "disabled": true
+                },
+                {
+                  "key": "productType",
+                  "value": "equipment",
+                  "description": "Optional product type filter (equipment or sparepart)",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-11-01",
+                  "description": "Custom WIB start date (YYYY-MM-DD or ISO datetime)",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-03",
+                  "description": "Custom WIB end date (YYYY-MM-DD or ISO datetime)",
+                  "disabled": true
+                },
+                {
+                  "key": "refresh",
+                  "value": "true",
+                  "description": "Bypass 60s Redis cache and recompute live",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Top-performing products and categories for recognized sales ranked by revenue or units sold, optionally filtered by productType (equipment or sparepart)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Dashboard Alerts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns live operational alert lists', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.lowStockProducts).to.be.an('array');",
+                  "  pm.expect(json.data.awaitingQuoteOrders).to.be.an('array');",
+                  "  pm.expect(json.data.newInquiries).to.be.an('array');",
+                  "  pm.expect(json.data.recentOrders).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/dashboard/alerts?limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "dashboard",
+                "alerts"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Max rows per alert list (1..50, default 10)"
+                },
+                {
+                  "key": "lowStockThreshold",
+                  "value": "5",
+                  "description": "Products with stock <= threshold appear in lowStockProducts (default 5)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Always-live (uncached) operational feed: low-stock products, oldest awaiting-quote orders, newest uncontacted inquiries, and recent orders."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Auth",
       "description": "Custom Argon2id authentication with short-lived HS256 JWT access tokens and rotating SHA-256 refresh tokens.",
       "auth": {
@@ -4122,6 +4408,12 @@
                   "value": "10"
                 },
                 {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (1..200; returns total & totalPages in meta)",
+                  "disabled": true
+                },
+                {
                   "key": "tag",
                   "value": "genset",
                   "disabled": true
@@ -4142,6 +4434,18 @@
                   "key": "q",
                   "value": "genset silent",
                   "description": "Optional fuzzy text search query",
+                  "disabled": true
+                },
+                {
+                  "key": "publishedFrom",
+                  "value": "2026-11-01",
+                  "description": "Optional publish start date/datetime filter (ISO 8601)",
+                  "disabled": true
+                },
+                {
+                  "key": "publishedTo",
+                  "value": "2026-11-30",
+                  "description": "Optional publish end date/datetime filter (ISO 8601)",
                   "disabled": true
                 },
                 {
@@ -4306,6 +4610,18 @@
                   "key": "createdTo",
                   "value": "2026-11-30",
                   "description": "Optional end date/datetime filter (ISO 8601)",
+                  "disabled": true
+                },
+                {
+                  "key": "publishedFrom",
+                  "value": "2026-11-01",
+                  "description": "Optional publish start date/datetime filter (ISO 8601)",
+                  "disabled": true
+                },
+                {
+                  "key": "publishedTo",
+                  "value": "2026-11-30",
+                  "description": "Optional publish end date/datetime filter (ISO 8601)",
                   "disabled": true
                 },
                 {
@@ -5069,9 +5385,39 @@
                   "description": "Page size (1-100)"
                 },
                 {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (returns total & totalPages in meta)",
+                  "disabled": true
+                },
+                {
                   "key": "status",
                   "value": "new",
                   "description": "Filter by new, contacted or closed",
+                  "disabled": true
+                },
+                {
+                  "key": "productId",
+                  "value": "{{productId}}",
+                  "description": "Optional filter by referenced product UUID",
+                  "disabled": true
+                },
+                {
+                  "key": "createdFrom",
+                  "value": "2026-11-01",
+                  "description": "Optional start date/datetime filter (ISO 8601)",
+                  "disabled": true
+                },
+                {
+                  "key": "createdTo",
+                  "value": "2026-11-30",
+                  "description": "Optional end date/datetime filter (ISO 8601)",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "Next page cursor returned from previous response meta.nextCursor",
                   "disabled": true
                 }
               ]

@@ -2,13 +2,20 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { mailOutbox } from '@/db/schema/mail-outbox.ts';
 import { inquiries } from '@/db/schema/inquiries.ts';
-import { buildDescCursorCondition, isUniqueViolation } from '@/lib/shared/db-helpers.ts';
+import {
+  buildDateRangeConditions,
+  buildDescCursorCondition,
+  isUniqueViolation,
+} from '@/lib/shared/db-helpers.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import type { InquiriesRepository, InquiryListFilter } from '@/types/inquiries.types.ts';
 
 export function createInquiriesRepository(db: Database): InquiriesRepository {
   function conditions(filter?: InquiryListFilter) {
-    const clauses = [];
+    const clauses = buildDateRangeConditions(inquiries.createdAt, {
+      ...(filter?.createdFrom !== undefined ? { createdFrom: filter.createdFrom } : {}),
+      ...(filter?.createdTo !== undefined ? { createdTo: filter.createdTo } : {}),
+    });
     if (filter?.status !== undefined) clauses.push(eq(inquiries.status, filter.status));
     if (filter?.productId !== undefined) clauses.push(eq(inquiries.productId, filter.productId));
     return clauses.length > 0 ? and(...clauses) : undefined;

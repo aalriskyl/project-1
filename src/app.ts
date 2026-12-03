@@ -67,6 +67,11 @@ import {
   createCommerceService,
   type CommerceService,
 } from '@/modules/commerce/commerce.service.ts';
+import { createDashboardRepository } from '@/modules/dashboard/dashboard.repository.ts';
+import {
+  createDashboardService,
+  type DashboardService,
+} from '@/modules/dashboard/dashboard.service.ts';
 import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import { createRegionsRepository } from '@/modules/regions/regions.repository.ts';
 import { createRegionsService, type RegionsService } from '@/modules/regions/regions.service.ts';
@@ -142,6 +147,7 @@ export interface AppDependencies {
   readonly redirectsRepo?: RedirectRepository;
   readonly mediaService?: MediaService;
   readonly commerceService?: CommerceService;
+  readonly dashboardService?: DashboardService;
   readonly vouchersService?: VouchersService;
   readonly warrantiesService?: WarrantiesService;
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
@@ -220,6 +226,12 @@ export function createApp(deps: AppDependencies = {}) {
       paymentProvider,
       resolveAddress: (userId, addressId) =>
         addressesService.resolveAddressForCheckout(userId, addressId),
+    });
+  const dashboardService =
+    deps.dashboardService ??
+    createDashboardService({
+      repo: createDashboardRepository(db),
+      cache: activeCache,
     });
   const warrantiesService =
     deps.warrantiesService ?? createWarrantiesService(createWarrantiesRepository(db));
@@ -367,6 +379,7 @@ export function createApp(deps: AppDependencies = {}) {
     seoService,
     mediaService,
     commerceService,
+    dashboardService,
     vouchersService,
     warrantiesService,
     globalRateLimiter,

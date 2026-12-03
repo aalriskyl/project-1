@@ -2284,10 +2284,15 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     readonly productId?: string;
     readonly productIds?: readonly string[];
     readonly query?: string;
+    readonly publishedFrom?: Date;
+    readonly publishedTo?: Date;
   }) =>
     [...articlesById.values()]
       .filter((r) => {
         if (!isRecordActive(r) || !r.isPublished || r.publishedAt === null) return false;
+        if (!matchesDateRange(r.publishedAt, params.publishedFrom, params.publishedTo)) {
+          return false;
+        }
         if (params.tag !== undefined && !r.tags.includes(params.tag)) return false;
         if (params.productId !== undefined && !r.relatedProductIds.includes(params.productId)) {
           return false;
@@ -2322,12 +2327,16 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       productId,
       productIds,
       query,
+      publishedFrom,
+      publishedTo,
     }): Promise<readonly ArticleSummaryRow[]> {
       const published = queryPublishedArticles({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
         ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
+        ...(publishedFrom !== undefined ? { publishedFrom } : {}),
+        ...(publishedTo !== undefined ? { publishedTo } : {}),
       });
 
       const filtered = applyDescCursor(published, cursor, (r) => r.publishedAt ?? r.createdAt);
@@ -2335,12 +2344,23 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(filtered.slice(0, limit).map(toArticleSummary));
     },
 
-    listPublishedOffset({ limit, offset, tag, productId, productIds, query }) {
+    listPublishedOffset({
+      limit,
+      offset,
+      tag,
+      productId,
+      productIds,
+      query,
+      publishedFrom,
+      publishedTo,
+    }) {
       const published = queryPublishedArticles({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
         ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
+        ...(publishedFrom !== undefined ? { publishedFrom } : {}),
+        ...(publishedTo !== undefined ? { publishedTo } : {}),
       });
       return Promise.resolve({
         items: published.slice(offset, offset + limit).map(toArticleSummary),
@@ -2360,11 +2380,19 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       status,
       createdFrom,
       createdTo,
+      publishedFrom,
+      publishedTo,
     }): Promise<readonly ArticleSummaryRow[]> {
       const rows = [...articlesById.values()]
         .filter((r) => {
           if (!matchesStatusFilter(r, status)) return false;
           if (!matchesDateRange(r.createdAt, createdFrom, createdTo)) return false;
+          if (
+            (publishedFrom !== undefined || publishedTo !== undefined) &&
+            (r.publishedAt === null || !matchesDateRange(r.publishedAt, publishedFrom, publishedTo))
+          ) {
+            return false;
+          }
           if (isPublished !== undefined && r.isPublished !== isPublished) return false;
           if (authorId !== undefined && r.authorId !== authorId) return false;
           if (tag !== undefined && !r.tags.includes(tag)) return false;
@@ -2400,11 +2428,19 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       status,
       createdFrom,
       createdTo,
+      publishedFrom,
+      publishedTo,
     }) {
       const rows = [...articlesById.values()]
         .filter((r) => {
           if (!matchesStatusFilter(r, status)) return false;
           if (!matchesDateRange(r.createdAt, createdFrom, createdTo)) return false;
+          if (
+            (publishedFrom !== undefined || publishedTo !== undefined) &&
+            (r.publishedAt === null || !matchesDateRange(r.publishedAt, publishedFrom, publishedTo))
+          ) {
+            return false;
+          }
           if (isPublished !== undefined && r.isPublished !== isPublished) return false;
           if (authorId !== undefined && r.authorId !== authorId) return false;
           if (tag !== undefined && !r.tags.includes(tag)) return false;

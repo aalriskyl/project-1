@@ -6,6 +6,7 @@ import { generateId } from '@/lib/auth/id.ts';
 import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
 import {
   assertCursorOrPage,
+  assertValidDateBounds,
   buildCursorPage,
   buildOffsetPage,
   type CursorPage,
@@ -188,12 +189,16 @@ export function createArticlesService(
   return {
     async listPublishedArticles(query: ListArticlesQuery): Promise<CursorPage<ArticleSummary>> {
       assertCursorOrPage(query);
+      assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
+      assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
 
       const filters = {
         ...(query.tag !== undefined ? { tag: query.tag } : {}),
         ...(query.productId !== undefined ? { productId: query.productId } : {}),
         ...(query.productIds !== undefined ? { productIds: query.productIds } : {}),
         ...(query.q !== undefined ? { query: query.q } : {}),
+        ...(query.publishedFrom !== undefined ? { publishedFrom: query.publishedFrom } : {}),
+        ...(query.publishedTo !== undefined ? { publishedTo: query.publishedTo } : {}),
       };
 
       if (query.page !== undefined) {
@@ -277,6 +282,8 @@ export function createArticlesService(
       query: ListAdminArticlesQuery,
     ): Promise<CursorPage<ArticleSummary>> {
       assertAdminUser(actor);
+      assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
+      assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
 
       const filters = {
         ...(query.tag !== undefined ? { tag: query.tag } : {}),
@@ -288,6 +295,8 @@ export function createArticlesService(
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
         ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),
+        ...(query.publishedFrom !== undefined ? { publishedFrom: query.publishedFrom } : {}),
+        ...(query.publishedTo !== undefined ? { publishedTo: query.publishedTo } : {}),
       };
 
       const rawPage = await paginateAdminList({

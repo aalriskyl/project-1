@@ -7,6 +7,8 @@ import {
   CreatedToQuerySchema,
   createCursorPageSchema,
   PublicPaginationQuerySchema,
+  PublishedFromQuerySchema,
+  PublishedToQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { AuthorSummaryRefSchema, CategorySummaryRefSchema } from '@/lib/shared/relations.ts';
@@ -145,6 +147,8 @@ export const ListArticlesQuerySchema = PublicPaginationQuerySchema.extend({
     example: '01936c8e-7f2a-7000-8000-000000000501,01936c8e-7f2a-7000-8000-000000000502',
   }),
   q: SearchQueryParamSchema,
+  publishedFrom: PublishedFromQuerySchema,
+  publishedTo: PublishedToQuerySchema,
 });
 
 export type ListArticlesQuery = z.infer<typeof ListArticlesQuerySchema>;
@@ -183,6 +187,8 @@ export const ListAdminArticlesQuerySchema = AdminPaginationQuerySchema.extend({
   status: StatusFilterQueryParamSchema,
   createdFrom: CreatedFromQuerySchema,
   createdTo: CreatedToQuerySchema,
+  publishedFrom: PublishedFromQuerySchema,
+  publishedTo: PublishedToQuerySchema,
 });
 
 export type ListAdminArticlesQuery = z.infer<typeof ListAdminArticlesQuerySchema>;

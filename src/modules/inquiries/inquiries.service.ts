@@ -156,6 +156,8 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       const filter = {
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.productId !== undefined ? { productId: query.productId } : {}),
+        ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
+        ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),
       };
       return paginateAdminList({
         query,

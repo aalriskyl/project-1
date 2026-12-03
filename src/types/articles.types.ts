@@ -61,24 +61,25 @@ export interface AdminArticlesFilter extends AdminDateListFilter {
   readonly authorId?: string;
   readonly productId?: string;
   readonly productIds?: readonly string[];
+  readonly publishedFrom?: Date;
+  readonly publishedTo?: Date;
+}
+
+export interface PublishedArticlesFilter {
+  readonly tag?: string;
+  readonly productId?: string;
+  readonly productIds?: readonly string[];
+  readonly query?: string;
+  readonly publishedFrom?: Date;
+  readonly publishedTo?: Date;
 }
 
 export interface ArticlesRepository {
   listPublishedCursor(
-    params: CursorListParams & {
-      readonly tag?: string;
-      readonly productId?: string;
-      readonly productIds?: readonly string[];
-      readonly query?: string;
-    },
+    params: CursorListParams & PublishedArticlesFilter,
   ): Promise<readonly ArticleSummaryRow[]>;
   listPublishedOffset(
-    params: OffsetListParams & {
-      readonly tag?: string;
-      readonly productId?: string;
-      readonly productIds?: readonly string[];
-      readonly query?: string;
-    },
+    params: OffsetListParams & PublishedArticlesFilter,
   ): Promise<OffsetListResult<ArticleSummaryRow>>;
   listAdminCursor(
     params: AdminArticlesFilter & CursorListParams,

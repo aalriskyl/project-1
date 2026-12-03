@@ -142,6 +142,7 @@ export const orders = pgTable(
     uniqueIndex('orders_user_idempotency_uidx').on(table.userId, table.idempotencyKey),
     index('orders_user_created_id_idx').on(table.userId, table.createdAt.desc(), table.id.desc()),
     index('orders_status_created_id_idx').on(table.status, table.createdAt.desc(), table.id.desc()),
+    index('orders_created_status_idx').on(table.createdAt, table.status),
     index('orders_created_id_idx').on(table.createdAt.desc(), table.id.desc()),
     index('orders_shipping_zone_id_idx').on(table.shippingZoneId),
   ],

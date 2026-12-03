@@ -69,6 +69,8 @@ const listAdminInquiriesRoute = createRoute({
   path: '/',
   tags: ['Admin - Inquiries'],
   summary: 'Admin: List Inquiries',
+  description:
+    'List pre-order/RFQ inquiries with cursor or numbered `?page=` pagination, `?status=`, `?productId=`, and `?createdFrom=` / `?createdTo=` date range filters.',
   security: [{ BearerAuth: [] }],
   request: { query: ListAdminInquiriesQuerySchema },
   responses: {

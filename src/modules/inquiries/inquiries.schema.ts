@@ -1,6 +1,11 @@
 import { z } from '@hono/zod-openapi';
 import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
-import { AdminPaginationQuerySchema, createCursorPageSchema } from '@/lib/api/pagination.ts';
+import {
+  AdminPaginationQuerySchema,
+  CreatedFromQuerySchema,
+  CreatedToQuerySchema,
+  createCursorPageSchema,
+} from '@/lib/api/pagination.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 
 export const INQUIRY_STATUSES = ['new', 'contacted', 'closed'] as const;
@@ -92,6 +97,8 @@ export const ListAdminInquiriesQuerySchema = AdminPaginationQuerySchema.extend({
     .uuid()
     .optional()
     .openapi({ param: { name: 'productId', in: 'query' } }),
+  createdFrom: CreatedFromQuerySchema,
+  createdTo: CreatedToQuerySchema,
 });
 
 export type ListAdminInquiriesQuery = z.infer<typeof ListAdminInquiriesQuerySchema>;

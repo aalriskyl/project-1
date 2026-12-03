@@ -1,0 +1,4 @@
+$kind: collection
+name: Dashboard
+description: Admin dashboard analytics and operational alerts — overview KPIs with period-over-period % deltas, WIB zero-filled sales time-series and breakdowns, top products & categories, and live operational alerts.
+order: 1500

@@ -57,6 +57,10 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
     const conditions: SQL[] = [
       ...buildStatusFilterConditions(articles, params.status),
       ...buildDateRangeConditions(articles.createdAt, params),
+      ...buildDateRangeConditions(articles.publishedAt, {
+        ...(params.publishedFrom !== undefined ? { createdFrom: params.publishedFrom } : {}),
+        ...(params.publishedTo !== undefined ? { createdTo: params.publishedTo } : {}),
+      }),
     ];
     if (params.isPublished !== undefined) {
       conditions.push(eq(articles.isPublished, params.isPublished));
@@ -93,11 +97,17 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
     readonly productId?: string;
     readonly productIds?: readonly string[];
     readonly query?: string;
+    readonly publishedFrom?: Date;
+    readonly publishedTo?: Date;
   }): SQL[] {
     const conditions: SQL[] = [
       ...activeRecordConditions(articles),
       eq(articles.isPublished, true),
       isNotNull(articles.publishedAt),
+      ...buildDateRangeConditions(articles.publishedAt, {
+        ...(params.publishedFrom !== undefined ? { createdFrom: params.publishedFrom } : {}),
+        ...(params.publishedTo !== undefined ? { createdTo: params.publishedTo } : {}),
+      }),
     ];
 
     if (params.tag !== undefined) {
@@ -132,12 +142,16 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       productId,
       productIds,
       query,
+      publishedFrom,
+      publishedTo,
     }): Promise<readonly ArticleSummaryRow[]> {
       const conditions = buildPublishedFilterConditions({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
         ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
+        ...(publishedFrom !== undefined ? { publishedFrom } : {}),
+        ...(publishedTo !== undefined ? { publishedTo } : {}),
       });
       const cursorCond = buildDescCursorCondition(articles.publishedAt, articles.id, cursor);
       if (cursorCond !== undefined) {
@@ -153,12 +167,23 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
         .limit(limit);
     },
 
-    async listPublishedOffset({ limit, offset, tag, productId, productIds, query }) {
+    async listPublishedOffset({
+      limit,
+      offset,
+      tag,
+      productId,
+      productIds,
+      query,
+      publishedFrom,
+      publishedTo,
+    }) {
       const conditions = buildPublishedFilterConditions({
         ...(tag !== undefined ? { tag } : {}),
         ...(productId !== undefined ? { productId } : {}),
         ...(productIds !== undefined ? { productIds } : {}),
         ...(query !== undefined ? { query } : {}),
+        ...(publishedFrom !== undefined ? { publishedFrom } : {}),
+        ...(publishedTo !== undefined ? { publishedTo } : {}),
       });
       const whereClause = and(...conditions);
 
@@ -192,6 +217,8 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       status,
       createdFrom,
       createdTo,
+      publishedFrom,
+      publishedTo,
     }): Promise<readonly ArticleSummaryRow[]> {
       const conditions = buildAdminFilterConditions({
         ...(tag !== undefined ? { tag } : {}),
@@ -203,6 +230,8 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
         ...(status !== undefined ? { status } : {}),
         ...(createdFrom !== undefined ? { createdFrom } : {}),
         ...(createdTo !== undefined ? { createdTo } : {}),
+        ...(publishedFrom !== undefined ? { publishedFrom } : {}),
+        ...(publishedTo !== undefined ? { publishedTo } : {}),
       });
 
       const cursorCond = buildDescCursorCondition(articles.createdAt, articles.id, cursor);
@@ -231,6 +260,8 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       status,
       createdFrom,
       createdTo,
+      publishedFrom,
+      publishedTo,
     }) {
       const conditions = buildAdminFilterConditions({
         ...(tag !== undefined ? { tag } : {}),
@@ -242,6 +273,8 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
         ...(status !== undefined ? { status } : {}),
         ...(createdFrom !== undefined ? { createdFrom } : {}),
         ...(createdTo !== undefined ? { createdTo } : {}),
+        ...(publishedFrom !== undefined ? { publishedFrom } : {}),
+        ...(publishedTo !== undefined ? { publishedTo } : {}),
       });
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 

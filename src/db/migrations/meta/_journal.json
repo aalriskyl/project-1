@@ -253,6 +253,13 @@
       "when": 1796270429073,
       "tag": "0035_spotty_snowbird",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796279641799,
+      "tag": "0036_bizarre_captain_flint",
+      "breakpoints": true
     }
   ]
 }

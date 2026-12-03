@@ -4544,7 +4544,7 @@
           "Articles"
         ],
         "summary": "List Articles",
-        "description": "List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.",
+        "description": "List published SEO articles with cursor or optional numbered `page` (1..200) pagination, optional `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, `?publishedFrom=` / `?publishedTo=` date range, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.",
         "operationId": "articlesGet",
         "parameters": [
           {
@@ -4629,6 +4629,28 @@
             "required": false,
             "description": "Fuzzy text search query (supports typos and partial substring matches)",
             "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records published on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Filter records published on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "publishedFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records published on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Filter records published on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "publishedTo",
             "in": "query"
           }
         ]
@@ -9334,7 +9356,7 @@
           "Admin - Articles"
         ],
         "summary": "Admin: List Articles",
-        "description": "List articles (active, inactive, and drafts) with cursor or optional numbered `?page=` pagination, `?status=active|inactive`, `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.",
+        "description": "List articles (active, inactive, and drafts) with cursor or optional numbered `?page=` pagination, `?status=active|inactive`, `?tag=`, `?productId=`, `?productIds=uuid1,uuid2`, `?createdFrom=` / `?createdTo=` and `?publishedFrom=` / `?publishedTo=` date ranges, and `?q=` fuzzy search. Each item includes `relatedProductIds` and hydrated `relatedProducts`.",
         "operationId": "adminarticlesGet",
         "parameters": [
           {
@@ -9486,6 +9508,28 @@
             "required": false,
             "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
             "name": "createdTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records published on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Filter records published on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "publishedFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records published on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Filter records published on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "publishedTo",
             "in": "query"
           }
         ]
@@ -10847,6 +10891,7 @@
           "Admin - Inquiries"
         ],
         "summary": "Admin: List Inquiries",
+        "description": "List pre-order/RFQ inquiries with cursor or numbered `?page=` pagination, `?status=`, `?productId=`, and `?createdFrom=` / `?createdTo=` date range filters.",
         "operationId": "admininquiriesGet",
         "parameters": [
           {
@@ -10911,6 +10956,28 @@
             },
             "required": false,
             "name": "productId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdTo",
             "in": "query"
           }
         ]
@@ -13789,6 +13856,638 @@
             "required": true,
             "name": "id",
             "in": "path"
+          }
+        ]
+      }
+    },
+    "/v1/admin/dashboard/overview": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Dashboard overview KPIs and action queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOverviewEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid date range or query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Dashboard"
+        ],
+        "summary": "Admin: Dashboard Overview KPIs & Action Queue",
+        "description": "Returns period-over-period KPI metrics (`grossRevenueIdr`, `netProductRevenueIdr`, `totalDiscountIdr`, `totalShippingIdr`, `paidOrdersCount`, `averageOrderValueIdr`, `newCustomersCount`, `newInquiriesCount`) with `%` deltas plus live operational action-queue counts. Supports `preset` (`7d|30d|90d|12m`, default `30d`) or custom WIB `from`/`to` (max 366 days). Cached 60s in Redis (bypass via `?refresh=true`).",
+        "operationId": "admindashboardGetOverview",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ],
+              "description": "Date preset (`7d`, `30d`, `90d`, `12m`). Defaults to `30d` when `from`/`to` are omitted.",
+              "example": "30d"
+            },
+            "required": false,
+            "description": "Date preset (`7d`, `30d`, `90d`, `12m`). Defaults to `30d` when `from`/`to` are omitted.",
+            "name": "preset",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Custom start date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Custom start date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Custom end date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+              "example": "2026-12-03"
+            },
+            "required": false,
+            "description": "Custom end date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "description": "Set to `true` to bypass the 60s Redis cache and query live data.",
+              "example": "false"
+            },
+            "required": false,
+            "description": "Set to `true` to bypass the 60s Redis cache and query live data.",
+            "name": "refresh",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1000,
+              "default": 5,
+              "description": "Stock count threshold for low-stock product alert count (default 5)",
+              "example": 5
+            },
+            "required": false,
+            "description": "Stock count threshold for low-stock product alert count (default 5)",
+            "name": "lowStockThreshold",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/admin/dashboard/sales": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Sales time-series and breakdowns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSalesEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid date range or granularity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Dashboard"
+        ],
+        "summary": "Admin: Dashboard Sales Time-Series & Breakdowns",
+        "description": "Returns zero-filled WIB (`Asia/Jakarta`) sales time-series (`day`, `week`, or `month` granularity), recognized sales totals, order status distribution, checkout mode breakdown (`instant` vs `quote`), delivery method breakdown (`pickup` vs `truck_delivery`), and voucher usage summary. Cached 60s in Redis (bypass via `?refresh=true`).",
+        "operationId": "admindashboardGetSales",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ],
+              "description": "Date preset (`7d`, `30d`, `90d`, `12m`). Defaults to `30d` when `from`/`to` are omitted.",
+              "example": "30d"
+            },
+            "required": false,
+            "description": "Date preset (`7d`, `30d`, `90d`, `12m`). Defaults to `30d` when `from`/`to` are omitted.",
+            "name": "preset",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Custom start date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Custom start date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Custom end date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+              "example": "2026-12-03"
+            },
+            "required": false,
+            "description": "Custom end date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "description": "Set to `true` to bypass the 60s Redis cache and query live data.",
+              "example": "false"
+            },
+            "required": false,
+            "description": "Set to `true` to bypass the 60s Redis cache and query live data.",
+            "name": "refresh",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week",
+                "month"
+              ],
+              "description": "Time-series bucket granularity (`day`, `week`, `month`). Defaults to `day` for ranges <= 90 days and `month` for longer ranges.",
+              "example": "day"
+            },
+            "required": false,
+            "description": "Time-series bucket granularity (`day`, `week`, `month`). Defaults to `day` for ranges <= 90 days and `month` for longer ranges.",
+            "name": "granularity",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/admin/dashboard/top-products": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Top products and categories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardTopProductsEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Dashboard"
+        ],
+        "summary": "Admin: Dashboard Top Products & Categories",
+        "description": "Returns top-performing products and categories for recognized sales (`paid`, `processing`, `shipped`, `completed`), ranked by `revenue` or `units`, optionally filtered by `productType` (`equipment` or `sparepart`). Cached 60s in Redis (bypass via `?refresh=true`).",
+        "operationId": "admindashboardGetTopProducts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d",
+                "12m"
+              ],
+              "description": "Date preset (`7d`, `30d`, `90d`, `12m`). Defaults to `30d` when `from`/`to` are omitted.",
+              "example": "30d"
+            },
+            "required": false,
+            "description": "Date preset (`7d`, `30d`, `90d`, `12m`). Defaults to `30d` when `from`/`to` are omitted.",
+            "name": "preset",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Custom start date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Custom start date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Custom end date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+              "example": "2026-12-03"
+            },
+            "required": false,
+            "description": "Custom end date (YYYY-MM-DD in Asia/Jakarta or ISO datetime with offset; max range 366 days)",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "description": "Set to `true` to bypass the 60s Redis cache and query live data.",
+              "example": "false"
+            },
+            "required": false,
+            "description": "Set to `true` to bypass the 60s Redis cache and query live data.",
+            "name": "refresh",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10,
+              "description": "Maximum number of top products and categories to return (1..50, default 10)",
+              "example": 10
+            },
+            "required": false,
+            "description": "Maximum number of top products and categories to return (1..50, default 10)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "revenue",
+                "units"
+              ],
+              "default": "revenue",
+              "description": "Rank products and categories by `revenue` (IDR) or `units` sold",
+              "example": "revenue"
+            },
+            "required": false,
+            "description": "Rank products and categories by `revenue` (IDR) or `units` sold",
+            "name": "sortBy",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "equipment",
+                "sparepart"
+              ],
+              "description": "Optional product type filter (`equipment` or `sparepart`)"
+            },
+            "required": false,
+            "description": "Optional product type filter (`equipment` or `sparepart`)",
+            "name": "productType",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/admin/dashboard/alerts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Operational alerts and recent orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardAlertsEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Dashboard"
+        ],
+        "summary": "Admin: Dashboard Operational Alerts & Recent Orders (Live)",
+        "description": "Always-live (uncached) operational feed returning low-stock products (`stock <= lowStockThreshold`), oldest awaiting-quote RFQ orders, newest uncontacted inquiries, and recent orders.",
+        "operationId": "admindashboardGetAlerts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10,
+              "description": "Max rows per operational alert list (1..50, default 10)",
+              "example": 10
+            },
+            "required": false,
+            "description": "Max rows per operational alert list (1..50, default 10)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1000,
+              "default": 5,
+              "description": "Products with stock <= threshold appear in lowStockProducts (default 5)",
+              "example": 5
+            },
+            "required": false,
+            "description": "Products with stock <= threshold appear in lowStockProducts (default 5)",
+            "name": "lowStockThreshold",
+            "in": "query"
           }
         ]
       }
@@ -22132,6 +22831,867 @@
           }
         },
         "additionalProperties": false
+      },
+      "DashboardOverviewEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DashboardOverview"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "DashboardOverview": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/DashboardOverviewPeriod"
+          },
+          "kpis": {
+            "type": "object",
+            "properties": {
+              "grossRevenueIdr": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              },
+              "netProductRevenueIdr": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              },
+              "totalDiscountIdr": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              },
+              "totalShippingIdr": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              },
+              "paidOrdersCount": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              },
+              "averageOrderValueIdr": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              },
+              "newCustomersCount": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              },
+              "newInquiriesCount": {
+                "$ref": "#/components/schemas/DashboardKpiMetric"
+              }
+            },
+            "required": [
+              "grossRevenueIdr",
+              "netProductRevenueIdr",
+              "totalDiscountIdr",
+              "totalShippingIdr",
+              "paidOrdersCount",
+              "averageOrderValueIdr",
+              "newCustomersCount",
+              "newInquiriesCount"
+            ]
+          },
+          "actionQueue": {
+            "type": "object",
+            "properties": {
+              "awaitingQuoteOrders": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "readyToFulfillOrders": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pendingPaymentOrders": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "newInquiries": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "lowStockProducts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiringWarranties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "awaitingQuoteOrders",
+              "readyToFulfillOrders",
+              "pendingPaymentOrders",
+              "newInquiries",
+              "lowStockProducts",
+              "expiringWarranties"
+            ]
+          }
+        },
+        "required": [
+          "period",
+          "kpis",
+          "actionQueue"
+        ]
+      },
+      "DashboardOverviewPeriod": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DashboardPeriod"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "previousFrom": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "previousTo": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "previousFrom",
+              "previousTo"
+            ]
+          }
+        ]
+      },
+      "DashboardPeriod": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "7d",
+              "30d",
+              "90d",
+              "12m",
+              null
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string",
+            "enum": [
+              "Asia/Jakarta"
+            ]
+          }
+        },
+        "required": [
+          "preset",
+          "from",
+          "to",
+          "timezone"
+        ]
+      },
+      "DashboardKpiMetric": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "previous": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deltaPct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Percentage change vs previous period rounded to 2 decimals; `null` when previous is 0 and current > 0.",
+            "example": 14.25
+          }
+        },
+        "required": [
+          "current",
+          "previous",
+          "deltaPct"
+        ]
+      },
+      "DashboardSalesEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DashboardSales"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "DashboardSales": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/DashboardPeriod"
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "grossRevenueIdr": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "netProductRevenueIdr": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalDiscountIdr": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalShippingIdr": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "paidOrdersCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unitsSold": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "grossRevenueIdr",
+              "netProductRevenueIdr",
+              "totalDiscountIdr",
+              "totalShippingIdr",
+              "paidOrdersCount",
+              "unitsSold"
+            ]
+          },
+          "timeSeries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardSalesBucket"
+            }
+          },
+          "byStatus": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "awaiting_quote",
+                    "pending_payment",
+                    "paid",
+                    "processing",
+                    "shipped",
+                    "completed",
+                    "cancelled",
+                    "expired"
+                  ]
+                },
+                "ordersCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "grossRevenueIdr": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "status",
+                "ordersCount",
+                "grossRevenueIdr"
+              ]
+            }
+          },
+          "byCheckoutMode": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "checkoutMode": {
+                  "type": "string",
+                  "enum": [
+                    "instant",
+                    "quote"
+                  ]
+                },
+                "ordersCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "grossRevenueIdr": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "checkoutMode",
+                "ordersCount",
+                "grossRevenueIdr"
+              ]
+            }
+          },
+          "byDeliveryMethod": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "deliveryMethod": {
+                  "type": "string",
+                  "enum": [
+                    "pickup",
+                    "truck_delivery"
+                  ]
+                },
+                "ordersCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "grossRevenueIdr": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "deliveryMethod",
+                "ordersCount",
+                "grossRevenueIdr"
+              ]
+            }
+          },
+          "vouchers": {
+            "type": "object",
+            "properties": {
+              "redemptionsCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalDiscountIdr": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "freeShippingCount": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "redemptionsCount",
+              "totalDiscountIdr",
+              "freeShippingCount"
+            ]
+          }
+        },
+        "required": [
+          "period",
+          "granularity",
+          "totals",
+          "timeSeries",
+          "byStatus",
+          "byCheckoutMode",
+          "byDeliveryMethod",
+          "vouchers"
+        ]
+      },
+      "DashboardSalesBucket": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "example": "2026-12-03"
+          },
+          "grossRevenueIdr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "netProductRevenueIdr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ordersCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unitsSold": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "bucket",
+          "grossRevenueIdr",
+          "netProductRevenueIdr",
+          "ordersCount",
+          "unitsSold"
+        ]
+      },
+      "DashboardTopProductsEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DashboardTopProducts"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "DashboardTopProducts": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/DashboardPeriod"
+          },
+          "sortBy": {
+            "type": "string",
+            "enum": [
+              "revenue",
+              "units"
+            ]
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardTopProductItem"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardTopCategoryItem"
+            }
+          }
+        },
+        "required": [
+          "period",
+          "sortBy",
+          "products",
+          "categories"
+        ]
+      },
+      "DashboardTopProductItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productType": {
+            "type": "string",
+            "enum": [
+              "equipment",
+              "sparepart"
+            ]
+          },
+          "categoryName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unitsSold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ordersCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revenueIdr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currentStock": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "primaryImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "slug",
+          "sku",
+          "productType",
+          "categoryName",
+          "unitsSold",
+          "ordersCount",
+          "revenueIdr",
+          "currentStock",
+          "primaryImageUrl"
+        ]
+      },
+      "DashboardTopCategoryItem": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "categorySlug": {
+            "type": "string"
+          },
+          "unitsSold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ordersCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revenueIdr": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "categoryId",
+          "categoryName",
+          "categorySlug",
+          "unitsSold",
+          "ordersCount",
+          "revenueIdr"
+        ]
+      },
+      "DashboardAlertsEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DashboardAlerts"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "DashboardAlerts": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lowStockThreshold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lowStockProducts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "sku": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "productType": {
+                  "type": "string",
+                  "enum": [
+                    "equipment",
+                    "sparepart"
+                  ]
+                },
+                "stock": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "priceIdr": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "categoryName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "slug",
+                "sku",
+                "productType",
+                "stock",
+                "priceIdr",
+                "categoryName"
+              ]
+            }
+          },
+          "awaitingQuoteOrders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "orderNumber": {
+                  "type": "string"
+                },
+                "deliveryMethod": {
+                  "type": "string",
+                  "enum": [
+                    "pickup",
+                    "truck_delivery"
+                  ]
+                },
+                "subtotalIdr": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "totalWeightKg": {
+                  "type": "string"
+                },
+                "shippingRecipient": {
+                  "type": "string"
+                },
+                "shippingPhone": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "orderNumber",
+                "deliveryMethod",
+                "subtotalIdr",
+                "totalWeightKg",
+                "shippingRecipient",
+                "shippingPhone",
+                "createdAt"
+              ]
+            }
+          },
+          "newInquiries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "productId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "productName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "email",
+                "phone",
+                "productId",
+                "productName",
+                "message",
+                "createdAt"
+              ]
+            }
+          },
+          "recentOrders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "orderNumber": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "awaiting_quote",
+                    "pending_payment",
+                    "paid",
+                    "processing",
+                    "shipped",
+                    "completed",
+                    "cancelled",
+                    "expired"
+                  ]
+                },
+                "checkoutMode": {
+                  "type": "string",
+                  "enum": [
+                    "instant",
+                    "quote"
+                  ]
+                },
+                "deliveryMethod": {
+                  "type": "string",
+                  "enum": [
+                    "pickup",
+                    "truck_delivery"
+                  ]
+                },
+                "totalIdr": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shippingRecipient": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "orderNumber",
+                "status",
+                "checkoutMode",
+                "deliveryMethod",
+                "totalIdr",
+                "shippingRecipient",
+                "createdAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "lowStockThreshold",
+          "lowStockProducts",
+          "awaitingQuoteOrders",
+          "newInquiries",
+          "recentOrders"
+        ]
       },
       "WarrantyCursorPage": {
         "type": "object",

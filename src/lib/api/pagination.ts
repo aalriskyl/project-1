@@ -27,11 +27,7 @@ function parseDateBound(raw: string, bound: 'start' | 'end'): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function createDateBoundQuerySchema(
-  name: 'createdFrom' | 'createdTo',
-  bound: 'start' | 'end',
-  description: string,
-) {
+function createDateBoundQuerySchema(name: string, bound: 'start' | 'end', description: string) {
   return z
     .string()
     .trim()
@@ -64,24 +60,44 @@ export const CreatedToQuerySchema = createDateBoundQuerySchema(
   'Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime',
 );
 
+export const PublishedFromQuerySchema = createDateBoundQuerySchema(
+  'publishedFrom',
+  'start',
+  'Filter records published on or after this ISO 8601 date (YYYY-MM-DD) or datetime',
+);
+
+export const PublishedToQuerySchema = createDateBoundQuerySchema(
+  'publishedTo',
+  'end',
+  'Filter records published on or before this ISO 8601 date (YYYY-MM-DD) or datetime',
+);
+
 export interface DateRangeFilter {
   readonly createdFrom?: Date;
   readonly createdTo?: Date;
+}
+
+export function assertValidDateBounds(
+  from: Date | undefined,
+  to: Date | undefined,
+  fromFieldName: string,
+  toFieldName: string,
+): void {
+  if (from !== undefined && to !== undefined && from.getTime() > to.getTime()) {
+    throw new ValidationError('Invalid date range', [
+      {
+        field: fromFieldName,
+        message: `${fromFieldName} must be less than or equal to ${toFieldName}`,
+      },
+    ]);
+  }
 }
 
 export function assertValidDateRange(query: {
   readonly createdFrom?: Date | undefined;
   readonly createdTo?: Date | undefined;
 }): void {
-  if (
-    query.createdFrom !== undefined &&
-    query.createdTo !== undefined &&
-    query.createdFrom.getTime() > query.createdTo.getTime()
-  ) {
-    throw new ValidationError('Invalid date range', [
-      { field: 'createdFrom', message: 'createdFrom must be less than or equal to createdTo' },
-    ]);
-  }
+  assertValidDateBounds(query.createdFrom, query.createdTo, 'createdFrom', 'createdTo');
 }
 
 export const CursorPaginationQuerySchema = z.object({
