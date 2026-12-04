@@ -2,6 +2,7 @@ $kind: http-request
 method: POST
 url: '{{baseUrl}}/v1/admin/brands'
 order: 2200
+description: 'Create a brand. Run the Media folder flow first (folder: "brands") to populate {{uploadedPublicUrl}}, or set logoUrl to null.'
 headers:
   - key: Content-Type
     value: application/json
@@ -11,6 +12,7 @@ body:
     {
       "name": "Donaldson",
       "scope": "sparepart",
+      "logoUrl": "{{uploadedPublicUrl}}",
       "description": "Industrial filtration and OEM replacement spare parts.",
       "sortOrder": 10,
       "status": "active"

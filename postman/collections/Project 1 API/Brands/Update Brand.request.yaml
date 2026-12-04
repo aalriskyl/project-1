@@ -2,6 +2,7 @@ $kind: http-request
 method: PATCH
 url: '{{baseUrl}}/v1/admin/brands/:id'
 order: 2300
+description: 'Update a brand. Set logoUrl to {{uploadedPublicUrl}} (after uploading with folder: "brands") or null to remove.'
 headers:
   - key: Content-Type
     value: application/json
@@ -14,6 +15,7 @@ body:
   content: |-
     {
       "scope": "both",
+      "logoUrl": "{{uploadedPublicUrl}}",
       "sortOrder": 5,
       "status": "active"
     }
