@@ -102,6 +102,10 @@ export async function seedDatabase(
                 email: process.env['SEED_SUPERADMIN_EMAIL'] ?? 'superadmin@pelangi.com',
                 password: process.env['SEED_SUPERADMIN_PASSWORD'] ?? '123',
               },
+              devAdmin: {
+                email: process.env['SEED_DEV_ADMIN_EMAIL'] ?? 'admin@admin.com',
+                password: process.env['SEED_DEV_ADMIN_PASSWORD'] ?? 'admin123',
+              },
             }
           : {}),
       })
@@ -154,7 +158,9 @@ if (import.meta.main) {
       console.log('\nSeeded Tsuzumi Japan dataset (idempotent):', JSON.stringify(summary));
       if (selected.has('users')) {
         const superAdminEmail = process.env['SEED_SUPERADMIN_EMAIL'] ?? 'superadmin@pelangi.com';
+        const devAdminEmail = process.env['SEED_DEV_ADMIN_EMAIL'] ?? 'admin@admin.com';
         console.log(`  Superadmin:     ${superAdminEmail} (dev-only)`);
+        console.log(`  Dev Admin:      ${devAdminEmail} (dev-only)`);
         console.log(`  Admin login:    ${adminEmail} (env SEED_ADMIN_PASSWORD or dev default)`);
         console.log(`  Customer login: ${customerEmail} (env SEED_USER_PASSWORD or dev default)`);
       }

@@ -24,6 +24,10 @@ export interface SeedUsersOptions {
     readonly email: string;
     readonly password: string;
   };
+  readonly devAdmin?: {
+    readonly email: string;
+    readonly password: string;
+  };
 }
 
 async function ensureUser(database: Database, spec: SeedUserSpec): Promise<string> {
@@ -48,8 +52,50 @@ async function ensureUser(database: Database, spec: SeedUserSpec): Promise<strin
     phone: spec.phone,
     address: spec.address,
     role: spec.role,
+    emailVerifiedAt: new Date(),
   });
   return id;
+}
+
+export interface SeedAdminUserOptions {
+  readonly email: string;
+  readonly password: string;
+  readonly displayName?: string;
+}
+
+/**
+ * Idempotently ensures a verified admin account exists for the given email.
+ * If the account already exists, it preserves the existing row and returns its ID.
+ */
+export async function seedAdminUser(
+  database: Database,
+  options: SeedAdminUserOptions,
+): Promise<{ readonly id: string; readonly email: string; readonly created: boolean }> {
+  const normalizedEmail = options.email.trim().toLowerCase();
+  const [existing] = await database
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, normalizedEmail))
+    .limit(1);
+
+  if (existing !== undefined) {
+    return { id: existing.id, email: normalizedEmail, created: false };
+  }
+
+  const id = generateId();
+  const passwordHash = await hashPassword(options.password);
+  await database.insert(users).values({
+    id,
+    email: normalizedEmail,
+    passwordHash,
+    displayName: options.displayName ?? 'Admin',
+    phone: null,
+    address: null,
+    role: 'admin',
+    isActive: true,
+    emailVerifiedAt: new Date(),
+  });
+  return { id, email: normalizedEmail, created: true };
 }
 
 /**
@@ -94,6 +140,17 @@ export async function seedUsers(
       displayName: 'Pelangi Superadmin',
       phone: '+628111000001',
       address: 'Jl. Pangeran Jayakarta No. 129, Jakarta Pusat',
+      role: 'admin',
+    });
+    count += 1;
+  }
+  if (options.devAdmin !== undefined) {
+    await ensureUser(database, {
+      email: options.devAdmin.email,
+      password: options.devAdmin.password,
+      displayName: 'Admin',
+      phone: null,
+      address: null,
       role: 'admin',
     });
     count += 1;

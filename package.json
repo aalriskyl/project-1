@@ -18,6 +18,7 @@
     "db:generate": "bun --bun drizzle-kit generate",
     "db:migrate": "bun --bun drizzle-kit migrate",
     "db:seed": "bun run src/db/seed.ts",
+    "db:seed:admin": "bun run src/db/seed-admin.ts",
     "db:seed:tsuzumi": "bun run src/db/seed-tsuzumi.ts",
     "db:seed:tsuzumi:remote": "bun run src/db/seed-tsuzumi.ts --remote",
     "db:seed:regions": "bun run src/db/seed-regions.ts",
