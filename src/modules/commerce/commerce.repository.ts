@@ -811,6 +811,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
     },
 
     async expireOverdueOrders(now, orphanOrderTtlMs, batchLimit = 50): Promise<number> {
+      const nowIso = now.toISOString();
       const orphanCutoff = new Date(now.getTime() - orphanOrderTtlMs);
       return db.transaction(async (tx) => {
         const candidateRows = await tx
@@ -824,7 +825,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
                   select 1 from ${paymentTransactions} pt
                   where pt.order_id = ${orders.id}
                     and pt.status = 'pending'
-                    and pt.expires_at <= ${now}
+                    and pt.expires_at <= ${nowIso}::timestamptz
                 )`,
                 and(
                   lte(orders.updatedAt, orphanCutoff),
@@ -832,7 +833,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
                     select 1 from ${paymentTransactions} pt
                     where pt.order_id = ${orders.id}
                       and pt.status = 'pending'
-                      and pt.expires_at > ${now}
+                      and pt.expires_at > ${nowIso}::timestamptz
                   )`,
                 ),
               ),

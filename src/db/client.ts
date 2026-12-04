@@ -33,11 +33,19 @@ function resolveSslMode(databaseUrl: string, nodeEnv: string): 'require' | false
   return false;
 }
 
+const DB_QUERY_TIMEOUT_SEC = Math.max(1, Math.ceil(env.REQUEST_TIMEOUT_MS / 1_000));
+
 export const queryClient: Sql = postgres(env.DATABASE_URL, {
   prepare: false,
+  // Supavisor transaction pooler (:6543) does not support PostgreSQL wire-protocol
+  // pipelining; postgres@4 defaults to max_pipeline=100, which wedges backend slots
+  // in ClientRead under concurrent queries (e.g. Promise.all).
+  max_pipeline: 1,
   max: env.DB_POOL_MAX,
   idle_timeout: env.DB_IDLE_TIMEOUT_SEC,
   connect_timeout: env.DB_CONNECT_TIMEOUT_SEC,
+  query_timeout: DB_QUERY_TIMEOUT_SEC,
+  queue_timeout: DB_QUERY_TIMEOUT_SEC,
   ssl: resolveSslMode(env.DATABASE_URL, env.NODE_ENV),
   onnotice: false,
   // Direct/session Postgres connections honor these startup GUCs; Supavisor transaction mode
