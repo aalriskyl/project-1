@@ -24,6 +24,8 @@
     "db:seed:regions": "bun run src/db/seed-regions.ts",
     "db:seed:regions:remote": "bun run src/db/seed-regions.ts --remote",
     "db:refresh": "bun run src/db/refresh.ts",
+    "db:delete-non-admins": "bun run src/db/delete-non-admin-users.ts",
+    "db:delete-non-admins:dry": "bun run src/db/delete-non-admin-users.ts -- --dry-run",
     "db:studio": "bun --bun drizzle-kit studio",
     "docs:openapi": "bun --preload ./src/test/setup.ts scripts/export-openapi.ts",
     "docs:check": "bun --preload ./src/test/setup.ts scripts/export-openapi.ts --check",
