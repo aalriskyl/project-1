@@ -609,7 +609,8 @@ export function createAuthRepository(db: Database): AuthRepository {
         const [updatedUser] = await tx
           .update(users)
           .set({
-            emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, ${now})`,
+            // Raw SQL parameters bypass Drizzle's timestamp column encoder.
+            emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, ${now.toISOString()}::timestamptz)`,
             updatedAt: now,
           })
           .where(

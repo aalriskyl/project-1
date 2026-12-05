@@ -100,7 +100,7 @@ function sanitizeSerializedError(
  */
 export function serializeSafeError(err: unknown, depth: number = 0): Record<string, unknown> {
   if (err instanceof Error) {
-    const serialized = pino.stdSerializers.err(err) as Record<string, unknown>;
+    const serialized = pino.stdSerializers.errWithCause(err) as Record<string, unknown>;
     return sanitizeSerializedError(serialized, depth);
   }
   if (err !== null && typeof err === 'object') {

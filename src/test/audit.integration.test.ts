@@ -9,6 +9,7 @@ import { createRedisCache } from '@/lib/cache/cache.ts';
 import type { Database } from '@/db/client.ts';
 import * as schema from '@/db/schema/index.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { hashTokenSha256 } from '@/lib/auth/crypto.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createRedisRateLimitStore } from '@/lib/integrations/redis-rate-limit.ts';
 import type { StorageProvider } from '@/lib/integrations/storage.ts';
@@ -95,6 +96,51 @@ async function withFixture(run: (fixture: Fixture) => Promise<void>): Promise<vo
 }
 
 describe.skipIf(!databaseUrl)('Audit regressions against real local PostgreSQL', () => {
+  test('verifies email using a driver-safe timestamp and consumes verification tokens once', async () => {
+    await withFixture(async ({ db, actor }) => {
+      const repo = createAuthRepository(db);
+      const now = new Date('2026-12-05T00:00:00.123Z');
+      const verificationHash = hashTokenSha256(generateId());
+      await repo.createEmailVerificationToken({
+        id: generateId(),
+        userId: actor.id,
+        tokenHash: verificationHash,
+        expiresAt: new Date(now.getTime() + 60000),
+      });
+      const input = {
+        tokenHash: verificationHash,
+        now,
+        refreshToken: {
+          id: generateId(),
+          familyId: generateId(),
+          tokenHash: hashTokenSha256(generateId()),
+          expiresAt: new Date(now.getTime() + 3600000),
+        },
+      };
+      const verified = await repo.consumeEmailVerificationTokenAndCreateSession(input);
+      expect(verified?.emailVerifiedAt?.toISOString()).toBe(now.toISOString());
+      expect(await repo.consumeEmailVerificationTokenAndCreateSession(input)).toBeNull();
+      const secondHash = hashTokenSha256(generateId());
+      await repo.createEmailVerificationToken({
+        id: generateId(),
+        userId: actor.id,
+        tokenHash: secondHash,
+        expiresAt: new Date(now.getTime() + 60000),
+      });
+      const repeated = await repo.consumeEmailVerificationTokenAndCreateSession({
+        tokenHash: secondHash,
+        now: new Date(now.getTime() + 1000),
+        refreshToken: {
+          ...input.refreshToken,
+          id: generateId(),
+          familyId: generateId(),
+          tokenHash: hashTokenSha256(generateId()),
+        },
+      });
+      expect(repeated?.emailVerifiedAt?.toISOString()).toBe(now.toISOString());
+    });
+  });
+
   test('enforces media completion and keeps inline references through real HTTP repositories', async () => {
     await withFixture(async ({ db, actor }) => {
       const catalogRepo = createCatalogRepository(db),
