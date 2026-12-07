@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createApp } from '@/app.ts';
 import type { InquiryRow } from '@/db/schema/inquiries.ts';
+import type { ProductRow } from '@/db/schema/products.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
@@ -43,7 +44,13 @@ class FakeInquiriesRepository implements InquiriesRepository {
 
   private matchesFilter(row: InquiryRow, filter?: InquiryListFilter): boolean {
     if (filter?.status !== undefined && row.status !== filter.status) return false;
-    if (filter?.productId !== undefined && row.productId !== filter.productId) return false;
+    if (
+      filter?.productId !== undefined &&
+      row.productId !== filter.productId &&
+      !row.items.some((item) => item.productId === filter.productId)
+    ) {
+      return false;
+    }
     if (
       filter?.createdFrom !== undefined &&
       row.createdAt.getTime() < filter.createdFrom.getTime()
@@ -131,7 +138,7 @@ async function setup() {
   const repo = new FakeInquiriesRepository();
   const inquiryService = createInquiriesService({
     inquiriesRepo: repo,
-    productsRepo: { findActiveByIds: () => Promise.resolve([]) },
+    productsRepo: store.productsRepo,
   });
   const token = (await signAccessToken(admin)).token;
   store.seedUser({
@@ -154,7 +161,7 @@ async function setup() {
     inquiryService,
     checkReadiness: () => Promise.resolve(true),
   });
-  return { testApp, repo, token, userToken };
+  return { testApp, store, repo, token, userToken };
 }
 
 const body = {
@@ -302,6 +309,7 @@ describe('Inquiries module', () => {
       repo.rows.set(id, {
         id,
         productId: null,
+        items: [],
         name: 'Buyer',
         email: 'buyer@example.com',
         phone: null,
@@ -343,5 +351,298 @@ describe('Inquiries module', () => {
       { headers },
     );
     expect(reversedRes.status).toBe(422);
+  });
+
+  test('snapshots multi-product items with quantities, specs, and prices, supports legacy productId, and exposes GET /v1/admin/inquiries/:id', async () => {
+    const store = createInMemoryDatastore();
+    store.seedUser({
+      id: admin.id,
+      email: admin.email,
+      passwordHash: 'hash',
+      displayName: 'Admin',
+      role: 'admin' as UserRole,
+    });
+    const token = (await signAccessToken(admin)).token;
+    const repo = new FakeInquiriesRepository();
+
+    const p1Id = '01936c8e-7f2a-7000-8000-000000000201';
+    const p2Id = '01936c8e-7f2a-7000-8000-000000000202';
+    const missingId = '01936c8e-7f2a-7000-8000-000000000299';
+    const now = new Date();
+
+    const catalog = new Map<string, ProductRow>([
+      [
+        p1Id,
+        {
+          id: p1Id,
+          categoryId: '01936c8e-7f2a-7000-8000-000000000101',
+          brandId: null,
+          brandSlug: 'tsuzumi',
+          name: 'Tsuzumi TDG 10000S',
+          slug: 'tsuzumi-tdg-10000s',
+          sku: 'TSZ-TDG10000S',
+          productType: 'equipment',
+          descriptionMd: null,
+          metaTitle: null,
+          metaDescription: null,
+          focusKeyword: null,
+          canonicalUrl: null,
+          noIndex: false,
+          ogImageUrl: null,
+          priceIdr: 25_000_000,
+          requiresQuote: false,
+          stock: 10,
+          isFeatured: false,
+          isActive: true,
+          primaryImageUrl: 'https://cdn.example.com/tdg10000s.webp',
+          media: [],
+          specs: { rated_power_kva: 10, silent_canopy: true },
+          customSpecs: [{ label: 'Engine', value: 'Tsuzumi Diesel', unit: '4-stroke' }],
+          lengthCm: null,
+          widthCm: null,
+          heightCm: null,
+          weightKg: null,
+          ratingAvg: '0.00',
+          reviewCount: 0,
+          searchVector: '',
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        },
+      ],
+      [
+        p2Id,
+        {
+          id: p2Id,
+          categoryId: '01936c8e-7f2a-7000-8000-000000000101',
+          brandId: null,
+          brandSlug: 'perkins',
+          name: 'Perkins 100 kVA Silent',
+          slug: 'perkins-100-kva-silent',
+          sku: 'PRK-100S',
+          productType: 'equipment',
+          descriptionMd: null,
+          metaTitle: null,
+          metaDescription: null,
+          focusKeyword: null,
+          canonicalUrl: null,
+          noIndex: false,
+          ogImageUrl: null,
+          priceIdr: 180_000_000,
+          requiresQuote: true,
+          stock: 2,
+          isFeatured: true,
+          isActive: true,
+          primaryImageUrl: null,
+          media: [],
+          specs: { rated_power_kva: 100, voltage: '380V' },
+          customSpecs: [],
+          lengthCm: null,
+          widthCm: null,
+          heightCm: null,
+          weightKg: null,
+          ratingAvg: '0.00',
+          reviewCount: 0,
+          searchVector: '',
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        },
+      ],
+    ]);
+
+    const inquiryService = createInquiriesService({
+      inquiriesRepo: repo,
+      productsRepo: {
+        findActiveByIds: (ids) =>
+          Promise.resolve(
+            ids
+              .map((id) => catalog.get(id))
+              .filter((row): row is NonNullable<typeof row> => row !== undefined),
+          ),
+      },
+    });
+
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      inquiryService,
+      checkReadiness: () => Promise.resolve(true),
+    });
+
+    // 1. Multi-product RFQ with quantities
+    const multiRes = await testApp.request('/v1/inquiries', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'rfq-multi-products-001',
+      },
+      body: JSON.stringify({
+        ...body,
+        items: [
+          { productId: p1Id, quantity: 2 },
+          { productId: p2Id, quantity: 1 },
+        ],
+      }),
+    });
+    expect(multiRes.status).toBe(201);
+    const multiJson = (await multiRes.json()) as {
+      data: {
+        id: string;
+        productId: string | null;
+        estimatedTotalIdr: number;
+        items: {
+          productId: string;
+          name: string;
+          sku: string | null;
+          quantity: number;
+          unitPriceIdr: number;
+          lineTotalIdr: number;
+          requiresQuote: boolean;
+          specs: Record<string, string | number | boolean>;
+          customSpecs: { label: string; value: string; unit?: string }[];
+        }[];
+      };
+    };
+    expect(multiJson.data.productId).toBe(p1Id);
+    expect(multiJson.data.estimatedTotalIdr).toBe(230_000_000);
+    expect(multiJson.data.items).toHaveLength(2);
+    expect(multiJson.data.items[0]).toMatchObject({
+      productId: p1Id,
+      name: 'Tsuzumi TDG 10000S',
+      sku: 'TSZ-TDG10000S',
+      quantity: 2,
+      unitPriceIdr: 25_000_000,
+      lineTotalIdr: 50_000_000,
+      requiresQuote: false,
+      specs: { rated_power_kva: 10, silent_canopy: true },
+      customSpecs: [{ label: 'Engine', value: 'Tsuzumi Diesel', unit: '4-stroke' }],
+    });
+    expect(multiJson.data.items[1]).toMatchObject({
+      productId: p2Id,
+      quantity: 1,
+      unitPriceIdr: 180_000_000,
+      lineTotalIdr: 180_000_000,
+      requiresQuote: true,
+      specs: { rated_power_kva: 100, voltage: '380V' },
+    });
+
+    // 2. Idempotency conflict if quantity changes under same Idempotency-Key
+    const conflictRes = await testApp.request('/v1/inquiries', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'rfq-multi-products-001',
+      },
+      body: JSON.stringify({
+        ...body,
+        items: [
+          { productId: p1Id, quantity: 3 },
+          { productId: p2Id, quantity: 1 },
+        ],
+      }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    // 3. Mutate catalog price after submission — admin GET /:id still reflects original snapshot
+    const p1 = catalog.get(p1Id);
+    if (p1 !== undefined) p1.priceIdr = 99_000_000;
+
+    const adminHeaders = { Authorization: `Bearer ${token}` };
+    const detailRes = await testApp.request(`/v1/admin/inquiries/${multiJson.data.id}`, {
+      headers: adminHeaders,
+    });
+    expect(detailRes.status).toBe(200);
+    const detailJson = (await detailRes.json()) as {
+      data: { estimatedTotalIdr: number; items: { unitPriceIdr: number }[] };
+    };
+    expect(detailJson.data.items[0]?.unitPriceIdr).toBe(25_000_000);
+    expect(detailJson.data.estimatedTotalIdr).toBe(230_000_000);
+
+    // 4. Filter by second product ID matches inside items
+    const filterRes = await testApp.request(`/v1/admin/inquiries?productId=${p2Id}`, {
+      headers: adminHeaders,
+    });
+    expect(filterRes.status).toBe(200);
+    const filterJson = (await filterRes.json()) as { data: { id: string }[] };
+    expect(filterJson.data.map((r) => r.id)).toEqual([multiJson.data.id]);
+
+    // 5. Legacy productId shortcut populates items with quantity: 1
+    const legacyRes = await testApp.request('/v1/inquiries', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'rfq-legacy-single-001',
+      },
+      body: JSON.stringify({ ...body, productId: p2Id }),
+    });
+    expect(legacyRes.status).toBe(201);
+    const legacyJson = (await legacyRes.json()) as {
+      data: { items: { productId: string; quantity: number; unitPriceIdr: number }[] };
+    };
+    expect(legacyJson.data.items).toHaveLength(1);
+    expect(legacyJson.data.items[0]).toMatchObject({
+      productId: p2Id,
+      quantity: 1,
+      unitPriceIdr: 180_000_000,
+    });
+
+    // 6. Negative paths: 404 unknown product, 422 duplicate productId, 422 both productId + items, 404 unknown inquiry ID
+    expect(
+      (
+        await testApp.request('/v1/inquiries', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': 'rfq-missing-prod-001',
+          },
+          body: JSON.stringify({ ...body, items: [{ productId: missingId, quantity: 1 }] }),
+        })
+      ).status,
+    ).toBe(404);
+
+    expect(
+      (
+        await testApp.request('/v1/inquiries', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': 'rfq-dup-prod-001',
+          },
+          body: JSON.stringify({
+            ...body,
+            items: [
+              { productId: p1Id, quantity: 1 },
+              { productId: p1Id, quantity: 2 },
+            ],
+          }),
+        })
+      ).status,
+    ).toBe(422);
+
+    expect(
+      (
+        await testApp.request('/v1/inquiries', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': 'rfq-both-fields-001',
+          },
+          body: JSON.stringify({
+            ...body,
+            productId: p1Id,
+            items: [{ productId: p2Id, quantity: 1 }],
+          }),
+        })
+      ).status,
+    ).toBe(422);
+
+    expect(
+      (
+        await testApp.request(`/v1/admin/inquiries/${missingId}`, {
+          headers: adminHeaders,
+        })
+      ).status,
+    ).toBe(404);
   });
 });

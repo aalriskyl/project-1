@@ -14,7 +14,12 @@ body:
   type: json
   content: |-
     {
-      "productId": null,
+      "items": [
+        {
+          "productId": "{{productId}}",
+          "quantity": 2
+        }
+      ],
       "name": "Andi Saputra",
       "email": "andi@example.com",
       "phone": "+628123456789",

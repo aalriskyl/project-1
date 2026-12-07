@@ -11198,6 +11198,112 @@
       }
     },
     "/v1/admin/inquiries/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Inquiry detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InquiryDetailEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Inquiry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid inquiry UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Inquiries"
+        ],
+        "summary": "Admin: Get Inquiry by ID",
+        "description": "Fetch a single inquiry with full contact details and snapshotted product items (quantities, specifications, and prices).",
+        "operationId": "admininquiriesGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
       "patch": {
         "responses": {
           "200": {
@@ -19257,6 +19363,17 @@
             ],
             "format": "uuid"
           },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InquiryItem"
+            }
+          },
+          "estimatedTotalIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 50000000
+          },
           "status": {
             "$ref": "#/components/schemas/InquiryStatus"
           },
@@ -19268,8 +19385,116 @@
         "required": [
           "id",
           "productId",
+          "items",
+          "estimatedTotalIdr",
           "status",
           "createdAt"
+        ]
+      },
+      "InquiryItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Tsuzumi TDG 10000S"
+          },
+          "slug": {
+            "type": "string",
+            "example": "tsuzumi-tdg-10000s"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "TSZ-TDG10000S"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 2
+          },
+          "unitPriceIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 25000000
+          },
+          "lineTotalIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 50000000
+          },
+          "requiresQuote": {
+            "type": "boolean",
+            "example": false
+          },
+          "specs": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "example": {
+              "rated_power_kva": 30,
+              "voltage": "380V"
+            }
+          },
+          "customSpecs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InquiryCustomSpec"
+            }
+          },
+          "primaryImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "slug",
+          "sku",
+          "quantity",
+          "unitPriceIdr",
+          "lineTotalIdr",
+          "requiresQuote",
+          "specs",
+          "customSpecs",
+          "primaryImageUrl"
+        ]
+      },
+      "InquiryCustomSpec": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
         ]
       },
       "InquiryStatus": {
@@ -19288,7 +19513,17 @@
               "string",
               "null"
             ],
-            "format": "uuid"
+            "format": "uuid",
+            "deprecated": true,
+            "description": "Legacy single-product shortcut (quantity defaults to 1). Prefer `items` for multi-product quantities."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateInquiryItem"
+            },
+            "maxItems": 50,
+            "description": "List of requested products and quantities. Product specifications and prices are snapshotted server-side."
           },
           "name": {
             "type": "string",
@@ -19321,6 +19556,27 @@
           "name",
           "email",
           "message"
+        ],
+        "additionalProperties": false
+      },
+      "CreateInquiryItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000201"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "default": 1,
+            "example": 2
+          }
+        },
+        "required": [
+          "productId"
         ],
         "additionalProperties": false
       },

@@ -5324,7 +5324,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"productId\": null,\n  \"name\": \"Andi Saputra\",\n  \"email\": \"andi@example.com\",\n  \"phone\": \"+628123456789\",\n  \"message\": \"Saya ingin penawaran harga genset 30 kVA untuk proyek industri.\"\n}",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"name\": \"Andi Saputra\",\n  \"email\": \"andi@example.com\",\n  \"phone\": \"+628123456789\",\n  \"message\": \"Saya ingin penawaran harga genset 30 kVA untuk proyek industri.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5424,6 +5424,53 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Inquiry By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns inquiry detail with items', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.items).to.be.an('array');",
+                  "  pm.expect(json.data.estimatedTotalIdr).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/inquiries/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "inquiries",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{inquiryId}}",
+                  "description": "Inquiry UUIDv7"
+                }
+              ]
+            },
+            "description": "Fetch a single inquiry with full contact details and snapshotted product items (quantities, specifications, and prices)."
           },
           "response": []
         },

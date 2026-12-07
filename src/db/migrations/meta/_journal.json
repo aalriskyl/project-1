@@ -260,6 +260,13 @@
       "when": 1796279641799,
       "tag": "0036_bizarre_captain_flint",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796615189149,
+      "tag": "0037_yielding_lucky_pierre",
+      "breakpoints": true
     }
   ]
 }

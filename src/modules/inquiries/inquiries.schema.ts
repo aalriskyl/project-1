@@ -29,9 +29,54 @@ export const CreateInquiryHeadersSchema = z
   })
   .openapi('CreateInquiryHeaders');
 
+export const CreateInquiryItemSchema = z
+  .strictObject({
+    productId: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000201' }),
+    quantity: z.number().int().min(1).max(10_000).default(1).openapi({ example: 2 }),
+  })
+  .openapi('CreateInquiryItem');
+
+export type CreateInquiryItem = z.infer<typeof CreateInquiryItemSchema>;
+
+export const InquiryCustomSpecSchema = z
+  .object({
+    label: z.string(),
+    value: z.string(),
+    unit: z.string().optional(),
+  })
+  .openapi('InquiryCustomSpec');
+
+export const InquiryItemSchema = z
+  .object({
+    productId: z.uuid(),
+    name: z.string().openapi({ example: 'Tsuzumi TDG 10000S' }),
+    slug: z.string().openapi({ example: 'tsuzumi-tdg-10000s' }),
+    sku: z.string().nullable().openapi({ example: 'TSZ-TDG10000S' }),
+    quantity: z.number().int().min(1).openapi({ example: 2 }),
+    unitPriceIdr: z.number().int().nonnegative().openapi({ example: 25_000_000 }),
+    lineTotalIdr: z.number().int().nonnegative().openapi({ example: 50_000_000 }),
+    requiresQuote: z.boolean().openapi({ example: false }),
+    specs: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+      .openapi({ example: { rated_power_kva: 30, voltage: '380V' } }),
+    customSpecs: z.array(InquiryCustomSpecSchema),
+    primaryImageUrl: z.string().nullable(),
+  })
+  .openapi('InquiryItem');
+
+export type InquiryItem = z.infer<typeof InquiryItemSchema>;
+
 export const CreateInquiryBodySchema = z
   .strictObject({
-    productId: z.uuid().nullable().optional(),
+    productId: z.uuid().nullable().optional().openapi({
+      deprecated: true,
+      description:
+        'Legacy single-product shortcut (quantity defaults to 1). Prefer `items` for multi-product quantities.',
+    }),
+    items: z.array(CreateInquiryItemSchema).max(50).optional().openapi({
+      description:
+        'List of requested products and quantities. Product specifications and prices are snapshotted server-side.',
+    }),
     name: z.string().trim().min(2).max(120).openapi({ example: 'Andi Saputra' }),
     email: z.email().max(254).openapi({ example: 'andi@example.com' }),
     phone: z
@@ -48,6 +93,31 @@ export const CreateInquiryBodySchema = z
       .max(5_000)
       .openapi({ example: 'Saya ingin penawaran harga untuk genset 30 kVA.' }),
   })
+  .superRefine((data, ctx) => {
+    const hasItems = data.items !== undefined && data.items.length > 0;
+    if (data.productId !== undefined && data.productId !== null && hasItems) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['items'],
+        message: 'Provide either items or legacy productId, not both',
+      });
+    }
+    if (data.items !== undefined) {
+      const seen = new Set<string>();
+      for (let i = 0; i < data.items.length; i += 1) {
+        const item = data.items[i];
+        if (item === undefined) continue;
+        if (seen.has(item.productId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['items', i, 'productId'],
+            message: 'Duplicate productId in items; combine quantities instead',
+          });
+        }
+        seen.add(item.productId);
+      }
+    }
+  })
   .openapi('CreateInquiryBody');
 
 export type CreateInquiryBody = z.infer<typeof CreateInquiryBodySchema>;
@@ -59,6 +129,8 @@ export const InquiryReceiptSchema = z
   .object({
     id: z.uuid(),
     productId: z.uuid().nullable(),
+    items: z.array(InquiryItemSchema),
+    estimatedTotalIdr: z.number().int().nonnegative().openapi({ example: 50_000_000 }),
     status: InquiryStatusSchema,
     createdAt: z.iso.datetime(),
   })

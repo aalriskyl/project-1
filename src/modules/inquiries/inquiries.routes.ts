@@ -97,6 +97,43 @@ const InquiryIdParamSchema = z.object({
   id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }),
 });
 
+const getAdminInquiryByIdRoute = createRoute({
+  method: 'get',
+  path: '/{id}',
+  tags: ['Admin - Inquiries'],
+  summary: 'Admin: Get Inquiry by ID',
+  description:
+    'Fetch a single inquiry with full contact details and snapshotted product items (quantities, specifications, and prices).',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: InquiryIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Inquiry detail',
+      content: {
+        'application/json': { schema: InquiryDetailEnvelopeSchema },
+      },
+    },
+    401: {
+      description: 'Missing or invalid access token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin role required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Inquiry not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid inquiry UUID',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 const updateInquiryStatusRoute = createRoute({
   method: 'patch',
   path: '/{id}',
@@ -248,6 +285,11 @@ export function createAdminInquiriesRoutes(
       const actor = getRequiredUser(c);
       const data = await inquiriesService.bulkDelete(actor, c.req.valid('json'));
       return c.json(ok(data, 'Inquiries deleted successfully'), 200);
+    })
+    .openapi(getAdminInquiryByIdRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const data = await inquiriesService.getAdminById(actor, c.req.valid('param').id);
+      return c.json(ok(data, 'Inquiry retrieved successfully'), 200);
     })
     .openapi(updateInquiryStatusRoute, async (c) => {
       const actor = getRequiredUser(c);

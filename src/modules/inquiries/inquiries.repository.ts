@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { mailOutbox } from '@/db/schema/mail-outbox.ts';
 import { inquiries } from '@/db/schema/inquiries.ts';
@@ -17,7 +17,13 @@ export function createInquiriesRepository(db: Database): InquiriesRepository {
       ...(filter?.createdTo !== undefined ? { createdTo: filter.createdTo } : {}),
     });
     if (filter?.status !== undefined) clauses.push(eq(inquiries.status, filter.status));
-    if (filter?.productId !== undefined) clauses.push(eq(inquiries.productId, filter.productId));
+    if (filter?.productId !== undefined) {
+      const productFilter = or(
+        eq(inquiries.productId, filter.productId),
+        sql`${inquiries.items} @> ${JSON.stringify([{ productId: filter.productId }])}::jsonb`,
+      );
+      if (productFilter !== undefined) clauses.push(productFilter);
+    }
     return clauses.length > 0 ? and(...clauses) : undefined;
   }
 

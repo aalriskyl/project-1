@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   index,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -9,7 +10,25 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
-import { products } from '@/db/schema/products.ts';
+import { type ProductCustomSpecRow, type ProductSpecsMap, products } from '@/db/schema/products.ts';
+
+/**
+ * Authoritative product snapshot captured at inquiry submission time so later
+ * catalog price or specification edits do not mutate historical RFQ records.
+ */
+export interface InquiryItemSnapshot {
+  readonly productId: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly sku: string | null;
+  readonly quantity: number;
+  readonly unitPriceIdr: number;
+  readonly lineTotalIdr: number;
+  readonly requiresQuote: boolean;
+  readonly specs: ProductSpecsMap;
+  readonly customSpecs: readonly ProductCustomSpecRow[];
+  readonly primaryImageUrl: string | null;
+}
 
 /**
  * Public pre-order / RFQ requests submitted from product pages.
@@ -20,6 +39,7 @@ export const inquiries = pgTable(
   {
     id: uuid('id').primaryKey(),
     productId: uuid('product_id').references(() => products.id, { onDelete: 'set null' }),
+    items: jsonb('items').$type<InquiryItemSnapshot[]>().notNull().default([]),
     name: varchar('name', { length: 120 }).notNull(),
     email: varchar('email', { length: 254 }).notNull(),
     phone: varchar('phone', { length: 40 }),
@@ -44,6 +64,7 @@ export const inquiries = pgTable(
     ),
     index('inquiries_created_id_idx').on(table.createdAt.desc(), table.id.desc()),
     index('inquiries_product_id_idx').on(table.productId),
+    index('inquiries_items_gin_idx').using('gin', sql`${table.items} jsonb_path_ops`),
   ],
 ).enableRLS();
 

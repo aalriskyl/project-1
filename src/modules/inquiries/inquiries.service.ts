@@ -7,11 +7,12 @@ import type { CursorPage } from '@/lib/api/pagination.ts';
 import { paginateAdminList } from '@/lib/api/pagination.ts';
 import { encryptInquiryMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
-import type { InquiryRow } from '@/db/schema/inquiries.ts';
+import type { InquiryItemSnapshot, InquiryRow } from '@/db/schema/inquiries.ts';
 import {
   type BulkUpdateInquiriesBody,
   type CreateInquiryBody,
   type Inquiry,
+  type InquiryItem,
   type ListAdminInquiriesQuery,
   InquiryStatusSchema,
   type InquiryReceipt,
@@ -34,15 +35,40 @@ export interface InquiriesServiceDependencies {
 export interface InquiriesService {
   submit(body: CreateInquiryBody, idempotencyKey: string): Promise<InquiryReceipt>;
   listAdmin(actor: AuthUser, query: ListAdminInquiriesQuery): Promise<CursorPage<Inquiry>>;
+  getAdminById(actor: AuthUser, id: string): Promise<Inquiry>;
   updateStatus(actor: AuthUser, id: string, input: UpdateInquiryStatusBody): Promise<Inquiry>;
   bulkUpdateStatus(actor: AuthUser, input: BulkUpdateInquiriesBody): Promise<BulkUpdateResult>;
   bulkDelete(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
 }
 
+function serializeInquiryItem(item: InquiryItemSnapshot): InquiryItem {
+  return {
+    productId: item.productId,
+    name: item.name,
+    slug: item.slug,
+    sku: item.sku,
+    quantity: item.quantity,
+    unitPriceIdr: item.unitPriceIdr,
+    lineTotalIdr: item.lineTotalIdr,
+    requiresQuote: item.requiresQuote,
+    specs: { ...item.specs },
+    customSpecs: item.customSpecs.map((spec) => ({
+      label: spec.label,
+      value: spec.value,
+      ...(spec.unit !== undefined ? { unit: spec.unit } : {}),
+    })),
+    primaryImageUrl: item.primaryImageUrl,
+  };
+}
+
 export function serializeInquiryReceipt(row: InquiryRow): InquiryReceipt {
+  const items = (row.items ?? []).map(serializeInquiryItem);
+  const estimatedTotalIdr = items.reduce((sum, item) => sum + item.lineTotalIdr, 0);
   return {
     id: row.id,
     productId: row.productId,
+    items,
+    estimatedTotalIdr,
     status: InquiryStatusSchema.parse(row.status),
     createdAt: row.createdAt.toISOString(),
   };
@@ -59,8 +85,19 @@ export function serializeInquiry(row: InquiryRow): Inquiry {
   };
 }
 
+function formatItemSpecsForMail(item: InquiryItemSnapshot): string {
+  const parts: string[] = [];
+  for (const [key, val] of Object.entries(item.specs)) {
+    parts.push(`${key}: ${String(val)}`);
+  }
+  for (const spec of item.customSpecs) {
+    parts.push(`${spec.label}: ${spec.value}${spec.unit ? ` ${spec.unit}` : ''}`);
+  }
+  return parts.length > 0 ? parts.join(', ') : '-';
+}
+
 export function createInquiriesService(deps: InquiriesServiceDependencies): InquiriesService {
-  async function buildDelivery(record: CreateInquiryRecord, productName: string | null) {
+  async function buildDelivery(record: CreateInquiryRecord) {
     if (
       deps.notificationEmail === undefined ||
       deps.mailEncryptionKey === undefined ||
@@ -69,14 +106,34 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       return undefined;
     }
 
-    const subject = productName === null ? 'New RFQ / pre-order request' : `RFQ: ${productName}`;
+    const firstItem = record.items[0];
+    const subject =
+      firstItem === undefined
+        ? 'New RFQ / pre-order request'
+        : record.items.length === 1
+          ? `RFQ: ${firstItem.name} (x${firstItem.quantity})`
+          : `RFQ: ${firstItem.name} + ${record.items.length - 1} more item(s)`;
+
+    const itemsLines =
+      record.items.length === 0
+        ? ['Products: -']
+        : [
+            'Products:',
+            ...record.items.map((item) => {
+              const priceLabel = item.requiresQuote
+                ? `Quote required (base Rp ${item.unitPriceIdr.toLocaleString('id-ID')})`
+                : `Rp ${item.unitPriceIdr.toLocaleString('id-ID')} x ${item.quantity} = Rp ${item.lineTotalIdr.toLocaleString('id-ID')}`;
+              return `- ${item.name}${item.sku ? ` [${item.sku}]` : ''} | Qty: ${item.quantity} | Price: ${priceLabel} | Specs: ${formatItemSpecsForMail(item)}`;
+            }),
+          ];
+
     const text = [
       'A new quote request was submitted.',
       '',
       `Name: ${record.name}`,
       `Email: ${record.email}`,
       `Phone: ${record.phone ?? '-'}`,
-      `Product: ${productName ?? '-'}`,
+      ...itemsLines,
       '',
       record.message,
     ].join('\n');
@@ -98,13 +155,23 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
 
   return {
     async submit(body, idempotencyKey) {
+      const requestedItems =
+        body.items !== undefined && body.items.length > 0
+          ? body.items.map((item) => ({ productId: item.productId, quantity: item.quantity }))
+          : body.productId !== undefined && body.productId !== null
+            ? [{ productId: body.productId, quantity: 1 }]
+            : [];
+
+      const primaryProductId = requestedItems[0]?.productId ?? null;
+
       const fingerprint = hashTokenSha256(
         JSON.stringify({
           name: body.name,
           email: body.email.toLowerCase(),
           phone: body.phone ?? null,
           message: body.message,
-          productId: body.productId ?? null,
+          productId: primaryProductId,
+          items: requestedItems,
         }),
       );
       const existing = await deps.inquiriesRepo.findByIdempotencyKey(idempotencyKey);
@@ -118,18 +185,41 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         return serializeInquiryReceipt(existing);
       }
 
-      let productName: string | null = null;
-      if (body.productId !== undefined && body.productId !== null) {
-        const [product] = await deps.productsRepo.findActiveByIds([body.productId]);
-        if (product === undefined) {
-          throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+      const itemSnapshots: InquiryItemSnapshot[] = [];
+      if (requestedItems.length > 0) {
+        const activeProducts = await deps.productsRepo.findActiveByIds(
+          requestedItems.map((item) => item.productId),
+        );
+        const byId = new Map(activeProducts.map((product) => [product.id, product]));
+        for (const reqItem of requestedItems) {
+          const product = byId.get(reqItem.productId);
+          if (product === undefined) {
+            throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+          }
+          itemSnapshots.push({
+            productId: product.id,
+            name: product.name,
+            slug: product.slug,
+            sku: product.sku,
+            quantity: reqItem.quantity,
+            unitPriceIdr: product.priceIdr,
+            lineTotalIdr: product.priceIdr * reqItem.quantity,
+            requiresQuote: product.requiresQuote,
+            specs: { ...product.specs },
+            customSpecs: product.customSpecs.map((spec) => ({
+              label: spec.label,
+              value: spec.value,
+              ...(spec.unit !== undefined ? { unit: spec.unit } : {}),
+            })),
+            primaryImageUrl: product.primaryImageUrl,
+          });
         }
-        productName = product.name;
       }
 
       const record: CreateInquiryRecord = {
         id: generateId(),
-        productId: body.productId ?? null,
+        productId: primaryProductId,
+        items: itemSnapshots,
         name: body.name,
         email: body.email.toLowerCase(),
         phone: body.phone ?? null,
@@ -138,7 +228,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         idempotencyKey,
         requestFingerprint: fingerprint,
       };
-      const delivery = await buildDelivery(record, productName);
+      const delivery = await buildDelivery(record);
       const created = await deps.inquiriesRepo.createWithDelivery(record, delivery);
       // A concurrent request with the same key can win the unique index; the
       // repository returns that row, so the fingerprint must be checked here too.
@@ -165,6 +255,15 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         listCursor: ({ limit, cursor }) => deps.inquiriesRepo.listCursor({ limit, cursor, filter }),
         serialize: serializeInquiry,
       });
+    },
+
+    async getAdminById(actor, id) {
+      assertAdminUser(actor);
+      const found = await deps.inquiriesRepo.findById(id);
+      if (found === null) {
+        throw new NotFoundError('Inquiry not found', 'RESOURCE_NOT_FOUND');
+      }
+      return serializeInquiry(found);
     },
 
     async updateStatus(actor, id, input) {
