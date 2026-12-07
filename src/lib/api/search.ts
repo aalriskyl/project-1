@@ -55,7 +55,29 @@ export function normalizeSearchText(raw: string): string {
 }
 
 /**
- * Normalizes a raw user search query into bounded lowercase tokens (max 6 terms).
+ * Splits glued letter↔digit boundaries inside a single token (e.g. `genset30kva` -> `['genset', '30', 'kva']`,
+ * `30kva` -> `['30', 'kva']`).
+ */
+export function splitAlphanumericToken(token: string): string[] {
+  return token
+    .replace(/([a-zA-Z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-zA-Z])/g, '$1 $2')
+    .split(' ')
+    .filter((part) => part.length > 0);
+}
+
+/**
+ * Normalizes whitespace and inserts spaces at letter↔digit boundaries so FTS (`websearch_to_tsquery`)
+ * and relevance scoring treat `genset30kva` like `genset 30 kva`.
+ */
+export function expandSearchText(raw: string): string {
+  return normalizeSearchText(raw)
+    .replace(/([a-zA-Z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-zA-Z])/g, '$1 $2');
+}
+
+/**
+ * Normalizes a raw user search query into bounded tokens (max 6 terms).
  */
 export function tokenizeSearchQuery(rawQuery: string): string[] {
   return normalizeSearchText(rawQuery)
@@ -72,9 +94,19 @@ function isFuzzyEligibleTerm(term: string): boolean {
   return term.length >= 3 && !/\d/.test(term);
 }
 
+function buildAtomicTermPredicate(targetSql: SQL, term: string): SQL {
+  if (!isFuzzyEligibleTerm(term)) {
+    const likeTerm = `%${escapeLikePattern(term)}%`;
+    return sql`(${targetSql}) ILIKE ${likeTerm}`;
+  }
+  return sql`(${term} OPERATOR(extensions.<%) (${targetSql}))`;
+}
+
 /**
  * Builds a parameterized PostgreSQL fuzzy search predicate combining:
- * - Case-insensitive substring matching (`ILIKE`) for short codes / alphanumeric SKU fragments
+ * - Case-insensitive substring matching (`ILIKE`) for short codes / numeric fragments
+ * - Alphanumeric boundary splitting (`genset30kva` -> `ILIKE '%genset30kva%' OR (genset AND 30 AND kva)`)
+ *   so glued queries match spaced catalog names while preserving exact SKU/model matches
  * - Indexable trigram word similarity (`OPERATOR(extensions.<%)`, threshold controlled by
  *   Postgres `pg_trgm.word_similarity_threshold`) so `gin_trgm_ops` and `BitmapOr` indexes stay active
  * - Optional `tsvector` full-text search (`websearch_to_tsquery('simple', ...)`)
@@ -88,14 +120,26 @@ export function buildFuzzySearchCondition(options: {
   readonly searchVector?: SQL;
 }): SQL {
   const normalized = normalizeSearchText(options.query);
+  const expanded = expandSearchText(normalized);
   const terms = tokenizeSearchQuery(normalized);
 
   const termPredicates: SQL[] = terms.map((term) => {
-    if (!isFuzzyEligibleTerm(term)) {
-      const likeTerm = `%${escapeLikePattern(term)}%`;
-      return sql`(${options.targetSql}) ILIKE ${likeTerm}`;
+    const subParts = splitAlphanumericToken(term).slice(0, MAX_SEARCH_TERMS);
+    if (subParts.length <= 1) {
+      return buildAtomicTermPredicate(options.targetSql, term);
     }
-    return sql`(${term} OPERATOR(extensions.<%) (${options.targetSql}))`;
+
+    const exactLike = sql`(${options.targetSql}) ILIKE ${`%${escapeLikePattern(term)}%`}`;
+    const partPredicates = subParts.map((part) =>
+      buildAtomicTermPredicate(options.targetSql, part),
+    );
+    const [firstPart, ...restParts] = partPredicates;
+    if (firstPart === undefined) {
+      return exactLike;
+    }
+    const splitMatch =
+      restParts.length === 0 ? firstPart : (and(firstPart, ...restParts) ?? firstPart);
+    return or(exactLike, splitMatch) ?? splitMatch;
   });
 
   const [firstPredicate, ...restPredicates] = termPredicates;
@@ -109,7 +153,14 @@ export function buildFuzzySearchCondition(options: {
       : (and(firstPredicate, ...restPredicates) ?? firstPredicate);
 
   if (options.searchVector !== undefined) {
-    const ftsCondition = sql`${options.searchVector} @@ websearch_to_tsquery('simple', ${normalized})`;
+    const ftsNormalized = sql`${options.searchVector} @@ websearch_to_tsquery('simple', ${normalized})`;
+    const ftsCondition =
+      expanded !== normalized
+        ? (or(
+            ftsNormalized,
+            sql`${options.searchVector} @@ websearch_to_tsquery('simple', ${expanded})`,
+          ) ?? ftsNormalized)
+        : ftsNormalized;
     return or(ftsCondition, combinedTerms) ?? combinedTerms;
   }
 
@@ -121,8 +172,8 @@ export function buildFuzzySearchCondition(options: {
  * Best used on bounded non-cursor lists (e.g., categories).
  */
 export function buildFuzzyRelevanceScoreSql(targetSql: SQL, query: string): SQL {
-  const normalized = normalizeSearchText(query);
-  return sql`extensions.word_similarity(${normalized}, ${targetSql})`;
+  const expanded = expandSearchText(query);
+  return sql`extensions.word_similarity(${expanded}, ${targetSql})`;
 }
 
 function buildTrigrams(input: string): Set<string> {
@@ -157,8 +208,8 @@ export function computeRelevanceScore(
   query: string,
   fields: readonly (string | null | undefined)[],
 ): number {
-  const normalized = normalizeSearchText(query).toLowerCase();
-  const terms = tokenizeSearchQuery(normalized);
+  const expanded = expandSearchText(query).toLowerCase();
+  const terms = tokenizeSearchQuery(expanded);
   if (terms.length === 0) return 0;
 
   const haystack = fields
@@ -168,12 +219,27 @@ export function computeRelevanceScore(
   if (haystack.length === 0) return 0;
 
   const words = haystack.split(/[^a-z0-9]+/).filter((word) => word.length > 0);
-  const exactBonus = haystack.includes(normalized) ? 1 : 0;
+  const exactBonus = haystack.includes(expanded) ? 1 : 0;
   const bestPerTerm = terms.map((term) =>
     words.reduce((best, word) => Math.max(best, trigramDiceSimilarity(term, word)), 0),
   );
   const average = bestPerTerm.reduce((sum, value) => sum + value, 0) / bestPerTerm.length;
   return Number((exactBonus + average).toFixed(6));
+}
+
+function matchesAtomicTermInMemory(
+  haystack: string,
+  haystackWords: readonly string[],
+  term: string,
+  minSimilarity: number,
+): boolean {
+  if (haystack.includes(term)) {
+    return true;
+  }
+  if (!isFuzzyEligibleTerm(term)) {
+    return false;
+  }
+  return haystackWords.some((word) => trigramDiceSimilarity(term, word) >= minSimilarity);
 }
 
 /**
@@ -202,12 +268,15 @@ export function matchesFuzzyInMemory(
   const haystackWords = haystack.split(/[^a-z0-9]+/).filter((w) => w.length > 0);
 
   return terms.every((term) => {
-    if (haystack.includes(term)) {
+    if (matchesAtomicTermInMemory(haystack, haystackWords, term, minSimilarity)) {
       return true;
     }
-    if (!isFuzzyEligibleTerm(term)) {
+    const subParts = splitAlphanumericToken(term).slice(0, MAX_SEARCH_TERMS);
+    if (subParts.length <= 1) {
       return false;
     }
-    return haystackWords.some((word) => trigramDiceSimilarity(term, word) >= minSimilarity);
+    return subParts.every((part) =>
+      matchesAtomicTermInMemory(haystack, haystackWords, part, minSimilarity),
+    );
   });
 }

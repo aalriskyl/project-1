@@ -27,7 +27,11 @@ import {
   extractPostgresError,
 } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
-import { buildFuzzySearchCondition, escapeLikePattern } from '@/lib/api/search.ts';
+import {
+  buildFuzzySearchCondition,
+  escapeLikePattern,
+  expandSearchText,
+} from '@/lib/api/search.ts';
 import { withMediaMutation } from '@/modules/media/media-attachments.repository.ts';
 import type { ProductSpecFilter } from '@/modules/products/products.schema.ts';
 
@@ -55,8 +59,10 @@ function mapUniqueViolation(err: unknown): never {
 export function createProductsRepository(db: Database): ProductsRepository {
   const productSearchTarget = sql`(${products.name} || ' ' || coalesce(${products.sku}, '') || ' ' || coalesce(${products.brandSlug}, ''))`;
 
-  const buildRelevanceScoreSql = (query: string): SQL<number> =>
-    sql<number>`round((ts_rank_cd(${products.searchVector}, websearch_to_tsquery('simple', ${query})) + extensions.word_similarity(${query}, ${productSearchTarget}))::numeric, 6)::double precision`;
+  const buildRelevanceScoreSql = (query: string): SQL<number> => {
+    const expanded = expandSearchText(query);
+    return sql<number>`round((ts_rank_cd(${products.searchVector}, websearch_to_tsquery('simple', ${expanded})) + extensions.word_similarity(${expanded}, ${productSearchTarget}))::numeric, 6)::double precision`;
+  };
 
   const cardColumns = {
     id: products.id,
