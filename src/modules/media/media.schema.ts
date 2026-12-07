@@ -21,6 +21,20 @@ export const RequestUploadUrlBodySchema = z
 
 export type RequestUploadUrlBody = z.infer<typeof RequestUploadUrlBodySchema>;
 
+export const RequestReviewImageUploadUrlBodySchema = z
+  .strictObject({
+    contentType: z.enum(ALLOWED_IMAGE_MIME_TYPES).openapi({ example: 'image/webp' }),
+    contentLengthBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_IMAGE_UPLOAD_BYTES)
+      .openapi({ example: 245_000 }),
+  })
+  .openapi('RequestReviewImageUploadUrlBody');
+
+export type RequestReviewImageUploadUrlBody = z.infer<typeof RequestReviewImageUploadUrlBodySchema>;
+
 export const SignedUploadUrlSchema = z
   .object({
     uploadId: z.uuid(),

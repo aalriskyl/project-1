@@ -292,4 +292,250 @@ describe('Product Reviews & transactional rating rollups (/v1/products/:id/revie
     expect(prodAfterReReview.ratingAvg).toBe(4);
     expect(prodAfterReReview.reviewCount).toBe(1);
   });
+
+  test('supports optional customer review image uploads with ownership checks and attaching/updating imageUrls', async () => {
+    const store = createInMemoryDatastore();
+    const adminUser = store.seedUser({
+      id: '01936c8e-7f2a-7000-8000-000000000811',
+      email: 'admin-img@tsuzumi.test',
+      passwordHash: 'hash',
+      displayName: 'Admin',
+      role: 'admin',
+    });
+    const buyer1 = store.seedUser({
+      id: '01936c8e-7f2a-7000-8000-000000000812',
+      email: 'buyer1-img@example.com',
+      passwordHash: 'hash',
+      displayName: 'Buyer One',
+      role: 'user',
+    });
+    const buyer2 = store.seedUser({
+      id: '01936c8e-7f2a-7000-8000-000000000813',
+      email: 'buyer2-img@example.com',
+      passwordHash: 'hash',
+      displayName: 'Buyer Two',
+      role: 'user',
+    });
+
+    const adminToken = (
+      await signAccessToken({ id: adminUser.id, email: adminUser.email, role: 'admin' })
+    ).token;
+    const buyer1Token = (
+      await signAccessToken({ id: buyer1.id, email: buyer1.email, role: 'user' })
+    ).token;
+    const buyer2Token = (
+      await signAccessToken({ id: buyer2.id, email: buyer2.email, role: 'user' })
+    ).token;
+
+    let seq = 0;
+    const fakeStorage = {
+      createSignedImageUpload: ({
+        folder,
+        contentType,
+      }: {
+        folder: string;
+        contentType: string;
+      }) => {
+        seq += 1;
+        const objectPath = `${folder}/2026/12/rev-${seq}.webp`;
+        return Promise.resolve({
+          bucket: 'public-assets',
+          objectPath,
+          uploadUrl: `https://storage.example.test/upload/${objectPath}`,
+          publicUrl: `https://cdn.example.test/storage/v1/object/public/public-assets/${objectPath}`,
+          token: 'signed-token',
+          expiresInSec: 7200,
+          requiredHeaders: { 'Content-Type': contentType as 'image/webp' },
+        });
+      },
+      verifyImageUpload: () => Promise.resolve(),
+      deleteObjects: () => Promise.resolve(),
+    };
+
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      catalogService: createCatalogService(store.catalogRepo),
+      productsService: createProductsService(store.productsRepo, store.catalogRepo),
+      reviewsService: createReviewsService(store.reviewsRepo, store.productsRepo),
+      mediaService: createMediaService(store.mediaRepo, fakeStorage),
+      checkReadiness: () => Promise.resolve(true),
+    });
+
+    const cat = CategoryEnvelopeSchema.parse(
+      await (
+        await testApp.request('/v1/admin/categories', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Genset' }),
+        })
+      ).json(),
+    ).data;
+
+    const prod = ProductDetailEnvelopeSchema.parse(
+      await (
+        await testApp.request('/v1/admin/products', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            categoryId: cat.id,
+            name: 'Genset TDG 30',
+            priceIdr: 45_000_000,
+            stock: 3,
+          }),
+        })
+      ).json(),
+    ).data;
+
+    // 1. Unauthenticated upload-url fails with 401
+    expect(
+      (
+        await testApp.request('/v1/media/reviews/upload-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contentType: 'image/webp', contentLengthBytes: 120_000 }),
+        })
+      ).status,
+    ).toBe(401);
+
+    // 2. Customer requests signed upload URL (always placed under reviews/)
+    const uploadUrlRes = await testApp.request('/v1/media/reviews/upload-url', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyer1Token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contentType: 'image/webp', contentLengthBytes: 120_000 }),
+    });
+    expect(uploadUrlRes.status).toBe(201);
+    const uploadData = (
+      (await uploadUrlRes.json()) as {
+        data: { uploadId: string; objectPath: string; publicUrl: string };
+      }
+    ).data;
+    expect(uploadData.objectPath.startsWith('reviews/')).toBe(true);
+
+    // 3. Another customer cannot complete buyer1's upload (IDOR -> 404)
+    expect(
+      (
+        await testApp.request(`/v1/media/reviews/${uploadData.uploadId}/complete`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${buyer2Token}` },
+        })
+      ).status,
+    ).toBe(404);
+
+    // 4. Owner completes the upload -> 200 verified
+    const completeRes = await testApp.request(`/v1/media/reviews/${uploadData.uploadId}/complete`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyer1Token}` },
+    });
+    expect(completeRes.status).toBe(200);
+
+    // 5. Submit review with optional imageUrls
+    const createRes = await testApp.request(`/v1/products/${prod.id}/reviews`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyer1Token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rating: 5,
+        comment: 'Unit mulus sesuai foto.',
+        imageUrls: [uploadData.publicUrl],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = ProductReviewEnvelopeSchema.parse(await createRes.json()).data;
+    expect(created.imageUrls).toEqual([uploadData.publicUrl]);
+
+    // 6. Validation: duplicate URLs and >5 images return 422
+    expect(
+      (
+        await testApp.request(`/v1/products/${prod.id}/reviews/me`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${buyer1Token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageUrls: [uploadData.publicUrl, uploadData.publicUrl] }),
+        })
+      ).status,
+    ).toBe(422);
+
+    expect(
+      (
+        await testApp.request(`/v1/products/${prod.id}/reviews/me`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${buyer1Token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageUrls: Array.from(
+              { length: 6 },
+              (_, i) => `https://cdn.example.test/reviews/img-${i}.webp`,
+            ),
+          }),
+        })
+      ).status,
+    ).toBe(422);
+
+    // 7. Customer can clear imageUrls via PATCH /reviews/me
+    const clearRes = await testApp.request(`/v1/products/${prod.id}/reviews/me`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${buyer1Token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrls: [] }),
+    });
+    expect(clearRes.status).toBe(200);
+    const cleared = ProductReviewEnvelopeSchema.parse(await clearRes.json()).data;
+    expect(cleared.imageUrls).toEqual([]);
+
+    // 8. Public review detail GET /v1/products/:id/reviews/:reviewId
+    const pubDetailRes = await testApp.request(`/v1/products/${prod.id}/reviews/${created.id}`);
+    expect(pubDetailRes.status).toBe(200);
+    const pubDetail = ProductReviewEnvelopeSchema.parse(await pubDetailRes.json()).data;
+    expect(pubDetail.id).toBe(created.id);
+    expect(pubDetail.deletedAt).toBeUndefined();
+
+    // Admin detail enforces auth (401) and admin RBAC (403), and returns full detail (200)
+    expect((await testApp.request(`/v1/admin/reviews/${created.id}`)).status).toBe(401);
+    expect(
+      (
+        await testApp.request(`/v1/admin/reviews/${created.id}`, {
+          headers: { Authorization: `Bearer ${buyer1Token}` },
+        })
+      ).status,
+    ).toBe(403);
+
+    const adminDetailRes = await testApp.request(`/v1/admin/reviews/${created.id}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminDetailRes.status).toBe(200);
+    const adminDetail = ProductReviewEnvelopeSchema.parse(await adminDetailRes.json()).data;
+    expect(adminDetail.id).toBe(created.id);
+    expect(adminDetail.deletedAt).toBeNull();
+
+    // Unpublish review -> public detail returns 404, admin detail still returns 200
+    expect(
+      (
+        await testApp.request(`/v1/admin/reviews/${created.id}`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isPublished: false }),
+        })
+      ).status,
+    ).toBe(200);
+    expect((await testApp.request(`/v1/products/${prod.id}/reviews/${created.id}`)).status).toBe(
+      404,
+    );
+    const adminUnpubDetailRes = await testApp.request(`/v1/admin/reviews/${created.id}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminUnpubDetailRes.status).toBe(200);
+    expect(
+      ProductReviewEnvelopeSchema.parse(await adminUnpubDetailRes.json()).data.isPublished,
+    ).toBe(false);
+
+    // Unknown review UUID returns 404 on both public and admin detail
+    const unknownId = '01936c8e-7f2a-7000-8000-000000000899';
+    expect((await testApp.request(`/v1/products/${prod.id}/reviews/${unknownId}`)).status).toBe(
+      404,
+    );
+    expect(
+      (
+        await testApp.request(`/v1/admin/reviews/${unknownId}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).status,
+    ).toBe(404);
+  });
 });

@@ -21,6 +21,7 @@ import {
   ListProductReviewsQuerySchema,
   ModerateReviewBodySchema,
   ProductReviewCursorPageSchema,
+  ProductReviewDetailParamSchema,
   ProductReviewEnvelopeSchema,
   ReviewIdParamSchema,
   UpdateOwnReviewBodySchema,
@@ -54,6 +55,31 @@ const listProductReviewsRoute = createRoute({
   },
 });
 
+const getProductReviewByIdRoute = createRoute({
+  method: 'get',
+  path: '/{id}/reviews/{reviewId}',
+  tags: ['Reviews'],
+  summary: 'Get Product Review Detail',
+  description: 'Fetch a single published customer review for a product by review UUID.',
+  request: {
+    params: ProductReviewDetailParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Product review detail',
+      content: { 'application/json': { schema: ProductReviewEnvelopeSchema } },
+    },
+    404: {
+      description: 'Product or published review not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid product or review UUID',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 export function createProductReviewsRoutes(
   reviewsService: ReviewsService,
   authMiddleware: MiddlewareHandler<AppEnv> = requireAuth,
@@ -62,6 +88,10 @@ export function createProductReviewsRoutes(
 
   router.use(
     '/:id/reviews',
+    publicCache({ maxAgeSec: 60, sMaxAgeSec: 120, staleWhileRevalidateSec: 300 }),
+  );
+  router.use(
+    '/:id/reviews/:reviewId',
     publicCache({ maxAgeSec: 60, sMaxAgeSec: 120, staleWhileRevalidateSec: 300 }),
   );
 
@@ -179,6 +209,11 @@ export function createProductReviewsRoutes(
       const page = await reviewsService.listProductReviews(id, query);
       return c.json(okPage(page, 'Product reviews retrieved successfully'), 200);
     })
+    .openapi(getProductReviewByIdRoute, async (c) => {
+      const { id, reviewId } = c.req.valid('param');
+      const data = await reviewsService.getProductReviewById(id, reviewId);
+      return c.json(ok(data, 'Product review retrieved successfully'), 200);
+    })
     .openapi(createReviewRoute, async (c) => {
       const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
@@ -227,6 +262,41 @@ const listAdminReviewsRoute = createRoute({
     },
     422: {
       description: 'Invalid filter or pagination parameters',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const getAdminReviewByIdRoute = createRoute({
+  method: 'get',
+  path: '/{id}',
+  tags: ['Admin - Reviews'],
+  summary: 'Admin: Get Review Detail',
+  description:
+    'Fetch any product review (active/inactive, published/unpublished) by UUID including `imageUrls` and `deletedAt`.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: ReviewIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Product review detail',
+      content: { 'application/json': { schema: ProductReviewEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Review not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid UUID path parameter',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -413,6 +483,12 @@ export function createAdminReviewsRoutes(
       const body = c.req.valid('json');
       const data = await reviewsService.bulkDeleteReviews(actor, body);
       return c.json(ok(data, 'Product reviews deleted successfully'), 200);
+    })
+    .openapi(getAdminReviewByIdRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      const data = await reviewsService.getAdminReviewById(actor, id);
+      return c.json(ok(data, 'Product review retrieved successfully'), 200);
     })
     .openapi(moderateReviewRoute, async (c) => {
       const actor = getRequiredUser(c);

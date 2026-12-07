@@ -32,7 +32,7 @@ import {
   createPublicClientsRoutes,
 } from '@/modules/clients/clients.routes.ts';
 import type { ClientsService } from '@/modules/clients/clients.service.ts';
-import { createAdminMediaRoutes } from '@/modules/media/media.routes.ts';
+import { createAdminMediaRoutes, createCustomerMediaRoutes } from '@/modules/media/media.routes.ts';
 import type { MediaService } from '@/modules/media/media.service.ts';
 import {
   createAdminProductsRoutes,
@@ -126,6 +126,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/clients', createAdminClientsRoutes(deps.clientsService, authGuard))
     .route('/admin/inquiries', createAdminInquiriesRoutes(deps.inquiryService, authGuard))
     .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard))
+    .route('/media', createCustomerMediaRoutes(deps.mediaService, authGuard, deps.authRateLimiter))
     .route('/', createPublicCommerceRoutes(deps.commerceService, authGuard))
     .route('/', createCommerceWebhookRoutes(deps.commerceService, activePaymentProvider))
     .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))

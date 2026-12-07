@@ -1,0 +1,27 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/products/:id/reviews/:reviewId'
+order: 1025
+description: Fetch a single published customer review for a product by review UUID.
+auth:
+  type: noauth
+pathVariables:
+  - key: id
+    value: '{{productId}}'
+    description: Product UUIDv7
+  - key: reviewId
+    value: '{{reviewId}}'
+    description: Review UUIDv7
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns product review detail envelope', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+        pm.expect(json.data.imageUrls).to.be.an('array');
+      });

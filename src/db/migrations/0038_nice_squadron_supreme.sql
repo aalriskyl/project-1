@@ -1,0 +1,3 @@
+ALTER TABLE "media_references" DROP CONSTRAINT "media_references_owner_type_chk";--> statement-breakpoint
+ALTER TABLE "product_reviews" ADD COLUMN "image_urls" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "media_references" ADD CONSTRAINT "media_references_owner_type_chk" CHECK ("media_references"."owner_type" in ('products', 'categories', 'articles', 'clients', 'brands', 'reviews', 'uploads'));

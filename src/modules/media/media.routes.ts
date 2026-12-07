@@ -12,6 +12,7 @@ import {
   CleanupOrphansEnvelopeSchema,
   CompleteUploadParamSchema,
   CompletedUploadEnvelopeSchema,
+  RequestReviewImageUploadUrlBodySchema,
   RequestUploadUrlBodySchema,
   SignedUploadUrlEnvelopeSchema,
 } from '@/modules/media/media.schema.ts';
@@ -157,5 +158,110 @@ export function createAdminMediaRoutes(
       const body = CleanupOrphansBodySchema.parse(rawBody ?? {});
       const data = await mediaService.cleanupOrphans(actor, body);
       return c.json(ok(data, 'Orphaned media cleanup completed'), 200);
+    });
+}
+
+const createReviewImageUploadUrlRoute = createRoute({
+  method: 'post',
+  path: '/reviews/upload-url',
+  tags: ['Reviews'],
+  summary: 'Create Review Image Upload URL',
+  description:
+    'Generate a tracked presigned Supabase Storage upload URL in the `reviews/` folder for an authenticated customer review photo.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: RequestReviewImageUploadUrlBodySchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Presigned upload URL and public asset URL generated',
+      content: { 'application/json': { schema: SignedUploadUrlEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Unsupported MIME type or file size out of range',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    429: {
+      description: 'Rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    503: {
+      description: 'Supabase Storage not configured or temporarily unavailable',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const completeReviewImageUploadRoute = createRoute({
+  method: 'post',
+  path: '/reviews/{id}/complete',
+  tags: ['Reviews'],
+  summary: 'Complete Review Image Upload',
+  description:
+    'Verify stored review image size, MIME type, and signature before attaching its `publicUrl` to a product review (owner-only, idempotent).',
+  security: [{ BearerAuth: [] }],
+  request: { params: CompleteUploadParamSchema },
+  responses: {
+    200: {
+      description: 'Verified review image upload',
+      content: { 'application/json': { schema: CompletedUploadEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Upload not found or owned by another user',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Upload missing, invalid, or being deleted',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid upload ID',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    429: {
+      description: 'Rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    503: {
+      description: 'Storage unavailable',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+export function createCustomerMediaRoutes(
+  mediaService: MediaService,
+  authMiddleware: MiddlewareHandler<AppEnv> = requireAuth,
+  rateLimiter?: MiddlewareHandler<AppEnv>,
+) {
+  const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
+
+  if (rateLimiter !== undefined) {
+    router.use('*', rateLimiter);
+  }
+  router.use('*', authMiddleware);
+
+  return router
+    .openapi(createReviewImageUploadUrlRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await mediaService.createCustomerReviewUploadUrl(actor, body);
+      return c.json(ok(data, 'Presigned review image upload URL generated successfully'), 201);
+    })
+    .openapi(completeReviewImageUploadRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const data = await mediaService.completeCustomerReviewUpload(actor, c.req.valid('param').id);
+      return c.json(ok(data, 'Review image upload verified'), 200);
     });
 }

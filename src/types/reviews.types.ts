@@ -16,6 +16,7 @@ export interface ProductReviewWithAuthorRow extends SoftDeletableEntity {
   readonly orderId: string | null;
   readonly rating: number;
   readonly comment: string | null;
+  readonly imageUrls: readonly string[];
   readonly isPublished: boolean;
 }
 
@@ -26,6 +27,7 @@ export interface CreateReviewRecord {
   readonly orderId: string | null;
   readonly rating: number;
   readonly comment: string | null;
+  readonly imageUrls?: readonly string[];
 }
 
 export interface AdminReviewsFilter extends AdminDateListFilter {
@@ -52,12 +54,18 @@ export interface ReviewsRepository {
   listAdminOffset(
     params: AdminReviewsFilter & OffsetListParams,
   ): Promise<OffsetListResult<ProductReviewWithAuthorRow>>;
+  findById(reviewId: string): Promise<ProductReviewWithAuthorRow | null>;
+  findPublishedByProductAndId(
+    productId: string,
+    reviewId: string,
+  ): Promise<ProductReviewWithAuthorRow | null>;
   createAndSyncProductRating(input: CreateReviewRecord): Promise<ProductReviewWithAuthorRow>;
   updateOwnReviewAndSyncRating(params: {
     readonly productId: string;
     readonly userId: string;
     readonly rating?: number;
     readonly comment?: string | null;
+    readonly imageUrls?: readonly string[];
   }): Promise<ProductReviewWithAuthorRow | null>;
   softDeleteOwnReviewAndSyncRating(params: {
     readonly productId: string;

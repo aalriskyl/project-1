@@ -30,6 +30,10 @@ export const productReviews = pgTable(
     orderId: uuid('order_id'),
     rating: smallint('rating').notNull(),
     comment: text('comment'),
+    imageUrls: text('image_urls')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     isPublished: boolean('is_published').notNull().default(true),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3, mode: 'date' })

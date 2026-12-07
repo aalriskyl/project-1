@@ -45,10 +45,18 @@ export function collectMediaStrings(value: unknown): string[] {
   return [];
 }
 
+export interface SyncMediaReferencesOptions {
+  /** When set, every newly attached upload must have been uploaded by this user ID. */
+  readonly uploadedBy?: string;
+  /** When set, every newly attached upload's objectPath must start with this prefix (e.g. `reviews/`). */
+  readonly requiredPathPrefix?: string;
+}
+
 export async function syncMediaReferences(
   tx: MediaTransaction,
   ownerType: MediaOwner,
   row: { id: string; deletedAt: Date | null },
+  options?: SyncMediaReferencesOptions,
 ): Promise<void> {
   // Never wipe media_references when SUPABASE_URL is absent (e.g. non-storage test/dev env).
   if (env.SUPABASE_URL === undefined) {
@@ -79,7 +87,13 @@ export async function syncMediaReferences(
       (u) =>
         u.deletedAt !== null ||
         u.deletingAt !== null ||
-        (u.verifiedAt === null && !existingIds.has(u.id)),
+        (u.verifiedAt === null && !existingIds.has(u.id)) ||
+        (!existingIds.has(u.id) &&
+          options?.uploadedBy !== undefined &&
+          u.uploadedBy !== options.uploadedBy) ||
+        (!existingIds.has(u.id) &&
+          options?.requiredPathPrefix !== undefined &&
+          !u.objectPath.startsWith(options.requiredPathPrefix)),
     )
   ) {
     throw new ConflictError(

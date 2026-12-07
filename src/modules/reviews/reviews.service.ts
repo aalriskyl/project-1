@@ -31,10 +31,12 @@ export interface ReviewsService {
     productId: string,
     query: ListProductReviewsQuery,
   ): Promise<CursorPage<PublicProductReview>>;
+  getProductReviewById(productId: string, reviewId: string): Promise<PublicProductReview>;
   listAdminReviews(
     actor: AuthUser,
     query: ListAdminReviewsQuery,
   ): Promise<CursorPage<PublicProductReview>>;
+  getAdminReviewById(actor: AuthUser, reviewId: string): Promise<PublicProductReview>;
   createProductReview(
     actor: AuthUser,
     productId: string,
@@ -74,6 +76,7 @@ function serializeReview(row: ProductReviewWithAuthorRow): PublicProductReview {
     orderId: row.orderId,
     rating: row.rating,
     comment: row.comment,
+    imageUrls: [...row.imageUrls],
     isPublished: row.isPublished,
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
@@ -109,6 +112,20 @@ export function createReviewsService(
       return buildCursorPage(rows, query.limit, (row) => publicView(serializeReview(row)));
     },
 
+    async getProductReviewById(productId: string, reviewId: string): Promise<PublicProductReview> {
+      const product = await productsRepo.findById(productId);
+      if (product === null || !isRecordActive(product)) {
+        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+      }
+
+      const found = await reviewsRepo.findPublishedByProductAndId(productId, reviewId);
+      if (found === null) {
+        throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');
+      }
+
+      return publicView(serializeReview(found));
+    },
+
     async listAdminReviews(
       actor: AuthUser,
       query: ListAdminReviewsQuery,
@@ -140,6 +157,17 @@ export function createReviewsService(
       });
     },
 
+    async getAdminReviewById(actor: AuthUser, reviewId: string): Promise<PublicProductReview> {
+      assertAdminUser(actor);
+
+      const found = await reviewsRepo.findById(reviewId);
+      if (found === null) {
+        throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');
+      }
+
+      return serializeReview(found);
+    },
+
     async createProductReview(
       actor: AuthUser,
       productId: string,
@@ -168,6 +196,7 @@ export function createReviewsService(
           body.comment !== undefined && body.comment !== null
             ? sanitizeMarkdown(body.comment)
             : null,
+        imageUrls: body.imageUrls ?? [],
       });
 
       await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
@@ -193,6 +222,7 @@ export function createReviewsService(
               comment: body.comment !== null ? sanitizeMarkdown(body.comment) : null,
             }
           : {}),
+        ...(body.imageUrls !== undefined ? { imageUrls: body.imageUrls } : {}),
       });
       if (updated === null) {
         throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');

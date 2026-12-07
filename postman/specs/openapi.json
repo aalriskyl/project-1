@@ -3410,6 +3410,102 @@
         }
       }
     },
+    "/v1/products/{id}/reviews/{reviewId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Product review detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductReviewEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product or published review not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid product or review UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reviews"
+        ],
+        "summary": "Get Product Review Detail",
+        "description": "Fetch a single published customer review for a product by review UUID.",
+        "operationId": "reviewsGetIdReviewsReviewid",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Product UUIDv7"
+            },
+            "required": true,
+            "description": "Product UUIDv7",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Review UUIDv7"
+            },
+            "required": true,
+            "description": "Review UUIDv7",
+            "name": "reviewId",
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/v1/products/{id}/reviews/me": {
       "patch": {
         "responses": {
@@ -9057,6 +9153,112 @@
       }
     },
     "/v1/admin/reviews/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Product review detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductReviewEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Review not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Reviews"
+        ],
+        "summary": "Admin: Get Review Detail",
+        "description": "Fetch any product review (active/inactive, published/unpublished) by UUID including `imageUrls` and `deletedAt`.",
+        "operationId": "adminreviewsGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
       "patch": {
         "responses": {
           "200": {
@@ -11729,6 +11931,221 @@
             }
           }
         }
+      }
+    },
+    "/v1/media/reviews/upload-url": {
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Presigned upload URL and public asset URL generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedUploadUrlEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported MIME type or file size out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Supabase Storage not configured or temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Reviews"
+        ],
+        "summary": "Create Review Image Upload URL",
+        "description": "Generate a tracked presigned Supabase Storage upload URL in the `reviews/` folder for an authenticated customer review photo.",
+        "operationId": "mediaPostReviewsUploadUrl",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestReviewImageUploadUrlBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/reviews/{id}/complete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Verified review image upload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedUploadEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient privileges or inactive account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Upload not found or owned by another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Upload missing, invalid, or being deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid upload ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Reviews"
+        ],
+        "summary": "Complete Review Image Upload",
+        "description": "Verify stored review image size, MIME type, and signature before attaching its `publicUrl` to a product review (owner-only, idempotent).",
+        "operationId": "mediaPostReviewsIdComplete",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
       }
     },
     "/v1/shipping/zones": {
@@ -18048,6 +18465,14 @@
             ],
             "example": "Mesin halus dan irit solar."
           },
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional customer-uploaded review photo URLs (0..5)",
+            "example": []
+          },
           "isPublished": {
             "type": "boolean"
           },
@@ -18085,6 +18510,7 @@
           "orderId",
           "rating",
           "comment",
+          "imageUrls",
           "isPublished",
           "isActive",
           "status",
@@ -18172,6 +18598,15 @@
             ],
             "maxLength": 2000
           },
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 5,
+            "description": "Optional array of up to 5 verified image URLs uploaded via `POST /v1/media/reviews/upload-url` and completed via `POST /v1/media/reviews/{id}/complete`."
+          },
           "orderId": {
             "type": "null",
             "description": "Reserved for future server-verified purchases. Omit or send null.",
@@ -18198,6 +18633,15 @@
               "null"
             ],
             "maxLength": 2000
+          },
+          "imageUrls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "maxItems": 5,
+            "description": "Replace attached review image URLs (pass `[]` to remove all images)."
           }
         },
         "additionalProperties": false
@@ -21947,7 +22391,8 @@
               "categories",
               "articles",
               "clients",
-              "brands"
+              "brands",
+              "reviews"
             ],
             "example": "products"
           },
@@ -22040,6 +22485,32 @@
             "example": 100
           }
         },
+        "additionalProperties": false
+      },
+      "RequestReviewImageUploadUrlBody": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/avif"
+            ],
+            "example": "image/webp"
+          },
+          "contentLengthBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5242880,
+            "example": 245000
+          }
+        },
+        "required": [
+          "contentType",
+          "contentLengthBytes"
+        ],
         "additionalProperties": false
       },
       "ShippingZoneListEnvelope": {

@@ -1,0 +1,33 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/media/reviews/upload-url'
+order: 1050
+description: 'Generate a presigned upload URL in the reviews/ folder for an authenticated customer review photo (max 5 MiB). Follow with PUT to {{uploadUrl}}, then Complete Review Image Upload.'
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{accessToken}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "contentType": "{{uploadContentType}}",
+      "contentLengthBytes": {{uploadContentLengthBytes}}
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 201 Created', () => {
+        pm.response.to.have.status(201);
+      });
+      if (pm.response.code === 201) {
+        const json = pm.response.json();
+        pm.environment.set('uploadUrl', json.data.uploadUrl);
+        pm.environment.set('uploadId', json.data.uploadId);
+        pm.environment.unset('uploadedPublicUrl');
+      }

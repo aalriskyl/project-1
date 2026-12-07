@@ -19,7 +19,8 @@ body:
   content: |-
     {
       "rating": 4,
-      "comment": "Updated review after 3 months of daily operation."
+      "comment": "Updated review after 3 months of daily operation.",
+      "imageUrls": []
     }
 scripts:
   - type: afterResponse

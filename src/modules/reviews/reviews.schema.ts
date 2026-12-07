@@ -8,6 +8,7 @@ import {
   CursorPaginationQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
+import { AssetImageUrlSchema } from '@/lib/shared/asset-url.ts';
 import { AuthorSummaryRefSchema, ProductSummaryRefSchema } from '@/lib/shared/relations.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
@@ -24,6 +25,10 @@ export const ProductReviewSchema = z
     orderId: z.uuid().nullable(),
     rating: z.number().int().min(1).max(5).openapi({ example: 5 }),
     comment: z.string().nullable().openapi({ example: 'Mesin halus dan irit solar.' }),
+    imageUrls: z.array(z.string()).openapi({
+      description: 'Optional customer-uploaded review photo URLs (0..5)',
+      example: [],
+    }),
     isPublished: z.boolean(),
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
@@ -95,10 +100,23 @@ export const ListAdminReviewsQuerySchema = AdminPaginationQuerySchema.extend({
 
 export type ListAdminReviewsQuery = z.infer<typeof ListAdminReviewsQuerySchema>;
 
+const MAX_REVIEW_IMAGES = 5;
+
+const ReviewImageUrlsInputSchema = z
+  .array(AssetImageUrlSchema)
+  .max(MAX_REVIEW_IMAGES, `A review may attach at most ${MAX_REVIEW_IMAGES} images`)
+  .refine((urls) => new Set(urls).size === urls.length, {
+    message: 'Duplicate image URLs are not allowed',
+  });
+
 export const CreateProductReviewBodySchema = z
   .strictObject({
     rating: z.number().int().min(1).max(5).openapi({ example: 5 }),
     comment: z.string().trim().max(2_000).nullable().optional(),
+    imageUrls: ReviewImageUrlsInputSchema.optional().openapi({
+      description:
+        'Optional array of up to 5 verified image URLs uploaded via `POST /v1/media/reviews/upload-url` and completed via `POST /v1/media/reviews/{id}/complete`.',
+    }),
     orderId: z.null().optional().openapi({
       description: 'Reserved for future server-verified purchases. Omit or send null.',
       deprecated: true,
@@ -112,10 +130,17 @@ export const UpdateOwnReviewBodySchema = z
   .strictObject({
     rating: z.number().int().min(1).max(5).optional().openapi({ example: 4 }),
     comment: z.string().trim().max(2_000).nullable().optional(),
+    imageUrls: ReviewImageUrlsInputSchema.optional().openapi({
+      description: 'Replace attached review image URLs (pass `[]` to remove all images).',
+    }),
   })
-  .refine((body) => body.rating !== undefined || body.comment !== undefined, {
-    message: 'Provide at least one of rating or comment',
-  })
+  .refine(
+    (body) =>
+      body.rating !== undefined || body.comment !== undefined || body.imageUrls !== undefined,
+    {
+      message: 'Provide at least one of rating, comment, or imageUrls',
+    },
+  )
   .openapi('UpdateOwnReviewBody');
 
 export type UpdateOwnReviewBody = z.infer<typeof UpdateOwnReviewBodySchema>;
@@ -140,6 +165,17 @@ export type ModerateReviewBody = z.infer<typeof ModerateReviewBodySchema>;
 export const ReviewIdParamSchema = z.object({
   id: z.uuid().openapi({
     param: { name: 'id', in: 'path' },
+  }),
+});
+
+export const ProductReviewDetailParamSchema = z.object({
+  id: z.uuid().openapi({
+    param: { name: 'id', in: 'path' },
+    description: 'Product UUIDv7',
+  }),
+  reviewId: z.uuid().openapi({
+    param: { name: 'reviewId', in: 'path' },
+    description: 'Review UUIDv7',
   }),
 });
 

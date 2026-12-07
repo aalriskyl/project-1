@@ -19,7 +19,8 @@ body:
   content: |-
     {
       "rating": 5,
-      "comment": "Mesin halus, pengiriman tepat waktu, dan purna jual responsif."
+      "comment": "Mesin halus, pengiriman tepat waktu, dan purna jual responsif.",
+      "imageUrls": []
     }
 scripts:
   - type: afterResponse

@@ -1,0 +1,26 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/media/reviews/:id/complete'
+order: 1075
+description: 'Verify the uploaded review photo (owner-only, idempotent) and save its publicUrl to {{uploadedPublicUrl}} for Create/Update Product Review.'
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{accessToken}}'
+pathVariables:
+  - key: id
+    value: '{{uploadId}}'
+    description: Upload UUIDv7 from Create Review Image Upload URL
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      if (pm.response.code === 200) {
+        const json = pm.response.json();
+        pm.expect(json.data.status).to.eql('verified');
+        pm.environment.set('uploadedPublicUrl', json.data.publicUrl);
+      }

@@ -16,6 +16,7 @@ import type { MediaRepository } from '@/types/media.types.ts';
 import type {
   CleanupOrphansBody,
   CleanupOrphansResult,
+  RequestReviewImageUploadUrlBody,
   RequestUploadUrlBody,
 } from '@/modules/media/media.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
@@ -29,6 +30,14 @@ export interface MediaService {
     actor: AuthUser,
     id: string,
   ): Promise<{ uploadId: string; publicUrl: string; status: 'verified' }>;
+  createCustomerReviewUploadUrl(
+    actor: AuthUser,
+    input: RequestReviewImageUploadUrlBody,
+  ): Promise<SignedUploadResult & { uploadId: string }>;
+  completeCustomerReviewUpload(
+    actor: AuthUser,
+    id: string,
+  ): Promise<{ uploadId: string; publicUrl: string; status: 'verified' }>;
   cleanupOrphans(actor: AuthUser, input: CleanupOrphansBody): Promise<CleanupOrphansResult>;
 }
 
@@ -36,47 +45,89 @@ export function createMediaService(
   mediaRepo: MediaRepository,
   provider: StorageProvider = storageProvider,
 ): MediaService {
+  async function issueTrackedUpload(
+    actor: AuthUser,
+    input: RequestUploadUrlBody,
+  ): Promise<SignedUploadResult & { uploadId: string }> {
+    const signed = await provider.createSignedImageUpload(input);
+
+    const uploadId = generateId();
+    await mediaRepo.recordUpload({
+      id: uploadId,
+      bucket: signed.bucket,
+      objectPath: signed.objectPath,
+      publicUrl: signed.publicUrl,
+      contentType: input.contentType,
+      expectedBytes: input.contentLengthBytes,
+      uploadedBy: actor.id,
+    });
+
+    return { ...signed, uploadId };
+  }
+
+  async function verifyTrackedUpload(
+    id: string,
+    ownership?: { readonly userId: string; readonly requiredPathPrefix: string },
+  ): Promise<{ uploadId: string; publicUrl: string; status: 'verified' }> {
+    const row = await mediaRepo.findById(id);
+    if (
+      row === null ||
+      row.deletedAt !== null ||
+      (ownership !== undefined &&
+        (row.uploadedBy !== ownership.userId ||
+          !row.objectPath.startsWith(ownership.requiredPathPrefix)))
+    ) {
+      throw new NotFoundError('Media upload not found', 'MEDIA_NOT_FOUND');
+    }
+    if (row.deletingAt !== null) {
+      throw new ConflictError('Media upload is being deleted', 'MEDIA_DELETING');
+    }
+    if (row.verifiedAt !== null) {
+      return { uploadId: row.id, publicUrl: row.publicUrl, status: 'verified' };
+    }
+    await provider.verifyImageUpload(
+      row.bucket,
+      row.objectPath,
+      row.contentType,
+      row.expectedBytes,
+    );
+    const verified = await mediaRepo.markVerified(id, new Date());
+    if (verified === null) {
+      throw new ConflictError('Media upload is being deleted', 'MEDIA_DELETING');
+    }
+    return { uploadId: verified.id, publicUrl: verified.publicUrl, status: 'verified' };
+  }
+
   return {
     async createUploadUrl(
       actor: AuthUser,
       input: RequestUploadUrlBody,
     ): Promise<SignedUploadResult & { uploadId: string }> {
       assertAdminUser(actor);
-      const signed = await provider.createSignedImageUpload(input);
-
-      const uploadId = generateId();
-      await mediaRepo.recordUpload({
-        id: uploadId,
-        bucket: signed.bucket,
-        objectPath: signed.objectPath,
-        publicUrl: signed.publicUrl,
-        contentType: input.contentType,
-        expectedBytes: input.contentLengthBytes,
-        uploadedBy: actor.id,
-      });
-
-      return { ...signed, uploadId };
+      return issueTrackedUpload(actor, input);
     },
 
     async completeUpload(actor, id) {
       assertAdminUser(actor);
-      const row = await mediaRepo.findById(id);
-      if (row === null || row.deletedAt !== null)
-        throw new NotFoundError('Media upload not found', 'MEDIA_NOT_FOUND');
-      if (row.deletingAt !== null)
-        throw new ConflictError('Media upload is being deleted', 'MEDIA_DELETING');
-      if (row.verifiedAt !== null)
-        return { uploadId: row.id, publicUrl: row.publicUrl, status: 'verified' };
-      await provider.verifyImageUpload(
-        row.bucket,
-        row.objectPath,
-        row.contentType,
-        row.expectedBytes,
-      );
-      const verified = await mediaRepo.markVerified(id, new Date());
-      if (verified === null)
-        throw new ConflictError('Media upload is being deleted', 'MEDIA_DELETING');
-      return { uploadId: verified.id, publicUrl: verified.publicUrl, status: 'verified' };
+      return verifyTrackedUpload(id);
+    },
+
+    async createCustomerReviewUploadUrl(
+      actor: AuthUser,
+      input: RequestReviewImageUploadUrlBody,
+    ): Promise<SignedUploadResult & { uploadId: string }> {
+      return issueTrackedUpload(actor, {
+        folder: 'reviews',
+        contentType: input.contentType,
+        contentLengthBytes: input.contentLengthBytes,
+      });
+    },
+
+    async completeCustomerReviewUpload(actor, id) {
+      return verifyTrackedUpload(id, {
+        userId: actor.id,
+        requiredPathPrefix: 'reviews/',
+      });
     },
 
     async cleanupOrphans(

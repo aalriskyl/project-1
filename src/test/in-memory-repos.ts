@@ -1927,6 +1927,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       orderId: row.orderId,
       rating: row.rating,
       comment: row.comment,
+      imageUrls: [...row.imageUrls],
       isPublished: row.isPublished,
       isActive: row.isActive,
       createdAt: row.createdAt,
@@ -2028,6 +2029,28 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       });
     },
 
+    findById(reviewId) {
+      const row = reviewsById.get(reviewId);
+      if (row === undefined || !productsById.has(row.productId)) {
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(toReviewWithAuthor(row));
+    },
+
+    findPublishedByProductAndId(productId, reviewId) {
+      const row = reviewsById.get(reviewId);
+      if (
+        row === undefined ||
+        row.productId !== productId ||
+        !row.isPublished ||
+        !isRecordActive(row) ||
+        !productsById.has(row.productId)
+      ) {
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(toReviewWithAuthor(row));
+    },
+
     createAndSyncProductRating(input) {
       const prod = productsById.get(input.productId);
       if (prod === undefined || !isRecordActive(prod)) {
@@ -2056,6 +2079,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         orderId: input.orderId,
         rating: input.rating,
         comment: input.comment,
+        imageUrls: [...(input.imageUrls ?? [])],
         isPublished: true,
         isActive: true,
         createdAt: now,
@@ -2067,7 +2091,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(toReviewWithAuthor(created));
     },
 
-    updateOwnReviewAndSyncRating({ productId, userId, rating, comment }) {
+    updateOwnReviewAndSyncRating({ productId, userId, rating, comment, imageUrls }) {
       const prod = productsById.get(productId);
       if (prod === undefined || !isRecordActive(prod)) {
         return Promise.reject(new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND'));
@@ -2086,6 +2110,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         ...existing,
         ...(rating !== undefined ? { rating } : {}),
         ...(comment !== undefined ? { comment } : {}),
+        ...(imageUrls !== undefined ? { imageUrls: [...imageUrls] } : {}),
         updatedAt: new Date(),
       };
       reviewsById.set(existing.id, updated);
@@ -2925,6 +2950,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         deletedAt: params.deletedAt ?? null,
         orderId: params.orderId ?? null,
         comment: params.comment ?? null,
+        imageUrls: params.imageUrls ?? [],
       });
     },
   };

@@ -1,0 +1,22 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/reviews/:id'
+order: 2050
+description: Fetch any product review (active/inactive, published/unpublished) by UUID including imageUrls and deletedAt.
+pathVariables:
+  - key: id
+    value: '{{reviewId}}'
+    description: Review UUIDv7
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns admin review detail envelope', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+        pm.expect(json.data.imageUrls).to.be.an('array');
+      });

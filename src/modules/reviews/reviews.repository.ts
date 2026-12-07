@@ -12,6 +12,10 @@ import {
 } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { buildFuzzySearchCondition } from '@/lib/api/search.ts';
+import {
+  lockMediaEntity,
+  syncMediaReferences,
+} from '@/modules/media/media-attachments.repository.ts';
 import type {
   AdminReviewsFilter,
   CreateReviewRecord,
@@ -33,6 +37,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
     orderId: productReviews.orderId,
     rating: productReviews.rating,
     comment: productReviews.comment,
+    imageUrls: productReviews.imageUrls,
     isPublished: productReviews.isPublished,
     isActive: productReviews.isActive,
     createdAt: productReviews.createdAt,
@@ -219,6 +224,38 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
       return { items, total: countRows[0]?.total ?? 0 };
     },
 
+    async findById(reviewId: string): Promise<ProductReviewWithAuthorRow | null> {
+      const [row] = await db
+        .select(selectShape)
+        .from(productReviews)
+        .innerJoin(users, eq(productReviews.userId, users.id))
+        .innerJoin(products, eq(productReviews.productId, products.id))
+        .where(eq(productReviews.id, reviewId))
+        .limit(1);
+      return row ?? null;
+    },
+
+    async findPublishedByProductAndId(
+      productId: string,
+      reviewId: string,
+    ): Promise<ProductReviewWithAuthorRow | null> {
+      const [row] = await db
+        .select(selectShape)
+        .from(productReviews)
+        .innerJoin(users, eq(productReviews.userId, users.id))
+        .innerJoin(products, eq(productReviews.productId, products.id))
+        .where(
+          and(
+            eq(productReviews.id, reviewId),
+            eq(productReviews.productId, productId),
+            eq(productReviews.isPublished, true),
+            ...activeRecordConditions(productReviews),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
     async createAndSyncProductRating(
       input: CreateReviewRecord,
     ): Promise<ProductReviewWithAuthorRow> {
@@ -237,6 +274,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
           }
 
+          const imageUrls = input.imageUrls ?? [];
           await tx.insert(productReviews).values({
             id: input.id,
             productId: input.productId,
@@ -244,9 +282,23 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             orderId: input.orderId,
             rating: input.rating,
             comment: input.comment,
+            imageUrls: [...imageUrls],
             isPublished: true,
             isActive: true,
           });
+
+          if (imageUrls.length > 0) {
+            await lockMediaEntity(tx, 'reviews', input.id);
+            await syncMediaReferences(
+              tx,
+              'reviews',
+              { id: input.id, deletedAt: null, imageUrls } as {
+                id: string;
+                deletedAt: Date | null;
+              },
+              { uploadedBy: input.userId, requiredPathPrefix: 'reviews/' },
+            );
+          }
 
           await recomputeProductRatingTx(tx, input.productId);
 
@@ -279,6 +331,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
       userId,
       rating,
       comment,
+      imageUrls,
     }): Promise<ProductReviewWithAuthorRow | null> {
       return db.transaction(async (tx) => {
         const [productRow] = await tx
@@ -299,6 +352,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
           .set({
             ...(rating !== undefined ? { rating } : {}),
             ...(comment !== undefined ? { comment } : {}),
+            ...(imageUrls !== undefined ? { imageUrls: [...imageUrls] } : {}),
             updatedAt: new Date(),
           })
           .where(
@@ -310,10 +364,23 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
               isNull(productReviews.deletedAt),
             ),
           )
-          .returning({ id: productReviews.id });
+          .returning({ id: productReviews.id, imageUrls: productReviews.imageUrls });
 
         if (updated === undefined) {
           return null;
+        }
+
+        if (imageUrls !== undefined) {
+          await lockMediaEntity(tx, 'reviews', updated.id);
+          await syncMediaReferences(
+            tx,
+            'reviews',
+            { id: updated.id, deletedAt: null, imageUrls: updated.imageUrls } as {
+              id: string;
+              deletedAt: Date | null;
+            },
+            { uploadedBy: userId, requiredPathPrefix: 'reviews/' },
+          );
         }
 
         await recomputeProductRatingTx(tx, productId);
