@@ -77,6 +77,7 @@ import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import { createRegionsRepository } from '@/modules/regions/regions.repository.ts';
 import { createRegionsService, type RegionsService } from '@/modules/regions/regions.service.ts';
 import { createRedirectRepository } from '@/modules/seo/redirects.repository.ts';
+import { createSeoRepository } from '@/modules/seo/seo.repository.ts';
 import { createSeoService, type SeoService } from '@/modules/seo/seo.service.ts';
 import { createUsersRepository } from '@/modules/users/users.repository.ts';
 import { createUsersService, type UsersService } from '@/modules/users/users.service.ts';
@@ -263,6 +264,7 @@ export function createApp(deps: AppDependencies = {}) {
       siteUrl: resolvePublicSiteUrl(env),
       siteName: env.PUBLIC_SITE_NAME,
       redirectsRepo,
+      seoRepo: createSeoRepository(db),
     });
   const authMiddleware =
     deps.authMiddleware ??

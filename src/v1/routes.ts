@@ -46,7 +46,7 @@ import {
 import type { ReviewsService } from '@/modules/reviews/reviews.service.ts';
 import { createPublicRegionsRoutes } from '@/modules/regions/regions.routes.ts';
 import type { RegionsService } from '@/modules/regions/regions.service.ts';
-import { createSeoRoutes } from '@/modules/seo/seo.routes.ts';
+import { createAdminSeoRoutes, createSeoRoutes } from '@/modules/seo/seo.routes.ts';
 import type { SeoService } from '@/modules/seo/seo.service.ts';
 import { createUsersRoutes } from '@/modules/users/users.routes.ts';
 import type { UsersService } from '@/modules/users/users.service.ts';
@@ -131,6 +131,7 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/', createCommerceWebhookRoutes(deps.commerceService, activePaymentProvider))
     .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))
     .route('/admin/dashboard', createAdminDashboardRoutes(deps.dashboardService, authGuard))
+    .route('/admin/seo', createAdminSeoRoutes(deps.seoService, authGuard))
     .route('/warranties', createPublicWarrantiesRoutes(deps.warrantiesService, authGuard))
     .route('/admin/warranties', createAdminWarrantiesRoutes(deps.warrantiesService, authGuard))
     .route(

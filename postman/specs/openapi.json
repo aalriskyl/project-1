@@ -15220,6 +15220,135 @@
         ]
       }
     },
+    "/v1/admin/seo/conflicts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "SEO conflict check result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeoConflictsEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - SEO"
+        ],
+        "summary": "Check SEO Focus Keyword & Meta Title Conflicts (Admin)",
+        "description": "Check whether a focusKeyword or metaTitle is already used by an active, indexable product, category, or published article so the CMS can warn editors about keyword cannibalization.",
+        "operationId": "adminseoGetConflicts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "example": "genset 30 kva silent"
+            },
+            "required": false,
+            "name": "focusKeyword",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160,
+              "example": "Genset 30 kVA Silent Perkins | Tsuzumi Japan"
+            },
+            "required": false,
+            "name": "metaTitle",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/StructuredDataType"
+            },
+            "required": false,
+            "name": "excludeType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000001"
+            },
+            "required": false,
+            "name": "excludeId",
+            "in": "query"
+          }
+        ]
+      }
+    },
     "/v1/warranties": {
       "get": {
         "responses": {
@@ -24960,6 +25089,81 @@
           "awaitingQuoteOrders",
           "newInquiries",
           "recentOrders"
+        ]
+      },
+      "SeoConflictsEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SeoConflictsResult"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "SeoConflictsResult": {
+        "type": "object",
+        "properties": {
+          "hasConflicts": {
+            "type": "boolean"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeoConflictItem"
+            }
+          }
+        },
+        "required": [
+          "hasConflicts",
+          "conflicts"
+        ]
+      },
+      "SeoConflictItem": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/SeoConflictField"
+          },
+          "entityType": {
+            "$ref": "#/components/schemas/StructuredDataType"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "entityType",
+          "id",
+          "name",
+          "slug"
+        ]
+      },
+      "SeoConflictField": {
+        "type": "string",
+        "enum": [
+          "focusKeyword",
+          "metaTitle"
         ]
       },
       "WarrantyCursorPage": {

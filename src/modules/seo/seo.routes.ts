@@ -1,9 +1,12 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
+import type { MiddlewareHandler } from 'hono';
 import { createNamedRoute } from '@/lib/api/openapi.ts';
 
 const createRoute = createNamedRoute('seo');
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { ok } from '@/lib/api/response.ts';
+import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
+import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import {
   SitemapPageEnvelopeSchema,
@@ -13,6 +16,8 @@ import {
 import type { CatalogService } from '@/modules/catalog/catalog.service.ts';
 import {
   RedirectEnvelopeSchema,
+  SeoConflictsEnvelopeSchema,
+  SeoConflictsQuerySchema,
   StructuredDataEnvelopeSchema,
   StructuredDataQuerySchema,
 } from '@/modules/seo/seo.schema.ts';
@@ -141,4 +146,51 @@ export function createSeoRoutes(catalogService: CatalogService, seoService: SeoS
       const data = await seoService.getRedirect(c.req.valid('query'));
       return c.json(ok(data, 'Permanent redirect resolved'), 200);
     });
+}
+
+const checkSeoConflictsRoute = createRoute({
+  method: 'get',
+  path: '/conflicts',
+  tags: ['Admin - SEO'],
+  summary: 'Check SEO Focus Keyword & Meta Title Conflicts (Admin)',
+  description:
+    'Check whether a focusKeyword or metaTitle is already used by an active, indexable product, category, or published article so the CMS can warn editors about keyword cannibalization.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: SeoConflictsQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'SEO conflict check result',
+      content: { 'application/json': { schema: SeoConflictsEnvelopeSchema } },
+    },
+    401: {
+      description: 'Missing or invalid access token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin role required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid query parameters',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+export function createAdminSeoRoutes(
+  seoService: SeoService,
+  authGuard: MiddlewareHandler<AppEnv> = requireAuth,
+) {
+  const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
+
+  router.use('*', authGuard);
+  router.use('*', requireAdmin);
+
+  return router.openapi(checkSeoConflictsRoute, async (c) => {
+    const actor = getRequiredUser(c);
+    const data = await seoService.checkConflicts(actor, c.req.valid('query'));
+    return c.json(ok(data, 'SEO conflict check completed'), 200);
+  });
 }

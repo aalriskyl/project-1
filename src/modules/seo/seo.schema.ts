@@ -58,3 +58,69 @@ export const RedirectEnvelopeSchema = createSuccessEnvelopeSchema(
   RedirectSchema,
   'RedirectEnvelope',
 );
+
+export const SEO_CONFLICT_FIELDS = ['focusKeyword', 'metaTitle'] as const;
+export const SeoConflictFieldSchema = z.enum(SEO_CONFLICT_FIELDS).openapi('SeoConflictField');
+
+export const SeoConflictsQuerySchema = z
+  .object({
+    focusKeyword: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .refine((value) => !hasControlChar(value), 'Focus keyword contains control characters')
+      .optional()
+      .openapi({ param: { name: 'focusKeyword', in: 'query' }, example: 'genset 30 kva silent' }),
+    metaTitle: z
+      .string()
+      .trim()
+      .min(1)
+      .max(160)
+      .refine((value) => !hasControlChar(value), 'Meta title contains control characters')
+      .optional()
+      .openapi({
+        param: { name: 'metaTitle', in: 'query' },
+        example: 'Genset 30 kVA Silent Perkins | Tsuzumi Japan',
+      }),
+    excludeType: StructuredDataTypeSchema.optional().openapi({
+      param: { name: 'excludeType', in: 'query' },
+      example: 'product',
+    }),
+    excludeId: z
+      .uuid()
+      .optional()
+      .openapi({
+        param: { name: 'excludeId', in: 'query' },
+        example: '01936c8e-7f2a-7000-8000-000000000001',
+      }),
+  })
+  .openapi('SeoConflictsQuery');
+
+export type SeoConflictsQuery = z.infer<typeof SeoConflictsQuerySchema>;
+
+export const SeoConflictItemSchema = z
+  .object({
+    field: SeoConflictFieldSchema,
+    entityType: StructuredDataTypeSchema,
+    id: z.string(),
+    name: z.string(),
+    slug: z.string(),
+  })
+  .openapi('SeoConflictItem');
+
+export type SeoConflictItem = z.infer<typeof SeoConflictItemSchema>;
+
+export const SeoConflictsResultSchema = z
+  .object({
+    hasConflicts: z.boolean(),
+    conflicts: z.array(SeoConflictItemSchema),
+  })
+  .openapi('SeoConflictsResult');
+
+export type SeoConflictsResult = z.infer<typeof SeoConflictsResultSchema>;
+
+export const SeoConflictsEnvelopeSchema = createSuccessEnvelopeSchema(
+  SeoConflictsResultSchema,
+  'SeoConflictsEnvelope',
+);

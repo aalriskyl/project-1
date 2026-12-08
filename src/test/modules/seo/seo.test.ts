@@ -11,10 +11,13 @@ import { createCatalogService } from '@/modules/catalog/catalog.service.ts';
 import { CreateProductBodySchema } from '@/modules/products/products.schema.ts';
 import { createProductsService } from '@/modules/products/products.service.ts';
 import type { RedirectRepository } from '@/types/redirects.types.ts';
+import { normalizeSeoMatchValue, type SeoRepository } from '@/modules/seo/seo.repository.ts';
 import {
   type JsonLd,
+  type SeoConflictItem,
   type StructuredDataType,
   RedirectEnvelopeSchema,
+  SeoConflictsEnvelopeSchema,
   StructuredDataEnvelopeSchema,
 } from '@/modules/seo/seo.schema.ts';
 import { createSeoService } from '@/modules/seo/seo.service.ts';
@@ -332,5 +335,192 @@ describe('Permanent slug redirects', () => {
     );
 
     expect(await redirectsRepo.findByOldSlug('category', originalSlug)).toBeNull();
+  });
+});
+
+describe('Admin SEO conflict checker (/v1/admin/seo/conflicts)', () => {
+  test('enforces admin RBAC (401/403), validates query params (422), and detects cross-entity conflicts with self-exclusion', async () => {
+    const store = createInMemoryDatastore();
+    const redirectsRepo = createInMemoryRedirectRepository();
+    const catalogService = createCatalogService(
+      store.catalogRepo,
+      undefined,
+      undefined,
+      redirectsRepo,
+    );
+    const productsService = createProductsService(
+      store.productsRepo,
+      store.catalogRepo,
+      undefined,
+      redirectsRepo,
+      undefined,
+      store.brandsRepo,
+    );
+    const articlesService = createArticlesService(store.articlesRepo, { redirectsRepo });
+
+    const seeded: Array<{
+      readonly entityType: StructuredDataType;
+      readonly id: string;
+      readonly name: string;
+      readonly slug: string;
+      readonly focusKeyword: string | null;
+      readonly metaTitle: string | null;
+    }> = [
+      {
+        entityType: 'product',
+        id: '01936c8e-7f2a-7000-8000-000000000101',
+        name: 'Genset 30 kVA Silent Perkins',
+        slug: 'genset-30-kva-silent-perkins',
+        focusKeyword: 'Genset  30 kVA Silent',
+        metaTitle: 'Genset 30 kVA Silent | Tsuzumi Japan',
+      },
+      {
+        entityType: 'article',
+        id: '01936c8e-7f2a-7000-8000-000000000202',
+        name: 'Panduan Memilih Genset 30 kVA',
+        slug: 'panduan-memilih-genset-30-kva',
+        focusKeyword: 'genset 30 kva silent',
+        metaTitle: 'Panduan Memilih Genset 30 kVA',
+      },
+    ];
+
+    const seoRepo: SeoRepository = {
+      async findConflicts(params) {
+        const fk =
+          params.focusKeyword !== undefined
+            ? normalizeSeoMatchValue(params.focusKeyword)
+            : undefined;
+        const mt =
+          params.metaTitle !== undefined ? normalizeSeoMatchValue(params.metaTitle) : undefined;
+        const hits: SeoConflictItem[] = [];
+        for (const row of seeded) {
+          if (params.excludeType === row.entityType && params.excludeId === row.id) continue;
+          if (
+            fk !== undefined &&
+            row.focusKeyword !== null &&
+            normalizeSeoMatchValue(row.focusKeyword) === fk
+          ) {
+            hits.push({
+              field: 'focusKeyword',
+              entityType: row.entityType,
+              id: row.id,
+              name: row.name,
+              slug: row.slug,
+            });
+          }
+          if (
+            mt !== undefined &&
+            row.metaTitle !== null &&
+            normalizeSeoMatchValue(row.metaTitle) === mt
+          ) {
+            hits.push({
+              field: 'metaTitle',
+              entityType: row.entityType,
+              id: row.id,
+              name: row.name,
+              slug: row.slug,
+            });
+          }
+        }
+        return hits;
+      },
+    };
+
+    const seoService = createSeoService({
+      catalogService,
+      productsService,
+      articlesService,
+      siteUrl: SITE_URL,
+      siteName: 'Tsuzumi Japan',
+      redirectsRepo,
+      seoRepo,
+    });
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      catalogService,
+      productsService,
+      articlesService,
+      seoService,
+      redirectsRepo,
+      authMiddleware: async (c, next) => {
+        const header = c.req.header('Authorization');
+        if (header === 'Bearer admin-tok') {
+          c.set('user', adminActor);
+          await next();
+          return;
+        }
+        if (header === 'Bearer user-tok') {
+          c.set('user', {
+            id: '01936c8e-7f2a-7000-8000-000000000999',
+            email: 'u@t.id',
+            role: 'user',
+          });
+          await next();
+          return;
+        }
+        return c.json(
+          { success: false, message: 'Unauthorized', error: { code: 'UNAUTHORIZED' } },
+          401,
+        );
+      },
+    });
+
+    // 401 unauthenticated & 403 non-admin
+    expect((await testApp.request('/v1/admin/seo/conflicts?focusKeyword=genset')).status).toBe(401);
+    expect(
+      (
+        await testApp.request('/v1/admin/seo/conflicts?focusKeyword=genset', {
+          headers: { Authorization: 'Bearer user-tok' },
+        })
+      ).status,
+    ).toBe(403);
+
+    // 422 when neither focusKeyword nor metaTitle is given, or excludeId without excludeType
+    expect(
+      (
+        await testApp.request('/v1/admin/seo/conflicts', {
+          headers: { Authorization: 'Bearer admin-tok' },
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await testApp.request(
+          '/v1/admin/seo/conflicts?focusKeyword=genset&excludeId=01936c8e-7f2a-7000-8000-000000000101',
+          { headers: { Authorization: 'Bearer admin-tok' } },
+        )
+      ).status,
+    ).toBe(422);
+
+    // Detects case/whitespace-insensitive conflicts across products and articles
+    const conflictRes = await testApp.request(
+      '/v1/admin/seo/conflicts?focusKeyword=genset%2030%20kva%20silent',
+      { headers: { Authorization: 'Bearer admin-tok' } },
+    );
+    expect(conflictRes.status).toBe(200);
+    const conflictBody = SeoConflictsEnvelopeSchema.parse(await conflictRes.json());
+    expect(conflictBody.data.hasConflicts).toBe(true);
+    expect(conflictBody.data.conflicts).toHaveLength(2);
+
+    // Self-exclusion omits the edited entity while still flagging other entities
+    const excludedRes = await testApp.request(
+      '/v1/admin/seo/conflicts?focusKeyword=genset%2030%20kva%20silent&excludeType=product&excludeId=01936c8e-7f2a-7000-8000-000000000101',
+      { headers: { Authorization: 'Bearer admin-tok' } },
+    );
+    expect(excludedRes.status).toBe(200);
+    const excludedBody = SeoConflictsEnvelopeSchema.parse(await excludedRes.json());
+    expect(excludedBody.data.hasConflicts).toBe(true);
+    expect(excludedBody.data.conflicts).toHaveLength(1);
+    expect(excludedBody.data.conflicts[0]?.entityType).toBe('article');
+
+    // Clean keyword returns hasConflicts: false
+    const cleanRes = await testApp.request(
+      '/v1/admin/seo/conflicts?focusKeyword=unique-keyword-2026',
+      { headers: { Authorization: 'Bearer admin-tok' } },
+    );
+    expect(cleanRes.status).toBe(200);
+    const cleanBody = SeoConflictsEnvelopeSchema.parse(await cleanRes.json());
+    expect(cleanBody.data).toEqual({ hasConflicts: false, conflicts: [] });
   });
 });

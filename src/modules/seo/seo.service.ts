@@ -4,11 +4,16 @@ import type { CategoryDetail } from '@/modules/catalog/catalog.schema.ts';
 import type { CatalogService } from '@/modules/catalog/catalog.service.ts';
 import type { ProductDetail } from '@/modules/products/products.schema.ts';
 import type { ProductsService } from '@/modules/products/products.service.ts';
-import { NotFoundError } from '@/lib/shared/errors.ts';
+import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
+import type { AuthUser } from '@/types/app.ts';
 import type { RedirectRepository } from '@/types/redirects.types.ts';
+import type { SeoRepository } from '@/modules/seo/seo.repository.ts';
 import {
   type JsonLd,
   type Redirect,
+  type SeoConflictsQuery,
+  type SeoConflictsResult,
   type StructuredData,
   type StructuredDataQuery,
 } from '@/modules/seo/seo.schema.ts';
@@ -20,11 +25,13 @@ export interface SeoServiceDependencies {
   readonly siteUrl: string;
   readonly siteName: string;
   readonly redirectsRepo: RedirectRepository;
+  readonly seoRepo?: SeoRepository;
 }
 
 export interface SeoService {
   getStructuredData(query: StructuredDataQuery): Promise<StructuredData>;
   getRedirect(query: StructuredDataQuery): Promise<Redirect>;
+  checkConflicts(actor: AuthUser, query: SeoConflictsQuery): Promise<SeoConflictsResult>;
 }
 
 interface BreadcrumbItem {
@@ -299,6 +306,33 @@ export function createSeoService(deps: SeoServiceDependencies): SeoService {
         oldSlug: record.oldSlug,
         newSlug: record.newSlug,
         permanent: true,
+      };
+    },
+
+    async checkConflicts(actor: AuthUser, query: SeoConflictsQuery): Promise<SeoConflictsResult> {
+      assertAdminUser(actor);
+      if (query.focusKeyword === undefined && query.metaTitle === undefined) {
+        throw new ValidationError('Provide at least one of focusKeyword or metaTitle', [
+          { field: 'focusKeyword', message: 'Provide at least one of focusKeyword or metaTitle' },
+        ]);
+      }
+      if ((query.excludeId === undefined) !== (query.excludeType === undefined)) {
+        throw new ValidationError('excludeType and excludeId must be provided together', [
+          { field: 'excludeId', message: 'excludeType and excludeId must be provided together' },
+        ]);
+      }
+      if (deps.seoRepo === undefined) {
+        return { hasConflicts: false, conflicts: [] };
+      }
+      const conflicts = await deps.seoRepo.findConflicts({
+        ...(query.focusKeyword !== undefined ? { focusKeyword: query.focusKeyword } : {}),
+        ...(query.metaTitle !== undefined ? { metaTitle: query.metaTitle } : {}),
+        ...(query.excludeType !== undefined ? { excludeType: query.excludeType } : {}),
+        ...(query.excludeId !== undefined ? { excludeId: query.excludeId } : {}),
+      });
+      return {
+        hasConflicts: conflicts.length > 0,
+        conflicts: [...conflicts],
       };
     },
   };
