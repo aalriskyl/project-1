@@ -1087,4 +1087,116 @@ describe('CommerceService', () => {
     });
     expect(enqueued).toHaveLength(4);
   });
+
+  test('retryPayment expires stale pending invoices so sweeper and delayed webhooks cannot cancel active retries (C1)', async () => {
+    let clock = new Date('2026-12-08T00:00:00.000Z');
+    const state = createInMemoryCommerceState();
+    const item = product({ stock: 5, priceIdr: 100_000 });
+    state.products.set(item.id, item);
+    state.zones.set(zone().id, zone());
+    const repo = createInMemoryCommerceRepository(state);
+    const baseProvider = createMockPaymentProvider({
+      webhookToken: WEBHOOK_TOKEN,
+      now: () => clock,
+    });
+    let invoiceSeq = 0;
+    const provider: PaymentProvider = {
+      ...baseProvider,
+      async createInvoice(input) {
+        invoiceSeq += 1;
+        const created = await baseProvider.createInvoice(input);
+        return { ...created, externalInvoiceId: `inv-${invoiceSeq}` };
+      },
+    };
+    const service = createCommerceService({
+      repo,
+      paymentProvider: provider,
+      now: () => clock,
+      invoiceTtlMs: 60_000,
+    });
+
+    await service.addToCart(USER, item.id, 1);
+    const first = await service.createCheckout(USER, {
+      ...checkoutInput,
+      idempotencyKey: 'retry-stale-guard',
+    });
+    const invoice1 = requireDefined(first.order.payment?.externalInvoiceId, 'first invoice');
+
+    // Advance clock past invoice #1 expiry, then customer retries payment -> invoice #2 is active
+    clock = new Date(clock.getTime() + 120_000);
+    const retried = await service.retryPayment(USER, first.order.id);
+    const invoice2 = requireDefined(retried.order.payment?.externalInvoiceId, 'second invoice');
+    expect(invoice2).not.toBe(invoice1);
+
+    // Sweeper must NOT expire the order because invoice #2 is active
+    expect(await service.expireOverdueOrders()).toBe(0);
+    expect((await service.getOrder(USER, first.order.id)).status).toBe('pending_payment');
+    expect(state.products.get(item.id)?.stock).toBe(4);
+
+    // Delayed expired webhook for invoice #1 must NOT expire the order or release stock
+    await service.processWebhook({
+      type: 'expired',
+      eventId: generateId(),
+      externalInvoiceId: invoice1,
+      idempotencyReference: first.order.id,
+      raw: { event: 'expired' },
+    });
+    expect((await service.getOrder(USER, first.order.id)).status).toBe('pending_payment');
+    expect(state.products.get(item.id)?.stock).toBe(4);
+  });
+
+  test('approveQuote preserves redeemed voucher discount and free shipping on quote orders (H3)', async () => {
+    const fixedNow = new Date('2026-12-08T00:00:00.000Z');
+    const state = createInMemoryCommerceState();
+    const quoteProd = product({ requiresQuote: true, priceIdr: 1_000_000, stock: 5 });
+    state.products.set(quoteProd.id, quoteProd);
+    state.zones.set(zone().id, zone());
+    const voucherId = generateId();
+    state.vouchers.set(voucherId, {
+      id: voucherId,
+      code: 'QUOTEPROMO',
+      name: 'Quote 100k + Free Shipping',
+      validFrom: new Date('2026-12-01T00:00:00.000Z'),
+      validUntil: new Date('2026-12-31T23:59:59.000Z'),
+      minPurchaseIdr: 0,
+      jabodetabekOnly: false,
+      allowedRegencyCodes: [],
+      applicableProductIds: [],
+      oneTimePerCustomer: false,
+      maxTotalUses: 10,
+      usedCount: 0,
+      discountType: 'percentage',
+      discountValue: 10,
+      maxDiscountIdr: null,
+      freeShipping: true,
+      isActive: true,
+      createdAt: fixedNow,
+      updatedAt: fixedNow,
+      deletedAt: null,
+    });
+
+    const repo = createInMemoryCommerceRepository(state);
+    const provider = createMockPaymentProvider({
+      webhookToken: WEBHOOK_TOKEN,
+      now: () => fixedNow,
+    });
+    const service = createCommerceService({ repo, paymentProvider: provider, now: () => fixedNow });
+
+    await service.addToCart(USER, quoteProd.id, 1);
+    const created = await service.createCheckout(USER, {
+      ...checkoutInput,
+      voucherCode: 'QUOTEPROMO',
+      idempotencyKey: 'quote-voucher-preserve',
+    });
+    expect(created.order.discountIdr).toBe(100_000);
+
+    const approved = await service.approveQuote(ADMIN, created.order.id, {
+      shippingIdr: 250_000,
+      discountIdr: 50_000,
+    });
+    // Free shipping voucher zeroes shippingIdr, and 100k voucher stacks with 50k admin discount
+    expect(approved.order.shippingIdr).toBe(0);
+    expect(approved.order.discountIdr).toBe(150_000);
+    expect(approved.order.totalIdr).toBe(850_000);
+  });
 });

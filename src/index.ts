@@ -155,6 +155,22 @@ async function drainHttpServer(): Promise<void> {
   }
 }
 
+async function runShutdownPhase(
+  steps: ReadonlyArray<readonly [string, () => Promise<void>]>,
+): Promise<boolean> {
+  const results = await Promise.allSettled(steps.map(([, fn]) => fn()));
+  let hadError = false;
+  for (let i = 0; i < results.length; i += 1) {
+    const result = results[i];
+    if (result?.status === 'rejected') {
+      hadError = true;
+      const step = steps[i]?.[0] ?? 'unknown';
+      logger.error({ err: result.reason, step }, 'error during graceful shutdown step');
+    }
+  }
+  return hadError;
+}
+
 async function gracefulShutdown(signal: string): Promise<void> {
   if (shuttingDown) {
     return;
@@ -162,26 +178,23 @@ async function gracefulShutdown(signal: string): Promise<void> {
   shuttingDown = true;
   logger.info({ signal }, 'received shutdown signal; draining in-flight requests');
 
-  let hadError = false;
-  const steps: ReadonlyArray<readonly [string, () => Promise<void>]> = [
+  // Stop HTTP intake and background workers concurrently so total shutdown stays
+  // well within standard 15-30s container termination grace periods.
+  const phase1Err = await runShutdownPhase([
     ['drainHttpServer', drainHttpServer],
     ['stopMailWorker', stopMailWorker],
     ['stopOrderExpiryWorker', stopOrderExpiryWorker],
     ['stopMaintenanceWorker', stopMaintenanceWorker],
+  ]);
+  const phase2Err = await runShutdownPhase([
     ['drainRevalidateRequests', () => drainRevalidateRequests(3_000)],
+  ]);
+  const phase3Err = await runShutdownPhase([
     ['closeRedis', closeRedis],
     ['closeDb', closeDb],
-  ];
+  ]);
 
-  for (const [step, fn] of steps) {
-    try {
-      await fn();
-    } catch (err) {
-      hadError = true;
-      logger.error({ err, step }, 'error during graceful shutdown step');
-    }
-  }
-
+  const hadError = phase1Err || phase2Err || phase3Err;
   logger.info({ hadError }, 'graceful shutdown complete');
   process.exit(hadError ? 1 : 0);
 }
@@ -192,4 +205,13 @@ process.on('SIGTERM', () => {
 
 process.on('SIGINT', () => {
   void gracefulShutdown('SIGINT');
+});
+
+process.on('unhandledRejection', (reason) => {
+  logger.error({ err: reason }, 'unhandled promise rejection');
+});
+
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'uncaught exception; initiating shutdown');
+  void gracefulShutdown('uncaughtException');
 });

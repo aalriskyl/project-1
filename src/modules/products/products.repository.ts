@@ -321,7 +321,10 @@ export function createProductsRepository(db: Database): ProductsRepository {
         )
         .from(products)
         .innerJoin(categories, eq(products.categoryId, categories.id))
-        .leftJoin(brands, eq(products.brandId, brands.id))
+        .leftJoin(
+          brands,
+          and(eq(products.brandId, brands.id), eq(brands.isActive, true), isNull(brands.deletedAt)),
+        )
         .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
         .where(and(...conditions))
         .orderBy(...orderByClauses)
@@ -345,7 +348,14 @@ export function createProductsRepository(db: Database): ProductsRepository {
           )
           .from(products)
           .innerJoin(categories, eq(products.categoryId, categories.id))
-          .leftJoin(brands, eq(products.brandId, brands.id))
+          .leftJoin(
+            brands,
+            and(
+              eq(products.brandId, brands.id),
+              eq(brands.isActive, true),
+              isNull(brands.deletedAt),
+            ),
+          )
           .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
           .where(whereClause)
           .orderBy(...orderByClauses)

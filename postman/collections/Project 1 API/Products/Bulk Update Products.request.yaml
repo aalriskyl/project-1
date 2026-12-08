@@ -12,6 +12,7 @@ body:
     {
       "ids": ["{{productId}}"],
       "data": {
+        "productType": "equipment",
         "isFeatured": true
       }
     }

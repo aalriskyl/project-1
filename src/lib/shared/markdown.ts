@@ -1,6 +1,6 @@
-const MAX_HTML_STRIP_PASSES = 5;
+const MAX_SANITIZE_PASSES = 32;
 const SCHEME_PREFIX_SCAN_CHARS = 96;
-const DANGEROUS_SCHEMES = ['javascript:', 'data:', 'vbscript:'] as const;
+const SAFE_URI_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
 
 function stripHtmlCommentsLinear(input: string): string {
   const parts: string[] = [];
@@ -96,15 +96,55 @@ function decodeLeadingNumericEntity(
   return { ch: String.fromCodePoint(codePoint).toLowerCase(), consumed: idx };
 }
 
+function isAsciiPunctuation(code: number): boolean {
+  return (
+    (code >= 33 && code <= 47) ||
+    (code >= 58 && code <= 64) ||
+    (code >= 91 && code <= 96) ||
+    (code >= 123 && code <= 126)
+  );
+}
+
+function skipLeadingWhitespaceAndControl(input: string, startIndex: number): number {
+  let idx = startIndex;
+  while (idx < input.length && input.charCodeAt(idx) <= 32) {
+    idx += 1;
+  }
+  return idx;
+}
+
 function isDangerousUriTarget(rawTarget: string): boolean {
-  const sample = rawTarget.slice(0, SCHEME_PREFIX_SCAN_CHARS);
+  const trimmedStart = skipLeadingWhitespaceAndControl(rawTarget, 0);
+  const sample = rawTarget.slice(trimmedStart, trimmedStart + SCHEME_PREFIX_SCAN_CHARS);
   let normalized = '';
-  for (let i = 0; i < sample.length && normalized.length < 16; i += 1) {
+  for (let i = 0; i < sample.length && normalized.length < 32; i += 1) {
     const code = sample.charCodeAt(i);
+    // Unescape CommonMark backslash escapes before ASCII punctuation (e.g., `javascript\:`).
+    if (
+      code === 92 /* '\\' */ &&
+      i + 1 < sample.length &&
+      isAsciiPunctuation(sample.charCodeAt(i + 1))
+    ) {
+      i += 1;
+      const escapedCode = sample.charCodeAt(i);
+      if (escapedCode !== 60 && escapedCode !== 62) {
+        normalized += String.fromCharCode(escapedCode).toLowerCase();
+      }
+      continue;
+    }
     if (code === 38 /* '&' */) {
-      if (sample.slice(i, i + 7).toLowerCase() === '&colon;') {
+      const restLower = sample.slice(i, i + 10).toLowerCase();
+      if (restLower.startsWith('&colon;')) {
         normalized += ':';
         i += 6;
+        continue;
+      }
+      if (restLower.startsWith('&tab;')) {
+        i += 4;
+        continue;
+      }
+      if (restLower.startsWith('&newline;')) {
+        i += 8;
         continue;
       }
       const entity = decodeLeadingNumericEntity(sample.slice(i));
@@ -124,7 +164,19 @@ function isDangerousUriTarget(rawTarget: string): boolean {
     }
     normalized += String.fromCharCode(code).toLowerCase();
   }
-  return DANGEROUS_SCHEMES.some((scheme) => normalized.startsWith(scheme));
+
+  // Allowlist: if a URI scheme appears before any path/query/fragment delimiter,
+  // reject anything outside http:, https:, mailto:.
+  const colonIdx = normalized.indexOf(':');
+  if (colonIdx === -1) return false;
+  for (let i = 0; i < colonIdx; i += 1) {
+    const ch = normalized[i];
+    if (ch === '/' || ch === '?' || ch === '#') {
+      return false;
+    }
+  }
+  const scheme = normalized.slice(0, colonIdx + 1);
+  return !SAFE_URI_SCHEMES.has(scheme);
 }
 
 function findMatchingCloseParen(input: string, targetStart: number): number {
@@ -158,7 +210,11 @@ function stripDangerousInlineLinks(input: string): string {
       break;
     }
     const targetStart = linkMid + 2;
-    const prefixWindow = input.slice(targetStart, targetStart + SCHEME_PREFIX_SCAN_CHARS);
+    const trimmedTargetStart = skipLeadingWhitespaceAndControl(input, targetStart);
+    const prefixWindow = input.slice(
+      trimmedTargetStart,
+      trimmedTargetStart + SCHEME_PREFIX_SCAN_CHARS,
+    );
     if (!isDangerousUriTarget(prefixWindow)) {
       searchCursor = targetStart;
       continue;
@@ -224,10 +280,12 @@ function stripDangerousReferenceDefinitions(input: string): string {
  */
 export function sanitizeMarkdown(raw: string): string {
   let current = raw;
-  for (let pass = 0; pass < MAX_HTML_STRIP_PASSES; pass += 1) {
-    const next = stripHtmlTagsLinear(stripHtmlCommentsLinear(current));
-    if (next === current) break;
+  for (let pass = 0; pass < MAX_SANITIZE_PASSES; pass += 1) {
+    const withoutLinks = stripDangerousReferenceDefinitions(stripDangerousInlineLinks(current));
+    const next = stripHtmlTagsLinear(stripHtmlCommentsLinear(withoutLinks));
+    if (next === current) return next;
     current = next;
   }
-  return stripDangerousReferenceDefinitions(stripDangerousInlineLinks(current));
+  // Defense-in-depth fallback if deeply nested tag fragments exceed MAX_SANITIZE_PASSES.
+  return current.replaceAll('<', '&lt;');
 }

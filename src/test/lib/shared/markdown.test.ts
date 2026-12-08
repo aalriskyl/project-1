@@ -27,6 +27,16 @@ describe('sanitizeMarkdown', () => {
     expect(sanitizeMarkdown('[docs](https://example.com/manual) and 1 < 2')).toBe(
       '[docs](https://example.com/manual) and 1 < 2',
     );
+    // Regression H1: link-unwrapped HTML reconstruction, long whitespace prefix, backslash escape, named entity, deep nesting
+    expect(
+      sanitizeMarkdown('<[script](javascript:x)>alert(1)</[script](javascript:x)>'),
+    ).not.toContain('<script');
+    expect(sanitizeMarkdown(`[click](${' '.repeat(120)}javascript:alert(1))`)).toBe('click');
+    expect(sanitizeMarkdown('[click](javascript\\:alert(1))')).toBe('click');
+    expect(sanitizeMarkdown('[click](java&Tab;script:alert(1))')).toBe('click');
+    expect(sanitizeMarkdown(`${'<'.repeat(10)}x>${'script'.padEnd(6)}>alert(1)`)).not.toContain(
+      '<script',
+    );
   });
 
   test('handles pathological ReDoS-shaped inputs in linear time', () => {

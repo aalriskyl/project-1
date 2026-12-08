@@ -1,4 +1,18 @@
-import { and, asc, desc, eq, inArray, isNull, lt, lte, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import {
   cartItems,
@@ -401,7 +415,12 @@ export function createCommerceRepository(db: Database): CommerceRepository {
 
       return db.transaction(async (tx) => {
         const activeProducts = await tx
-          .select({ id: products.id, isActive: products.isActive, deletedAt: products.deletedAt })
+          .select({
+            id: products.id,
+            priceIdr: products.priceIdr,
+            isActive: products.isActive,
+            deletedAt: products.deletedAt,
+          })
           .from(products)
           .where(inArray(products.id, productIds));
         if (
@@ -409,6 +428,16 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           activeProducts.some((p) => !p.isActive || p.deletedAt !== null)
         ) {
           throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
+        }
+        const productById = new Map(activeProducts.map((p) => [p.id, p]));
+        for (const item of items) {
+          const current = productById.get(item.productId);
+          if (current === undefined || current.priceIdr !== item.unitPriceIdr) {
+            throw new ConflictError(
+              'Product pricing or availability changed; please refresh your cart',
+              'CONFLICT',
+            );
+          }
         }
 
         let orderToInsert: NewOrder = order;
@@ -451,7 +480,11 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           });
         }
 
-        await tx.delete(cartItems).where(eq(cartItems.userId, created.userId));
+        await tx
+          .delete(cartItems)
+          .where(
+            and(eq(cartItems.userId, created.userId), inArray(cartItems.productId, productIds)),
+          );
         return { order: created, items: createdItems, payment: null };
       });
     },
@@ -474,6 +507,8 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         const locked = await tx
           .select({
             id: products.id,
+            priceIdr: products.priceIdr,
+            requiresQuote: products.requiresQuote,
             stock: products.stock,
             isActive: products.isActive,
             deletedAt: products.deletedAt,
@@ -486,15 +521,31 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         if (locked.length !== productIds.length) {
           throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
         }
+        const lockedById = new Map(locked.map((p) => [p.id, p]));
         for (const product of locked) {
           if (!product.isActive || product.deletedAt !== null) {
             throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
+          }
+          if (product.requiresQuote) {
+            throw new ConflictError(
+              'Product pricing or availability changed; please refresh your cart',
+              'CONFLICT',
+            );
           }
           const quantity = requested.get(product.id) ?? 0;
           if (quantity <= 0 || product.stock < quantity) {
             throw new ConflictError(
               'Insufficient stock for one or more products',
               'INSUFFICIENT_STOCK',
+            );
+          }
+        }
+        for (const item of items) {
+          const current = lockedById.get(item.productId);
+          if (current === undefined || current.priceIdr !== item.unitPriceIdr) {
+            throw new ConflictError(
+              'Product pricing or availability changed; please refresh your cart',
+              'CONFLICT',
             );
           }
         }
@@ -550,7 +601,11 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           });
         }
 
-        await tx.delete(cartItems).where(eq(cartItems.userId, created.userId));
+        await tx
+          .delete(cartItems)
+          .where(
+            and(eq(cartItems.userId, created.userId), inArray(cartItems.productId, productIds)),
+          );
         return { order: created, items: createdItems, payment: null };
       });
     },
@@ -580,23 +635,76 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       return row ?? null;
     },
 
-    async applyPaymentWebhook(params: ApplyPaymentWebhookParams) {
+    async preparePaymentRetry(orderId, now) {
       return db.transaction(async (tx) => {
-        const [payment] = await tx
-          .select()
-          .from(paymentTransactions)
-          .where(eq(paymentTransactions.externalInvoiceId, params.externalInvoiceId))
+        const [order] = await tx
+          .select({ id: orders.id, status: orders.status })
+          .from(orders)
+          .where(eq(orders.id, orderId))
           .limit(1)
           .for('update');
-        if (payment === undefined) return {};
-        if (payment.status === 'paid' || payment.status === params.targetStatus) return {};
+        if (order === undefined) {
+          throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+        }
+        if (order.status !== 'pending_payment') {
+          throw new ConflictError('Order is not awaiting payment', 'INVALID_ORDER_STATE');
+        }
+
+        const existingPayments = await tx
+          .select()
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.orderId, orderId))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id))
+          .for('update');
+
+        const activePending =
+          existingPayments.find(
+            (p) => p.status === 'pending' && p.expiresAt.getTime() > now.getTime(),
+          ) ?? null;
+        if (activePending !== null) {
+          return { activePending, priorCount: existingPayments.length };
+        }
+
+        await tx
+          .update(paymentTransactions)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(
+              eq(paymentTransactions.orderId, orderId),
+              eq(paymentTransactions.status, 'pending'),
+            ),
+          );
+
+        return { activePending: null, priorCount: existingPayments.length };
+      });
+    },
+
+    async applyPaymentWebhook(params: ApplyPaymentWebhookParams) {
+      return db.transaction(async (tx) => {
+        // Look up orderId without locking first so all transactions acquire locks in
+        // canonical order (`orders` -> `payment_transactions`), preventing 40P01 deadlocks.
+        const [lookup] = await tx
+          .select({ id: paymentTransactions.id, orderId: paymentTransactions.orderId })
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.externalInvoiceId, params.externalInvoiceId))
+          .limit(1);
+        if (lookup === undefined) return {};
 
         const [order] = await tx
           .select()
           .from(orders)
-          .where(eq(orders.id, payment.orderId))
+          .where(eq(orders.id, lookup.orderId))
           .limit(1)
           .for('update');
+
+        const [payment] = await tx
+          .select()
+          .from(paymentTransactions)
+          .where(eq(paymentTransactions.id, lookup.id))
+          .limit(1)
+          .for('update');
+        if (payment === undefined) return {};
+        if (payment.status === 'paid' || payment.status === params.targetStatus) return {};
 
         await tx
           .update(paymentTransactions)
@@ -628,6 +736,28 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         }
 
         if (order.status === 'pending_payment') {
+          // Do not expire/cancel the order if a newer active or paid invoice exists (e.g. after retryPayment).
+          const [otherActive] = await tx
+            .select({ id: paymentTransactions.id })
+            .from(paymentTransactions)
+            .where(
+              and(
+                eq(paymentTransactions.orderId, order.id),
+                ne(paymentTransactions.id, payment.id),
+                or(
+                  eq(paymentTransactions.status, 'paid'),
+                  and(
+                    eq(paymentTransactions.status, 'pending'),
+                    gt(paymentTransactions.expiresAt, params.now),
+                  ),
+                ),
+              ),
+            )
+            .limit(1);
+          if (otherActive !== undefined) {
+            return {};
+          }
+
           if (order.stockReserved) {
             await releaseOrderStockInTx(tx, order.id, params.now);
           }
@@ -666,7 +796,19 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           throw new ConflictError('Order is not awaiting a quote', 'INVALID_ORDER_STATE');
         }
 
-        const totalIdr = order.subtotalIdr + params.shippingIdr - params.discountIdr;
+        const [existingRedemption] = await tx
+          .select({
+            discountIdr: voucherRedemptions.discountIdr,
+            freeShippingApplied: voucherRedemptions.freeShippingApplied,
+          })
+          .from(voucherRedemptions)
+          .where(eq(voucherRedemptions.orderId, order.id))
+          .limit(1);
+
+        const effectiveShippingIdr =
+          existingRedemption?.freeShippingApplied === true ? 0 : params.shippingIdr;
+        const effectiveDiscountIdr = (existingRedemption?.discountIdr ?? 0) + params.discountIdr;
+        const totalIdr = order.subtotalIdr + effectiveShippingIdr - effectiveDiscountIdr;
         if (totalIdr < 0) {
           throw new ConflictError(
             'Discount cannot exceed subtotal plus shipping',
@@ -692,6 +834,8 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         const locked = await tx
           .select({
             id: products.id,
+            priceIdr: products.priceIdr,
+            requiresQuote: products.requiresQuote,
             stock: products.stock,
             isActive: products.isActive,
             deletedAt: products.deletedAt,
@@ -704,15 +848,31 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         if (locked.length !== productIds.length) {
           throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
         }
+        const lockedById = new Map(locked.map((p) => [p.id, p]));
         for (const product of locked) {
           if (!product.isActive || product.deletedAt !== null) {
             throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
+          }
+          if (product.requiresQuote) {
+            throw new ConflictError(
+              'Product pricing or availability changed; please refresh your cart',
+              'CONFLICT',
+            );
           }
           const quantity = requested.get(product.id) ?? 0;
           if (quantity <= 0 || product.stock < quantity) {
             throw new ConflictError(
               'Insufficient stock for one or more products',
               'INSUFFICIENT_STOCK',
+            );
+          }
+        }
+        for (const item of items) {
+          const current = lockedById.get(item.productId);
+          if (current === undefined || current.priceIdr !== item.unitPriceIdr) {
+            throw new ConflictError(
+              'Product pricing or availability changed; please refresh your cart',
+              'CONFLICT',
             );
           }
         }
@@ -728,8 +888,8 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         const [updated] = await tx
           .update(orders)
           .set({
-            shippingIdr: params.shippingIdr,
-            discountIdr: params.discountIdr,
+            shippingIdr: effectiveShippingIdr,
+            discountIdr: effectiveDiscountIdr,
             totalIdr,
             status: totalIdr === 0 ? 'paid' : 'pending_payment',
             stockReserved: true,
@@ -821,6 +981,13 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           .where(
             and(
               eq(orders.status, 'pending_payment'),
+              // Never expire an order that still has an unexpired pending invoice (e.g. after retryPayment).
+              sql`not exists (
+                select 1 from ${paymentTransactions} pt
+                where pt.order_id = ${orders.id}
+                  and pt.status = 'pending'
+                  and pt.expires_at > ${nowIso}::timestamptz
+              )`,
               or(
                 sql`exists (
                   select 1 from ${paymentTransactions} pt
@@ -828,15 +995,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
                     and pt.status = 'pending'
                     and pt.expires_at <= ${nowIso}::timestamptz
                 )`,
-                and(
-                  lte(orders.updatedAt, orphanCutoff),
-                  sql`not exists (
-                    select 1 from ${paymentTransactions} pt
-                    where pt.order_id = ${orders.id}
-                      and pt.status = 'pending'
-                      and pt.expires_at > ${nowIso}::timestamptz
-                  )`,
-                ),
+                lte(orders.updatedAt, orphanCutoff),
               ),
             ),
           )

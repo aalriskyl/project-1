@@ -13,6 +13,7 @@ body:
   type: json
   content: |-
     {
+      "productType": "equipment",
       "stock": 5,
       "isFeatured": true,
       "focusKeyword": "genset 30 kva silent perkins",

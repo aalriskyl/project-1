@@ -278,6 +278,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
   const now = deps.now ?? (() => new Date());
   const invoiceTtlMs = deps.invoiceTtlMs ?? DEFAULT_INVOICE_TTL_MS;
   const ORDER_MAIL_TTL_MS = 24 * 60 * 60 * 1_000;
+  const inflightRetries = new Map<string, Promise<CheckoutResult>>();
 
   async function notifyOrderLifecycle(params: {
     readonly order: OrderRow;
@@ -671,33 +672,41 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     },
 
     async retryPayment(userId, orderId) {
-      const found = await deps.repo.findOrderForUser(userId, orderId);
-      if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
-      if (found.order.status !== 'pending_payment') {
-        throw new ConflictError('Order is not awaiting payment', 'INVALID_ORDER_STATE');
-      }
-      assertGatewayReady();
-
-      const existing = await deps.repo.findPaymentByOrderId(orderId);
-      if (
-        existing !== null &&
-        existing.status === 'pending' &&
-        existing.expiresAt.getTime() > now().getTime()
-      ) {
-        return serializeCheckoutResult({ ...found, payment: existing }, false);
+      const flightKey = `${userId}:${orderId}`;
+      const existingFlight = inflightRetries.get(flightKey);
+      if (existingFlight !== undefined) {
+        return existingFlight;
       }
 
-      const attemptRef =
-        existing === null ? found.order.id : `${found.order.id}:${generateRandomCodeHex(4)}`;
-      const payment = await createInvoiceForOrder(
-        found.order,
-        {
-          customerName: found.order.shippingRecipient,
-        },
-        found.items,
-        attemptRef,
-      );
-      return serializeCheckoutResult({ ...found, payment }, payment === null);
+      const task = (async (): Promise<CheckoutResult> => {
+        const found = await deps.repo.findOrderForUser(userId, orderId);
+        if (found === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+        if (found.order.status !== 'pending_payment') {
+          throw new ConflictError('Order is not awaiting payment', 'INVALID_ORDER_STATE');
+        }
+        assertGatewayReady();
+
+        const { activePending, priorCount } = await deps.repo.preparePaymentRetry(orderId, now());
+        if (activePending !== null) {
+          return serializeCheckoutResult({ ...found, payment: activePending }, false);
+        }
+
+        const attemptRef = priorCount === 0 ? found.order.id : `${found.order.id}:r${priorCount}`;
+        const payment = await createInvoiceForOrder(
+          found.order,
+          {
+            customerName: found.order.shippingRecipient,
+          },
+          found.items,
+          attemptRef,
+        );
+        return serializeCheckoutResult({ ...found, payment }, payment === null);
+      })().finally(() => {
+        inflightRetries.delete(flightKey);
+      });
+
+      inflightRetries.set(flightKey, task);
+      return task;
     },
 
     async processWebhook(event) {

@@ -45,10 +45,17 @@ export function createPaymentProvider(environment: Env = env): PaymentProvider {
         'PAYMENT_PROVIDER_NOT_CONFIGURED',
       );
     }
+    if (
+      environment.NODE_ENV === 'production' &&
+      environment.PAYMENT_MOCK_WEBHOOK_SECRET === undefined
+    ) {
+      throw new ServiceUnavailableError(
+        'PAYMENT_MOCK_WEBHOOK_SECRET is required in production when PAYMENT_ALLOW_MOCK=true',
+        'PAYMENT_PROVIDER_NOT_CONFIGURED',
+      );
+    }
     return createMockPaymentProvider({
-      ...(environment.PAYMENT_MOCK_WEBHOOK_SECRET !== undefined
-        ? { webhookToken: environment.PAYMENT_MOCK_WEBHOOK_SECRET }
-        : { webhookToken: DEFAULT_MOCK_WEBHOOK_TOKEN }),
+      webhookToken: environment.PAYMENT_MOCK_WEBHOOK_SECRET ?? DEFAULT_MOCK_WEBHOOK_TOKEN,
     });
   }
 

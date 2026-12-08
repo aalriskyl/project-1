@@ -843,7 +843,7 @@ export function createProductsService(
         uniqueBrandIds.length > 0 && brandsRepo !== undefined
           ? await brandsRepo.findByIds(uniqueBrandIds)
           : [];
-      const brandById = new Map(fetchedBrands.map((b) => [b.id, b]));
+      const brandById = new Map(fetchedBrands.filter(isRecordActive).map((b) => [b.id, b]));
 
       return {
         specSchema: unionSchema,

@@ -161,6 +161,18 @@ export interface CommerceRepository {
   findPaymentByExternalInvoiceId(externalInvoiceId: string): Promise<PaymentTransactionRow | null>;
   findPaymentByOrderId(orderId: string): Promise<PaymentTransactionRow | null>;
   /**
+   * Locks the order row (`FOR UPDATE`), verifies it is still `pending_payment`, returns any
+   * unexpired `pending` payment transaction if present, or expires stale `pending` rows and
+   * returns the prior payment count for deterministic retry references.
+   */
+  preparePaymentRetry(
+    orderId: string,
+    now: Date,
+  ): Promise<{
+    readonly activePending: PaymentTransactionRow | null;
+    readonly priorCount: number;
+  }>;
+  /**
    * Atomically locks payment + order rows, applies webhook transition without
    * regressing terminal/fulfilled orders, and releases stock & voucher on expiry/failure.
    */

@@ -380,7 +380,10 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
           redeemedAt: voucher?.now ?? now,
         });
       }
-      state.carts.set(row.userId, new Map());
+      const userCart = cartFor(row.userId);
+      for (const item of items) {
+        userCart.delete(item.productId);
+      }
       return { order: row, items: itemRows, payment: null };
     },
 
@@ -442,7 +445,10 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
           redeemedAt: voucher?.now ?? now,
         });
       }
-      state.carts.set(row.userId, new Map());
+      const userCart = cartFor(row.userId);
+      for (const item of items) {
+        userCart.delete(item.productId);
+      }
       return { order: row, items: itemRows, payment: null };
     },
 
@@ -467,6 +473,30 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
 
     async findPaymentByOrderId(orderId) {
       return [...state.payments.values()].reverse().find((p) => p.orderId === orderId) ?? null;
+    },
+
+    async preparePaymentRetry(orderId, now) {
+      const order = state.orders.get(orderId);
+      if (order === undefined) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+      if (order.status !== 'pending_payment') {
+        throw new ConflictError('Order is not awaiting payment', 'INVALID_ORDER_STATE');
+      }
+      const existingPayments = [...state.payments.values()]
+        .filter((p) => p.orderId === orderId)
+        .reverse();
+      const activePending =
+        existingPayments.find(
+          (p) => p.status === 'pending' && p.expiresAt.getTime() > now.getTime(),
+        ) ?? null;
+      if (activePending !== null) {
+        return { activePending, priorCount: existingPayments.length };
+      }
+      for (const p of existingPayments) {
+        if (p.status === 'pending') {
+          state.payments.set(p.id, { ...p, status: 'expired', updatedAt: now });
+        }
+      }
+      return { activePending: null, priorCount: existingPayments.length };
     },
 
     async applyPaymentWebhook(params: ApplyPaymentWebhookParams) {
@@ -502,6 +532,15 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       }
 
       if (order.status === 'pending_payment') {
+        const hasOtherActive = [...state.payments.values()].some(
+          (p) =>
+            p.orderId === order.id &&
+            p.id !== payment.id &&
+            (p.status === 'paid' ||
+              (p.status === 'pending' && p.expiresAt.getTime() > params.now.getTime())),
+        );
+        if (hasOtherActive) return {};
+
         if (order.stockReserved) releaseStock(order.id);
         releaseVouchers(order.id, params.now);
         state.orders.set(order.id, {
@@ -524,7 +563,13 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       if (existing.status !== 'awaiting_quote' || existing.stockReserved) {
         throw new ConflictError('Order is not awaiting a quote', 'INVALID_ORDER_STATE');
       }
-      const totalIdr = existing.subtotalIdr + params.shippingIdr - params.discountIdr;
+      const existingRedemption = [...state.voucherRedemptions.values()].find(
+        (r) => r.orderId === existing.id,
+      );
+      const effectiveShippingIdr =
+        existingRedemption?.freeShippingApplied === true ? 0 : params.shippingIdr;
+      const effectiveDiscountIdr = (existingRedemption?.discountIdr ?? 0) + params.discountIdr;
+      const totalIdr = existing.subtotalIdr + effectiveShippingIdr - effectiveDiscountIdr;
       if (totalIdr < 0) {
         throw new ConflictError(
           'Discount cannot exceed subtotal plus shipping',
@@ -536,8 +581,8 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       decrementStock(items);
       const updated: OrderRow = {
         ...existing,
-        shippingIdr: params.shippingIdr,
-        discountIdr: params.discountIdr,
+        shippingIdr: effectiveShippingIdr,
+        discountIdr: effectiveDiscountIdr,
         totalIdr,
         status: totalIdr === 0 ? 'paid' : 'pending_payment',
         stockReserved: true,
@@ -609,7 +654,8 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         const hasUnexpiredPending = orderPayments.some(
           (p) => p.status === 'pending' && p.expiresAt.getTime() > now.getTime(),
         );
-        const isOrphanExpired = !hasUnexpiredPending && order.updatedAt.getTime() <= orphanCutoffMs;
+        if (hasUnexpiredPending) continue;
+        const isOrphanExpired = order.updatedAt.getTime() <= orphanCutoffMs;
         if (!hasExpiredPending && !isOrphanExpired) continue;
 
         if (order.stockReserved) releaseStock(order.id);

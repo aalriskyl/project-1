@@ -310,7 +310,7 @@ describe('createPaymentProvider', () => {
     }
   });
 
-  test('refuses the mock in production without an explicit opt-in', () => {
+  test('refuses the mock in production without an explicit opt-in and webhook secret', () => {
     const production: Env = {
       ...env,
       NODE_ENV: 'production',
@@ -318,7 +318,17 @@ describe('createPaymentProvider', () => {
       PAYMENT_ALLOW_MOCK: 'false',
     };
     expect(() => createPaymentProvider(production)).toThrow(ServiceUnavailableError);
-    expect(createPaymentProvider({ ...production, PAYMENT_ALLOW_MOCK: 'true' }).name).toBe('mock');
+    // Regression H2: production mock must also require a non-default webhook secret
+    expect(() => createPaymentProvider({ ...production, PAYMENT_ALLOW_MOCK: 'true' })).toThrow(
+      ServiceUnavailableError,
+    );
+    expect(
+      createPaymentProvider({
+        ...production,
+        PAYMENT_ALLOW_MOCK: 'true',
+        PAYMENT_MOCK_WEBHOOK_SECRET: 'prod-mock-webhook-secret-99887766',
+      }).name,
+    ).toBe('mock');
   });
 
   test('requires PAPER_CLIENT_ID and PAPER_CLIENT_SECRET to be set together', () => {

@@ -2,6 +2,7 @@ $kind: http-request
 method: POST
 url: '{{baseUrl}}/v1/admin/products'
 order: 2200
+description: 'Create a product. Set productType to "equipment" (default) or "sparepart".'
 headers:
   - key: Content-Type
     value: application/json
@@ -11,6 +12,7 @@ body:
     {
       "categoryId": "{{categoryId}}",
       "brandSlug": "perkins",
+      "productType": "equipment",
       "name": "Genset 30 kVA Silent Diesel Tsuzumi TPG30",
       "sku": "TPG30-SILENT",
       "metaTitle": "Genset 30 kVA Silent Perkins Tsuzumi TPG30 | Harga & Spesifikasi",

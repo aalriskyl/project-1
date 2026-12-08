@@ -258,6 +258,7 @@ const EnvSchema = z
       'NEXTJS_REVALIDATE_SECRET',
       'PAPER_CLIENT_SECRET',
       'PAPER_WEBHOOK_SECRET',
+      'PAYMENT_MOCK_WEBHOOK_SECRET',
       'SUPABASE_SERVICE_ROLE_KEY',
       'RESEND_API_KEY',
       'GMAIL_CLIENT_SECRET',
@@ -296,6 +297,18 @@ const EnvSchema = z
         path: ['WHATSAPP_PROVIDER'],
         message:
           'WHATSAPP_PROVIDER=mock is not allowed in production without WHATSAPP_ALLOW_MOCK=true',
+      });
+    }
+    if (
+      value.PAYMENT_PROVIDER === 'mock' &&
+      value.PAYMENT_ALLOW_MOCK === 'true' &&
+      value.PAYMENT_MOCK_WEBHOOK_SECRET === undefined
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_MOCK_WEBHOOK_SECRET'],
+        message:
+          'PAYMENT_MOCK_WEBHOOK_SECRET is required in production when PAYMENT_ALLOW_MOCK=true',
       });
     }
     if (

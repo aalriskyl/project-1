@@ -272,7 +272,34 @@ export function createSeoService(deps: SeoServiceDependencies): SeoService {
       if (record === null) {
         throw new NotFoundError('No permanent redirect exists for this slug', 'RESOURCE_NOT_FOUND');
       }
-      return { ...record, permanent: true };
+      // Verify the redirect target is still publicly reachable so we never emit a 301 to a 404.
+      try {
+        switch (record.entityType) {
+          case 'product':
+            await deps.productsService.getPublicProductBySlug(record.newSlug, {});
+            break;
+          case 'category':
+            await deps.catalogService.getPublicCategoryBySlug(record.newSlug);
+            break;
+          case 'article':
+            await deps.articlesService.getPublishedArticleBySlug(record.newSlug, {});
+            break;
+        }
+      } catch (err) {
+        if (err instanceof NotFoundError) {
+          throw new NotFoundError(
+            'No permanent redirect exists for this slug',
+            'RESOURCE_NOT_FOUND',
+          );
+        }
+        throw err;
+      }
+      return {
+        entityType: record.entityType,
+        oldSlug: record.oldSlug,
+        newSlug: record.newSlug,
+        permanent: true,
+      };
     },
   };
 }

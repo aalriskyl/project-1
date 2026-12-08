@@ -35,4 +35,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD sh -c 'wget -qO- "http://127.0.0.1:${PORT:-3000}/health" > /dev/null || exit 1'
 
-CMD ["sh", "-c", "if [ \"${AUTO_MIGRATE:-true}\" = \"true\" ]; then bun run src/db/migrate.ts; fi && exec bun run src/index.ts"]
+CMD ["sh", "-c", "if [ \"${AUTO_MIGRATE:-false}\" = \"true\" ]; then bun run src/db/migrate.ts; fi && exec bun run src/index.ts"]
