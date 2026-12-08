@@ -177,6 +177,8 @@ export function createVouchersService(
         limit: 50,
         status: 'active',
         validity: 'active',
+        excludeExhausted: true,
+        ...(query.productId !== undefined ? { applicableToProductId: query.productId } : {}),
         now: current,
       });
 
@@ -302,6 +304,19 @@ export function createVouchersService(
         discountValue: nextDiscountValue,
         freeShipping: nextFreeShipping,
       });
+
+      if (
+        input.maxTotalUses !== undefined &&
+        input.maxTotalUses !== null &&
+        input.maxTotalUses < existing.usedCount
+      ) {
+        throw new ValidationError('maxTotalUses cannot be less than current usedCount', [
+          {
+            field: 'maxTotalUses',
+            message: `Must be at least ${existing.usedCount} (current redemption count)`,
+          },
+        ]);
+      }
 
       if (input.productIds !== undefined) {
         await validateProductIds(input.productIds);

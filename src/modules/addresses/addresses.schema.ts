@@ -1,4 +1,6 @@
 import { z } from '@hono/zod-openapi';
+
+export const MAX_ADDRESSES_PER_USER = 3;
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import {
   CityCodeInputSchema,

@@ -1,6 +1,6 @@
-import { and, desc, eq, gt, ilike, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, isNull, lt, lte, notInArray, or } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
-import { orders } from '@/db/schema/commerce.ts';
+import { orderItems, orders } from '@/db/schema/commerce.ts';
 import { products } from '@/db/schema/products.ts';
 import { users } from '@/db/schema/users.ts';
 import { warranties } from '@/db/schema/warranties.ts';
@@ -160,15 +160,25 @@ export function createWarrantiesRepository(db: Database): WarrantiesRepository {
       return row !== undefined;
     },
 
-    async orderExists(orderId: string, userId?: string): Promise<boolean> {
+    async orderExists(orderId: string, userId?: string, productId?: string): Promise<boolean> {
+      const orderConditions = [
+        eq(orders.id, orderId),
+        notInArray(orders.status, ['cancelled', 'expired']),
+        ...(userId !== undefined ? [eq(orders.userId, userId)] : []),
+      ];
+      if (productId !== undefined) {
+        const [row] = await db
+          .select({ id: orders.id })
+          .from(orders)
+          .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+          .where(and(...orderConditions, eq(orderItems.productId, productId)))
+          .limit(1);
+        return row !== undefined;
+      }
       const [row] = await db
         .select({ id: orders.id })
         .from(orders)
-        .where(
-          userId !== undefined
-            ? and(eq(orders.id, orderId), eq(orders.userId, userId))
-            : eq(orders.id, orderId),
-        )
+        .where(and(...orderConditions))
         .limit(1);
       return row !== undefined;
     },

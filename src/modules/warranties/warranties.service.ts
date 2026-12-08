@@ -8,7 +8,7 @@ import {
 } from '@/lib/api/pagination.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { generateRandomCodeHex } from '@/lib/auth/crypto.ts';
-import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
   CreateAdminWarrantyBody,
@@ -190,7 +190,7 @@ export function createWarrantiesService(
         repo.userExists(body.userId),
         repo.productExists(body.productId),
         body.orderId !== undefined && body.orderId !== null
-          ? repo.orderExists(body.orderId, body.userId)
+          ? repo.orderExists(body.orderId, body.userId, body.productId)
           : Promise.resolve(true),
       ]);
       if (!hasUser) throw new NotFoundError('User not found', 'USER_NOT_FOUND');
@@ -219,6 +219,14 @@ export function createWarrantiesService(
       const existing = await repo.findById(warrantyId);
       if (existing === null) {
         throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
+      }
+
+      if (
+        existing.warranty.status === 'voided' &&
+        body.status !== undefined &&
+        body.status !== 'voided'
+      ) {
+        throw new ConflictError('Voided warranties cannot be reactivated', 'CONFLICT');
       }
 
       const nextExpiresAt = body.expiresAt !== undefined ? new Date(body.expiresAt) : undefined;

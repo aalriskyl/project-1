@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { type BrandRow, brands } from '@/db/schema/brands.ts';
 import { products } from '@/db/schema/products.ts';
@@ -207,6 +207,24 @@ export function createBrandsRepository(db: Database): BrandsRepository {
         return row ?? null;
       });
       return deleted !== null;
+    },
+
+    async hasLinkedProductWithDifferentType(
+      brandId: string,
+      allowedType: 'equipment' | 'sparepart',
+    ): Promise<boolean> {
+      const [row] = await db
+        .select({ id: products.id })
+        .from(products)
+        .where(
+          and(
+            eq(products.brandId, brandId),
+            isNull(products.deletedAt),
+            ne(products.productType, allowedType),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
     },
   };
 }

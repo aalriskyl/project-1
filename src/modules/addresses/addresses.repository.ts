@@ -5,9 +5,8 @@ import { regions } from '@/db/schema/regions.ts';
 import { userAddresses } from '@/db/schema/user-addresses.ts';
 import { users } from '@/db/schema/users.ts';
 import { ConflictError } from '@/lib/shared/errors.ts';
+import { MAX_ADDRESSES_PER_USER } from '@/modules/addresses/addresses.schema.ts';
 import type { AddressesRepository, UserAddressWithRegions } from '@/types/addresses.types.ts';
-
-const MAX_ADDRESSES_PER_USER = 20;
 
 export function createAddressesRepository(db: Database): AddressesRepository {
   const provinceRegion = alias(regions, 'province_region');

@@ -1244,6 +1244,41 @@ export function createProductsService(
           bulkBrandPatch = { brandId: null, brandSlug: null };
         } else if (brandsRepo !== undefined) {
           const matchedBrand = await brandsRepo.findActiveBySlug(input.data.brandSlug);
+          if (matchedBrand !== null && matchedBrand.scope !== 'both') {
+            if (input.data.productType !== undefined) {
+              if (matchedBrand.scope !== input.data.productType) {
+                throw new ValidationError(
+                  `Brand "${matchedBrand.name}" is restricted to "${matchedBrand.scope}" products`,
+                  [
+                    {
+                      field: 'data.brandSlug',
+                      message: `Brand scope "${matchedBrand.scope}" does not match productType "${input.data.productType}"`,
+                    },
+                  ],
+                  'BRAND_SCOPE_MISMATCH',
+                );
+              }
+            } else {
+              const scopeTargets = await productsRepo.findByIds(input.ids);
+              if (scopeTargets.length !== input.ids.length) {
+                throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
+              }
+              for (const target of scopeTargets) {
+                if (target.productType !== matchedBrand.scope) {
+                  throw new ValidationError(
+                    `Brand "${matchedBrand.name}" is restricted to "${matchedBrand.scope}" products`,
+                    [
+                      {
+                        field: 'data.brandSlug',
+                        message: `Product "${target.name}" has type "${target.productType}", incompatible with brand scope "${matchedBrand.scope}"`,
+                      },
+                    ],
+                    'BRAND_SCOPE_MISMATCH',
+                  );
+                }
+              }
+            }
+          }
           bulkBrandPatch =
             matchedBrand !== null
               ? { brandId: matchedBrand.id, brandSlug: matchedBrand.slug }
@@ -1275,9 +1310,19 @@ export function createProductsService(
         }
       } else if (nextActive === true) {
         const uniqueCategoryIds = [...new Set(targets.map((p) => p.categoryId))];
+        const fetchedCats =
+          uniqueCategoryIds.length > 0 ? await catalogRepo.findByIds(uniqueCategoryIds) : [];
+        const catById = new Map(fetchedCats.map((c) => [c.id, c]));
         for (const categoryId of uniqueCategoryIds) {
-          const schemaInfo = await resolveCategoryWithSchema(categoryId);
-          if (!schemaInfo.isHierarchyActive) {
+          const cat = catById.get(categoryId);
+          if (cat === undefined) {
+            throw new NotFoundError('Category not found', 'CATEGORY_NOT_FOUND');
+          }
+          const hierarchyActive =
+            isRecordActive(cat) &&
+            (cat.parentId === null ||
+              (cat.parentIsActive === true && cat.parentDeletedAt === null));
+          if (!hierarchyActive) {
             throw new ValidationError('Target category is inactive', [
               {
                 field: 'data.status',
@@ -1301,9 +1346,10 @@ export function createProductsService(
               .filter((id): id is string => id !== null && id !== undefined),
           ),
         ];
-        for (const brandId of uniqueBrandIds) {
-          const brand = await brandsRepo.findById(brandId);
-          if (brand !== null && brand.scope !== 'both' && brand.scope !== input.data.productType) {
+        const fetchedBrands =
+          uniqueBrandIds.length > 0 ? await brandsRepo.findByIds(uniqueBrandIds) : [];
+        for (const brand of fetchedBrands) {
+          if (brand.scope !== 'both' && brand.scope !== input.data.productType) {
             throw new ValidationError(
               `Brand "${brand.name}" is restricted to "${brand.scope}" products`,
               [

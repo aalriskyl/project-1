@@ -51,4 +51,8 @@ export interface BrandsRepository {
   create(input: CreateBrandRecord): Promise<BrandRow>;
   updateById(id: string, patch: UpdateBrandRecord): Promise<BrandRow | null>;
   softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  hasLinkedProductWithDifferentType?(
+    brandId: string,
+    allowedType: 'equipment' | 'sparepart',
+  ): Promise<boolean>;
 }

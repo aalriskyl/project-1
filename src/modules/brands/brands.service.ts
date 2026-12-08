@@ -4,7 +4,7 @@ import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
-import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { slugify } from '@/lib/shared/slug.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
@@ -159,6 +159,21 @@ export function createBrandsService(
       const existing = await brandsRepo.findById(id);
       if (existing === null) {
         throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
+      }
+
+      if (
+        input.scope !== undefined &&
+        input.scope !== 'both' &&
+        input.scope !== existing.scope &&
+        brandsRepo.hasLinkedProductWithDifferentType !== undefined
+      ) {
+        const hasIncompatible = await brandsRepo.hasLinkedProductWithDifferentType(id, input.scope);
+        if (hasIncompatible) {
+          throw new ConflictError(
+            `Cannot narrow brand scope to "${input.scope}" while linked products of another type exist`,
+            'BRAND_SCOPE_MISMATCH',
+          );
+        }
       }
 
       const nextActive = resolveActiveStateInput(input);

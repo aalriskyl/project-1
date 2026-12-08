@@ -32,6 +32,18 @@ export function createVouchersRepository(db: Database): VouchersRepository {
       conditions.push(sql`${vouchers.applicableProductIds} @> array[${params.productId}]::uuid[]`);
     }
 
+    if (params.applicableToProductId !== undefined) {
+      conditions.push(
+        sql`(cardinality(${vouchers.applicableProductIds}) = 0 or ${vouchers.applicableProductIds} @> array[${params.applicableToProductId}]::uuid[])`,
+      );
+    }
+
+    if (params.excludeExhausted === true) {
+      conditions.push(
+        sql`(${vouchers.maxTotalUses} is null or ${vouchers.usedCount} < ${vouchers.maxTotalUses})`,
+      );
+    }
+
     if (params.validity !== undefined) {
       const now = params.now ?? new Date();
       if (params.validity === 'upcoming') {
@@ -62,6 +74,8 @@ export function createVouchersRepository(db: Database): VouchersRepository {
       validity,
       freeShipping,
       productId,
+      applicableToProductId,
+      excludeExhausted,
       createdFrom,
       createdTo,
       now,
@@ -72,6 +86,8 @@ export function createVouchersRepository(db: Database): VouchersRepository {
         ...(validity !== undefined ? { validity } : {}),
         ...(freeShipping !== undefined ? { freeShipping } : {}),
         ...(productId !== undefined ? { productId } : {}),
+        ...(applicableToProductId !== undefined ? { applicableToProductId } : {}),
+        ...(excludeExhausted !== undefined ? { excludeExhausted } : {}),
         ...(createdFrom !== undefined ? { createdFrom } : {}),
         ...(createdTo !== undefined ? { createdTo } : {}),
         ...(now !== undefined ? { now } : {}),

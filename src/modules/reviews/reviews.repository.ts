@@ -368,6 +368,24 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
           throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
         }
 
+        const [existingOwn] = await tx
+          .select({ id: productReviews.id })
+          .from(productReviews)
+          .where(
+            and(
+              eq(productReviews.productId, productId),
+              eq(productReviews.userId, userId),
+              eq(productReviews.isActive, true),
+              isNull(productReviews.deletedAt),
+            ),
+          )
+          .orderBy(desc(productReviews.createdAt), desc(productReviews.id))
+          .limit(1);
+
+        if (existingOwn === undefined) {
+          return null;
+        }
+
         const [updated] = await tx
           .update(productReviews)
           .set({
@@ -376,15 +394,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             ...(imageUrls !== undefined ? { imageUrls: [...imageUrls] } : {}),
             updatedAt: new Date(),
           })
-          .where(
-            and(
-              eq(productReviews.productId, productId),
-              eq(productReviews.userId, userId),
-              isNull(productReviews.orderId),
-              eq(productReviews.isActive, true),
-              isNull(productReviews.deletedAt),
-            ),
-          )
+          .where(eq(productReviews.id, existingOwn.id))
           .returning({ id: productReviews.id, imageUrls: productReviews.imageUrls });
 
         if (updated === undefined) {
@@ -433,6 +443,24 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
           throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
         }
 
+        const [existingOwn] = await tx
+          .select({ id: productReviews.id })
+          .from(productReviews)
+          .where(
+            and(
+              eq(productReviews.productId, productId),
+              eq(productReviews.userId, userId),
+              eq(productReviews.isActive, true),
+              isNull(productReviews.deletedAt),
+            ),
+          )
+          .orderBy(desc(productReviews.createdAt), desc(productReviews.id))
+          .limit(1);
+
+        if (existingOwn === undefined) {
+          return false;
+        }
+
         const now = new Date();
         const [softDeleted] = await tx
           .update(productReviews)
@@ -442,21 +470,15 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             deletedAt: now,
             updatedAt: now,
           })
-          .where(
-            and(
-              eq(productReviews.productId, productId),
-              eq(productReviews.userId, userId),
-              isNull(productReviews.orderId),
-              eq(productReviews.isActive, true),
-              isNull(productReviews.deletedAt),
-            ),
-          )
+          .where(eq(productReviews.id, existingOwn.id))
           .returning({ id: productReviews.id });
 
         if (softDeleted === undefined) {
           return false;
         }
 
+        await lockMediaEntity(tx, 'reviews', softDeleted.id);
+        await syncMediaReferences(tx, 'reviews', { id: softDeleted.id, deletedAt: now });
         await recomputeProductRatingTx(tx, productId);
         return true;
       });
@@ -586,6 +608,11 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
           return null;
         }
 
+        await lockMediaEntity(tx, 'reviews', reviewId);
+        await syncMediaReferences(tx, 'reviews', {
+          id: reviewId,
+          deletedAt: target.deletedAt ?? now,
+        });
         await recomputeProductRatingTx(tx, softDeleted.productId);
         return softDeleted;
       });
@@ -634,6 +661,13 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             })
             .where(inArray(productReviews.id, idList))
             .returning({ id: productReviews.id });
+
+          if (patch.isActive === false) {
+            for (const row of updated) {
+              await lockMediaEntity(tx, 'reviews', row.id);
+              await syncMediaReferences(tx, 'reviews', { id: row.id, deletedAt: now });
+            }
+          }
 
           // Batched rating rollup across all affected products (avoids N+1 queries inside FOR UPDATE tx).
           const stats = await tx

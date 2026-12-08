@@ -47,6 +47,8 @@ export interface AdminVouchersFilter extends AdminDateListFilter {
   readonly validity?: VoucherValidityFilter;
   readonly freeShipping?: boolean;
   readonly productId?: string;
+  readonly applicableToProductId?: string;
+  readonly excludeExhausted?: boolean;
   readonly now?: Date;
 }
 

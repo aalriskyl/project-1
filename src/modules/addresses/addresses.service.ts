@@ -6,16 +6,17 @@ import {
   ValidationError,
   type ValidationIssueDetail,
 } from '@/lib/shared/errors.ts';
-import type {
-  CreateUserAddressBody,
-  PublicUserAddress,
-  UpdateUserAddressBody,
+import {
+  MAX_ADDRESSES_PER_USER,
+  type CreateUserAddressBody,
+  type PublicUserAddress,
+  type UpdateUserAddressBody,
 } from '@/modules/addresses/addresses.schema.ts';
+
+export { MAX_ADDRESSES_PER_USER };
 import type { AddressesRepository, UserAddressWithRegions } from '@/types/addresses.types.ts';
 import type { AuthUser } from '@/types/app.ts';
 import type { RegionsRepository } from '@/types/regions.types.ts';
-
-export const MAX_ADDRESSES_PER_USER = 3;
 
 export interface ResolvedCheckoutAddress {
   readonly provinceCode: string;
