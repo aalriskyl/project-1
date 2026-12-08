@@ -465,11 +465,18 @@ export function createAuthRepository(db: Database): AuthRepository {
           return false;
         }
 
+        const nowIso = now.toISOString();
         const [updatedUser] = await tx
           .update(users)
           .set({
             passwordHash,
             tokenVersion: sql`${users.tokenVersion} + 1`,
+            // Proving email control via reset link verifies unverified accounts and clears
+            // any untrusted pre-verification profile fields (matching Google linking).
+            phone: sql`case when ${users.emailVerifiedAt} is null then null else ${users.phone} end`,
+            phoneVerifiedAt: sql`case when ${users.emailVerifiedAt} is null then null else ${users.phoneVerifiedAt} end`,
+            address: sql`case when ${users.emailVerifiedAt} is null then null else ${users.address} end`,
+            emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, ${nowIso}::timestamptz)`,
             updatedAt: now,
           })
           .where(
@@ -611,6 +618,8 @@ export function createAuthRepository(db: Database): AuthRepository {
           .set({
             // Raw SQL parameters bypass Drizzle's timestamp column encoder.
             emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, ${now.toISOString()}::timestamptz)`,
+            // Invalidate any pre-verification access tokens before minting the verified session.
+            tokenVersion: sql`${users.tokenVersion} + 1`,
             updatedAt: now,
           })
           .where(
@@ -621,6 +630,12 @@ export function createAuthRepository(db: Database): AuthRepository {
         if (updatedUser === undefined) {
           throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
         }
+
+        // Revoke any pre-verification refresh tokens so they cannot activate after verification.
+        await tx
+          .update(refreshTokens)
+          .set({ revokedAt: now })
+          .where(and(eq(refreshTokens.userId, consumed.userId), isNull(refreshTokens.revokedAt)));
 
         await tx
           .update(emailVerificationTokens)
@@ -667,6 +682,22 @@ export function createAuthRepository(db: Database): AuthRepository {
           if (recent !== undefined) {
             return false;
           }
+        }
+
+        // Rolling 24-hour per-phone cap prevents WhatsApp OTP toll fraud across rotating IPs.
+        const dailyWindowStart = new Date(now.getTime() - 24 * 60 * 60 * 1_000);
+        const dailyRows = await tx
+          .select({ id: whatsappOtpTokens.id })
+          .from(whatsappOtpTokens)
+          .where(
+            and(
+              eq(whatsappOtpTokens.phone, input.phone),
+              gt(whatsappOtpTokens.createdAt, dailyWindowStart),
+            ),
+          )
+          .limit(10);
+        if (dailyRows.length >= 10) {
+          return false;
         }
 
         await tx

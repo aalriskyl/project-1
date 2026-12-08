@@ -40,9 +40,16 @@ import {
 import type { ProductsService } from '@/modules/products/products.service.ts';
 import type { AppEnv } from '@/types/app.ts';
 
+const productPublicCache = publicCache({
+  maxAgeSec: 60,
+  sMaxAgeSec: 300,
+  staleWhileRevalidateSec: 300,
+});
+
 const listProductsRoute = createRoute({
   method: 'get',
   path: '/',
+  middleware: [productPublicCache] as const,
   tags: ['Products'],
   summary: 'List Products',
   description:
@@ -65,6 +72,7 @@ const listProductsRoute = createRoute({
 const selectProductsRoute = createRoute({
   method: 'get',
   path: '/select',
+  middleware: [productPublicCache] as const,
   tags: ['Products'],
   summary: 'Select Products (Dropdown)',
   description:
@@ -90,13 +98,16 @@ const compareProductsRoute = createRoute({
   tags: ['Products'],
   summary: 'Compare Products',
   description: `Compare 2 to 4 active products in a single batched query with aligned \`specSchema\` rows. Prefer \`?ids=\`; \`?slugs=\` is deprecated and will be removed after ${COMPARE_SLUGS_REMOVAL_DATE}.`,
-  middleware: (c, next) => {
-    if (c.req.query('slugs') !== undefined) {
-      c.header('Deprecation', 'true');
-      c.header('Sunset', COMPARE_SLUGS_SUNSET_HTTP_DATE);
-    }
-    return next();
-  },
+  middleware: [
+    productPublicCache,
+    (c, next) => {
+      if (c.req.query('slugs') !== undefined) {
+        c.header('Deprecation', 'true');
+        c.header('Sunset', COMPARE_SLUGS_SUNSET_HTTP_DATE);
+      }
+      return next();
+    },
+  ] as const,
   request: {
     query: CompareProductsQuerySchema,
   },
@@ -116,6 +127,7 @@ const compareProductsRoute = createRoute({
 const recommendationsRoute = createRoute({
   method: 'get',
   path: '/recommendations',
+  middleware: [productPublicCache] as const,
   tags: ['Products'],
   summary: 'Get Product Recommendations',
   description:
@@ -138,6 +150,7 @@ const recommendationsRoute = createRoute({
 const listSparepartsRoute = createRoute({
   method: 'get',
   path: '/{id}/spareparts',
+  middleware: [productPublicCache] as const,
   tags: ['Products'],
   summary: 'List Product Spare Parts',
   description:
@@ -165,6 +178,7 @@ const listSparepartsRoute = createRoute({
 const getProductByIdRoute = createRoute({
   method: 'get',
   path: '/by-id/{id}',
+  middleware: [productPublicCache] as const,
   tags: ['Products'],
   summary: 'Get Product by ID',
   description:
@@ -189,6 +203,7 @@ const getProductByIdRoute = createRoute({
 const getProductBySlugRoute = createRoute({
   method: 'get',
   path: '/{slug}',
+  middleware: [productPublicCache] as const,
   tags: ['Products'],
   summary: 'Get Product by Slug',
   description:
@@ -515,8 +530,8 @@ const replaceSparepartsRoute = createRoute({
 export function createPublicProductsRoutes(productsService: ProductsService) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
-  router.use('*', publicCache({ maxAgeSec: 60, sMaxAgeSec: 300, staleWhileRevalidateSec: 300 }));
-
+  // Public cache is attached per-route above so sibling `/products/{id}/reviews*`
+  // routes mounted on the same prefix do not execute publicCache twice.
   // Static segments (/select, /compare, /recommendations) MUST be registered before /{slug}.
   return router
     .openapi(listProductsRoute, async (c) => {

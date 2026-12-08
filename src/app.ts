@@ -301,6 +301,20 @@ export function createApp(deps: AppDependencies = {}) {
     ...(rateLimitStore !== undefined ? { store: rateLimitStore } : {}),
   });
 
+  const mediaRateLimiter = createRateLimiter({
+    windowMs,
+    max: deps.authRateLimitMax ?? env.AUTH_RATE_LIMIT_MAX,
+    keyPrefix: 'media-customer',
+    ...(rateLimitStore !== undefined ? { store: rateLimitStore } : {}),
+  });
+
+  const voucherRateLimiter = createRateLimiter({
+    windowMs,
+    max: deps.authRateLimitMax ?? env.AUTH_RATE_LIMIT_MAX,
+    keyPrefix: 'vouchers',
+    ...(rateLimitStore !== undefined ? { store: rateLimitStore } : {}),
+  });
+
   application.use('*', requestIdMiddleware);
   application.use('*', requestLoggerMiddleware);
   application.use(
@@ -398,6 +412,8 @@ export function createApp(deps: AppDependencies = {}) {
     globalRateLimiter,
     authRateLimiter,
     inquiryRateLimiter,
+    mediaRateLimiter,
+    voucherRateLimiter,
     inquiryService,
     authMiddleware,
   });

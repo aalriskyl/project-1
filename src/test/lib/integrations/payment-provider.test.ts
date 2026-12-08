@@ -188,10 +188,35 @@ describe('PaperPaymentProvider', () => {
       },
     });
 
-    const event = await provider.verifyWebhook(
+    // Query-string tokens must be rejected so secrets are never accepted in proxy-logged URLs.
+    const fromQuery = await provider.verifyWebhook(
       new Headers({ 'Content-Type': 'application/json' }),
       body,
       `https://api.example.com/v1/webhooks/payments?token=${PAPER_WEBHOOK_SECRET}`,
+    );
+    expect(fromQuery).toBeNull();
+
+    // Missing webhookSecret must fail closed without making outbound Paper.id GET calls.
+    const unconfiguredSecretProvider = createPaperPaymentProvider({
+      clientId: 'paper-client-id-123',
+      clientSecret: 'paper-client-secret-456',
+      baseUrl: PAPER_PRODUCTION_BASE_URL,
+      fetchFn: mockFetch,
+    });
+    expect(
+      await unconfiguredSecretProvider.verifyWebhook(
+        new Headers({ 'Content-Type': 'application/json' }),
+        body,
+      ),
+    ).toBeNull();
+    expect(fetchedUrl).toBe('');
+
+    const event = await provider.verifyWebhook(
+      new Headers({
+        'Content-Type': 'application/json',
+        'x-paper-webhook-token': PAPER_WEBHOOK_SECRET,
+      }),
+      body,
     );
 
     expect(fetchedUrl).toBe(

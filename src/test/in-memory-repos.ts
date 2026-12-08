@@ -579,12 +579,21 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         return Promise.resolve(false);
       }
 
+      const wasUnverified = user.emailVerifiedAt === null;
       usersById.set(user.id, {
         ...user,
         passwordHash,
         tokenVersion: user.tokenVersion + 1,
+        emailVerifiedAt: user.emailVerifiedAt ?? now,
+        ...(wasUnverified ? { phone: null, phoneVerifiedAt: null, address: null } : {}),
         updatedAt: now,
       });
+
+      for (const [id, vt] of verificationTokensById.entries()) {
+        if (vt.userId === user.id && vt.usedAt === null) {
+          verificationTokensById.set(id, { ...vt, usedAt: now });
+        }
+      }
 
       for (const [id, rt] of resetTokensById.entries()) {
         if (rt.userId === user.id && rt.usedAt === null) {
@@ -683,9 +692,16 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       const updated: StoredUser = {
         ...user,
         emailVerifiedAt: user.emailVerifiedAt ?? now,
+        tokenVersion: user.tokenVersion + 1,
         updatedAt: now,
       };
       usersById.set(user.id, updated);
+
+      for (const [id, tok] of tokensById.entries()) {
+        if (tok.userId === user.id && tok.revokedAt === null) {
+          tokensById.set(id, { ...tok, revokedAt: now });
+        }
+      }
 
       for (const [id, vt] of verificationTokensById.entries()) {
         if (vt.userId === user.id && vt.usedAt === null) {
@@ -704,6 +720,16 @@ export function createInMemoryDatastore(): InMemoryDatastore {
             return Promise.resolve(false);
           }
         }
+      }
+      const dailyCutoffMs = now.getTime() - 24 * 60 * 60 * 1_000;
+      let dailyCount = 0;
+      for (const row of whatsappOtpTokensById.values()) {
+        if (row.phone === input.phone && row.createdAt.getTime() > dailyCutoffMs) {
+          dailyCount += 1;
+        }
+      }
+      if (dailyCount >= 10) {
+        return Promise.resolve(false);
       }
       for (const [id, row] of whatsappOtpTokensById.entries()) {
         if (row.phone === input.phone && row.usedAt === null) {

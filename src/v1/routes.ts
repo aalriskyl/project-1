@@ -93,6 +93,8 @@ export interface V1RoutesDependencies {
   readonly globalRateLimiter: MiddlewareHandler<AppEnv>;
   readonly authRateLimiter: MiddlewareHandler<AppEnv>;
   readonly inquiryRateLimiter: MiddlewareHandler<AppEnv>;
+  readonly mediaRateLimiter?: MiddlewareHandler<AppEnv>;
+  readonly voucherRateLimiter?: MiddlewareHandler<AppEnv>;
   readonly inquiryService: InquiriesService;
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
 }
@@ -126,7 +128,14 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/clients', createAdminClientsRoutes(deps.clientsService, authGuard))
     .route('/admin/inquiries', createAdminInquiriesRoutes(deps.inquiryService, authGuard))
     .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard))
-    .route('/media', createCustomerMediaRoutes(deps.mediaService, authGuard, deps.authRateLimiter))
+    .route(
+      '/media',
+      createCustomerMediaRoutes(
+        deps.mediaService,
+        authGuard,
+        deps.mediaRateLimiter ?? deps.authRateLimiter,
+      ),
+    )
     .route('/', createPublicCommerceRoutes(deps.commerceService, authGuard))
     .route('/', createCommerceWebhookRoutes(deps.commerceService, activePaymentProvider))
     .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))
@@ -136,7 +145,11 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/warranties', createAdminWarrantiesRoutes(deps.warrantiesService, authGuard))
     .route(
       '/vouchers',
-      createPublicVouchersRoutes(deps.vouchersService, authGuard, deps.authRateLimiter),
+      createPublicVouchersRoutes(
+        deps.vouchersService,
+        authGuard,
+        deps.voucherRateLimiter ?? deps.authRateLimiter,
+      ),
     )
     .route('/admin/vouchers', createAdminVouchersRoutes(deps.vouchersService, authGuard));
 }
