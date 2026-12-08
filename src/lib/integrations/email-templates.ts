@@ -60,33 +60,33 @@ function renderActionEmailHtml(params: {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${heading}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
+<body style="margin:0;padding:0;background-color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${preheader}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f4f5;padding:32px 16px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#fafafa;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;border:1px solid #e4e4e7;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;border:1px solid #e4e4e7;border-top:4px solid #dc2626;overflow:hidden;">
           <tr>
-            <td style="background-color:#0f172a;padding:24px 32px;">
-              <span style="font-size:18px;font-weight:700;letter-spacing:0.04em;color:#ffffff;">TSUZUMI JAPAN</span>
+            <td style="background-color:#ffffff;padding:22px 32px;border-bottom:1px solid #f4f4f5;">
+              <span style="font-size:18px;font-weight:800;letter-spacing:0.06em;color:#dc2626;">TSUZUMI JAPAN</span>
             </td>
           </tr>
           <tr>
             <td style="padding:32px;">
-              <h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;font-weight:700;color:#0f172a;">${heading}</h1>
+              <h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;font-weight:700;color:#18181b;">${heading}</h1>
               <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;color:#3f3f46;">${greeting}</p>
               <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#3f3f46;">${intro}</p>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;">
                 <tr>
-                  <td align="center" bgcolor="#0f172a" style="border-radius:8px;">
+                  <td align="center" bgcolor="#dc2626" style="border-radius:8px;">
                     <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 28px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">${buttonLabel}</a>
                   </td>
                 </tr>
               </table>
               <p style="margin:0 0 16px 0;font-size:13px;line-height:1.6;color:#71717a;">${expiryNote}</p>
               <p style="margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#71717a;">Jika tombol di atas tidak berfungsi, salin dan tempel tautan berikut ke browser Anda:</p>
-              <p style="margin:0 0 24px 0;font-size:12px;line-height:1.5;word-break:break-all;color:#2563eb;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;">${safeUrl}</a></p>
-              <hr style="border:none;border-top:1px solid #e4e4e7;margin:24px 0;" />
+              <p style="margin:0 0 24px 0;font-size:12px;line-height:1.5;word-break:break-all;color:#b91c1c;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#b91c1c;text-decoration:underline;">${safeUrl}</a></p>
+              <hr style="border:none;border-top:1px solid #f4f4f5;margin:24px 0;" />
               <p style="margin:0;font-size:12px;line-height:1.6;color:#a1a1aa;">${footerNote}</p>
             </td>
           </tr>
@@ -284,8 +284,8 @@ export function buildOrderLifecycleTemplate(
   const rowsHtml = detailRows
     .map(
       (row) => `<tr>
-                  <td style="padding:8px 12px;font-size:13px;color:#71717a;border-bottom:1px solid #e4e4e7;width:40%;">${escapeHtml(row.label)}</td>
-                  <td style="padding:8px 12px;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #e4e4e7;">${escapeHtml(row.value)}</td>
+                  <td style="padding:10px 14px;font-size:13px;color:#71717a;border-bottom:1px solid #fee2e2;width:40%;">${escapeHtml(row.label)}</td>
+                  <td style="padding:10px 14px;font-size:13px;font-weight:600;color:#18181b;border-bottom:1px solid #fee2e2;">${escapeHtml(row.value)}</td>
                 </tr>`,
     )
     .join('\n');
@@ -304,35 +304,35 @@ export function buildOrderLifecycleTemplate(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${heading}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
+<body style="margin:0;padding:0;background-color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${preheader}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f4f5;padding:32px 16px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#fafafa;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;border:1px solid #e4e4e7;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;border:1px solid #e4e4e7;border-top:4px solid #dc2626;overflow:hidden;">
           <tr>
-            <td style="background-color:#0f172a;padding:24px 32px;">
-              <span style="font-size:18px;font-weight:700;letter-spacing:0.04em;color:#ffffff;">TSUZUMI JAPAN</span>
+            <td style="background-color:#ffffff;padding:22px 32px;border-bottom:1px solid #f4f4f5;">
+              <span style="font-size:18px;font-weight:800;letter-spacing:0.06em;color:#dc2626;">TSUZUMI JAPAN</span>
             </td>
           </tr>
           <tr>
             <td style="padding:32px;">
-              <h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;font-weight:700;color:#0f172a;">${heading}</h1>
+              <h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;font-weight:700;color:#18181b;">${heading}</h1>
               <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;color:#3f3f46;">${greeting}</p>
               <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#3f3f46;">${intro}</p>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;background-color:#fef2f2;border:1px solid #fecaca;border-radius:8px;overflow:hidden;">
                 ${rowsHtml}
               </table>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px 0;">
                 <tr>
-                  <td align="center" bgcolor="#0f172a" style="border-radius:8px;">
+                  <td align="center" bgcolor="#dc2626" style="border-radius:8px;">
                     <a href="${safeActionUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 28px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">${buttonLabel}</a>
                   </td>
                 </tr>
               </table>
               <p style="margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#71717a;">Jika tombol di atas tidak berfungsi, salin dan tempel tautan berikut ke browser Anda:</p>
-              <p style="margin:0 0 24px 0;font-size:12px;line-height:1.5;word-break:break-all;color:#2563eb;"><a href="${safeActionUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;">${safeActionUrl}</a></p>
-              <hr style="border:none;border-top:1px solid #e4e4e7;margin:24px 0;" />
+              <p style="margin:0 0 24px 0;font-size:12px;line-height:1.5;word-break:break-all;color:#b91c1c;"><a href="${safeActionUrl}" target="_blank" rel="noopener noreferrer" style="color:#b91c1c;text-decoration:underline;">${safeActionUrl}</a></p>
+              <hr style="border:none;border-top:1px solid #f4f4f5;margin:24px 0;" />
               <p style="margin:0;font-size:12px;line-height:1.6;color:#a1a1aa;">Email ini dikirim secara otomatis terkait status pesanan Anda di Tsuzumi Japan.</p>
             </td>
           </tr>
