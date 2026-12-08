@@ -21,3 +21,4 @@ scripts:
         pm.expect(json.data['@context']).to.eql('https://schema.org');
         pm.expect(json.data['@graph']).to.be.an('array').that.is.not.empty;
       });
+examples: './.resources/Get Structured Data.resources/examples'

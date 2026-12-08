@@ -15,3 +15,4 @@ scripts:
         pm.expect(json.data.subtotalIdr).to.be.a('number');
         pm.expect(json.data.totalWeightKg).to.be.a('number');
       });
+examples: './.resources/Get Cart.resources/examples'

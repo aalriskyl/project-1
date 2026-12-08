@@ -71,3 +71,4 @@ scripts:
           pm.environment.set('productId', json.data[0].id);
         }
       });
+examples: './.resources/List Admin Products.resources/examples'

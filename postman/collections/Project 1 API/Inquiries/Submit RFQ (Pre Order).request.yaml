@@ -38,3 +38,4 @@ scripts:
         pm.expect(json.data.id).to.be.a('string');
         pm.environment.set('inquiryId', json.data.id);
       });
+examples: './.resources/Submit RFQ (Pre Order).resources/examples'

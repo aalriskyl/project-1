@@ -20,3 +20,4 @@ scripts:
         pm.expect(json.data.items).to.be.an('array');
         pm.expect(json.data.estimatedTotalIdr).to.be.a('number');
       });
+examples: './.resources/Get Inquiry By ID.resources/examples'

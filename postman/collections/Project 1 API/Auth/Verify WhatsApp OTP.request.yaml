@@ -31,3 +31,4 @@ scripts:
         pm.environment.set('refreshToken', json.data.tokens.refreshToken);
         pm.environment.set('userId', json.data.user.id);
       });
+examples: './.resources/Verify WhatsApp OTP.resources/examples'

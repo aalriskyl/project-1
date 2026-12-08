@@ -58,3 +58,4 @@ scripts:
           pm.environment.set('orderId', json.data[0].id);
         }
       });
+examples: './.resources/List Admin Orders.resources/examples'

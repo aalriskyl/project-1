@@ -36,3 +36,4 @@ scripts:
           }
         }
       });
+examples: './.resources/Approve Quote And Invoice.resources/examples'

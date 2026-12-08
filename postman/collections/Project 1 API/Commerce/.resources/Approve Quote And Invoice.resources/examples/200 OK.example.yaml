@@ -1,0 +1,94 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: PATCH
+  url: '{{baseUrl}}/v1/admin/commerce/orders/:id/quote'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "shippingIdr": 250000,
+        "discountIdr": 0,
+        "notes": "Ongkir truk ekspedisi Jakarta sudah disetujui."
+      }
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "order": {
+            "id": "01936c8e-7f2a-7000-8000-000000000001",
+            "orderNumber": "ORD-20261208-0001",
+            "userId": "01936c8e-7f2a-7000-8000-000000000001",
+            "checkoutMode": "instant",
+            "deliveryMethod": "truck_delivery",
+            "status": "awaiting_quote",
+            "subtotalIdr": 15000000,
+            "shippingIdr": 15000000,
+            "discountIdr": 15000000,
+            "totalIdr": 15000000,
+            "totalWeightKg": "example",
+            "shippingZoneId": "01936c8e-7f2a-7000-8000-000000000001",
+            "shippingRecipient": "example",
+            "shippingPhone": "+6281234567890",
+            "shippingAddress": "example",
+            "shippingCourier": "Armada Tsuzumi (B 1234 XYZ)",
+            "trackingNumber": "DO-20261203-001",
+            "pickupScheduledAt": null,
+            "pickupNotes": null,
+            "shippedAt": "2026-12-08T08:00:00.000Z",
+            "completedAt": "2026-12-08T08:00:00.000Z",
+            "taxNpwp": "example",
+            "customerNotes": "example",
+            "adminQuoteNotes": "example",
+            "stockReserved": true,
+            "createdAt": "2026-12-08T08:00:00.000Z",
+            "updatedAt": "2026-12-08T08:00:00.000Z",
+            "items": [
+              {
+                "id": "01936c8e-7f2a-7000-8000-000000000001",
+                "productId": "01936c8e-7f2a-7000-8000-000000000001",
+                "productNameSnapshot": "example",
+                "skuSnapshot": "example",
+                "unitPriceIdr": 15000000,
+                "weightKgSnapshot": "example",
+                "quantity": 1,
+                "lineTotalIdr": 15000000
+              }
+            ],
+            "payment": {
+              "id": "01936c8e-7f2a-7000-8000-000000000001",
+              "provider": "example",
+              "externalInvoiceId": "01936c8e-7f2a-7000-8000-000000000001",
+              "checkoutUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "amountIdr": 15000000,
+              "status": "pending",
+              "paidAt": "2026-12-08T08:00:00.000Z",
+              "expiresAt": "2026-12-08T08:00:00.000Z"
+            }
+          },
+          "payment": {
+            "id": "01936c8e-7f2a-7000-8000-000000000001",
+            "provider": "example",
+            "externalInvoiceId": "01936c8e-7f2a-7000-8000-000000000001",
+            "checkoutUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+            "amountIdr": 15000000,
+            "status": "pending",
+            "paidAt": "2026-12-08T08:00:00.000Z",
+            "expiresAt": "2026-12-08T08:00:00.000Z"
+          },
+          "retryable": true
+        }
+      }
+order: 1000

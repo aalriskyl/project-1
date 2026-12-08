@@ -43,3 +43,4 @@ scripts:
           pm.environment.set('categoryId', json.data[0].id);
         }
       });
+examples: './.resources/List Admin Categories.resources/examples'

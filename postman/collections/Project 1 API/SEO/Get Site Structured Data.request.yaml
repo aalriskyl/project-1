@@ -18,3 +18,4 @@ scripts:
         pm.expect(json.data['@context']).to.eql('https://schema.org');
         pm.expect(json.data['@graph']).to.be.an('array');
       });
+examples: './.resources/Get Site Structured Data.resources/examples'

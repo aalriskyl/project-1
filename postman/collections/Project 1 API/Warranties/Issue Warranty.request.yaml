@@ -27,3 +27,4 @@ scripts:
         pm.expect(json.data.id).to.be.a('string');
         pm.environment.set('warrantyId', json.data.id);
       });
+examples: './.resources/Issue Warranty.resources/examples'

@@ -1,11 +1,11 @@
 $kind: http-request
 method: GET
-url: '{{baseUrl}}/v1/admin/seo/conflicts?focusKeyword=genset+30+kva+silent'
+url: '{{baseUrl}}/v1/admin/seo/conflicts?focusKeyword=genset-30-kva-silent'
 order: 1400
 description: 'Check whether a focusKeyword or metaTitle is already used by an active, indexable product, category, or published article. Pass excludeType and excludeId when editing an existing item so it does not flag itself.'
 queryParams:
   - key: focusKeyword
-    value: genset 30 kva silent
+    value: genset-30-kva-silent
     description: Optional focus keyword to check (case- and whitespace-insensitive)
   - key: metaTitle
     value: Genset 30 kVA Silent Perkins | Tsuzumi Japan
@@ -32,3 +32,4 @@ scripts:
         pm.expect(json.data.hasConflicts).to.be.a('boolean');
         pm.expect(json.data.conflicts).to.be.an('array');
       });
+examples: './.resources/Check SEO Conflicts.resources/examples'

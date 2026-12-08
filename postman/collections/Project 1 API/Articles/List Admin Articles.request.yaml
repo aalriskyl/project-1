@@ -70,3 +70,4 @@ scripts:
           pm.environment.set('articleId', json.data[0].id);
         }
       });
+examples: './.resources/List Admin Articles.resources/examples'

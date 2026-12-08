@@ -33,3 +33,4 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(['active', 'inactive']).to.include(json.data.status);
       });
+examples: './.resources/Update User Status.resources/examples'

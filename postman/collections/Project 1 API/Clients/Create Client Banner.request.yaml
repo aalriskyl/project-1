@@ -29,3 +29,4 @@ scripts:
           pm.environment.set('clientId', json.data.id);
         }
       }
+examples: './.resources/Create Client Banner.resources/examples'

@@ -32,3 +32,4 @@ scripts:
         pm.expect(json.data.status).to.eql('shipped');
         pm.expect(json.data.shippingCourier).to.be.a('string');
       });
+examples: './.resources/Update Order Status & Tracking.resources/examples'

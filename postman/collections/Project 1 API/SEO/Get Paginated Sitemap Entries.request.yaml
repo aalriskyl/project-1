@@ -27,3 +27,4 @@ scripts:
         pm.expect(json.data.entries).to.be.an('array');
         pm.expect(json.data.nextCursor).to.be.a('string').or.to.be.null;
       });
+examples: './.resources/Get Paginated Sitemap Entries.resources/examples'

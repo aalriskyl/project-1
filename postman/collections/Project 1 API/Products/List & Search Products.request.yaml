@@ -93,3 +93,4 @@ scripts:
           pm.environment.set('sparepartProductId', sparepart.id);
         }
       });
+examples: './.resources/List & Search Products.resources/examples'

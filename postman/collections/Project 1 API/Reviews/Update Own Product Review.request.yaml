@@ -34,3 +34,4 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(json.data.rating).to.eql(4);
       });
+examples: './.resources/Update Own Product Review.resources/examples'

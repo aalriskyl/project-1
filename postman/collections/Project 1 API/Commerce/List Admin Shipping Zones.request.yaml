@@ -27,3 +27,4 @@ scripts:
           pm.environment.set('shippingZoneId', json.data[0].id);
         }
       });
+examples: './.resources/List Admin Shipping Zones.resources/examples'

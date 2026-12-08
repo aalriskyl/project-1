@@ -27,3 +27,4 @@ scripts:
         pm.expect(json.data.discountIdr).to.be.a('number');
         pm.expect(json.data.finalTotalIdr).to.be.a('number');
       });
+examples: './.resources/Validate Voucher.resources/examples'

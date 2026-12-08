@@ -21,3 +21,4 @@ scripts:
         pm.expect(json.data.id).to.eql(pm.environment.get('productId'));
         pm.expect(json.data.slug).to.be.a('string');
       });
+examples: './.resources/Get Product By ID.resources/examples'

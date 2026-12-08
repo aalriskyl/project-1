@@ -24,3 +24,4 @@ scripts:
         pm.expect(json.data.status).to.eql('verified');
         pm.environment.set('uploadedPublicUrl', json.data.publicUrl);
       }
+examples: './.resources/Complete Review Image Upload.resources/examples'

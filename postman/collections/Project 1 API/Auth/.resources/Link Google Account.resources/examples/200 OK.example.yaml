@@ -1,0 +1,54 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/auth/google/link'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "idToken": "replace-with-google-id-token-for-the-same-email"
+      }
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "user": {
+            "id": "01936c8e-7f2a-7000-8000-000000000001",
+            "email": "ada@example.com",
+            "name": "Rapienuraim",
+            "displayName": "Rapienuraim",
+            "phone": "+6281234567890",
+            "address": "Jl. Pangeran Jayakarta No. 129, Jakarta",
+            "role": "user",
+            "emailVerified": true,
+            "emailVerifiedAt": "2026-11-24T06:00:00.000Z",
+            "phoneVerified": false,
+            "phoneVerifiedAt": null,
+            "isActive": true,
+            "status": "active",
+            "deletedAt": null,
+            "createdAt": "2026-11-24T06:00:00.000Z",
+            "updatedAt": "2026-11-24T06:00:00.000Z"
+          },
+          "tokens": {
+            "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+            "refreshToken": "dGhpcy1pcy1hbi1vcGFxdWUtcmVmcmVzaC10b2tlbg",
+            "tokenType": "Bearer",
+            "expiresIn": 900
+          }
+        }
+      }
+order: 1000

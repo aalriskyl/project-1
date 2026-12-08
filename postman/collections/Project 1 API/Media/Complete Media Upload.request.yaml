@@ -13,3 +13,4 @@ scripts:
         pm.expect(data.uploadId).to.eql(pm.environment.get('uploadId'));
         pm.environment.set('uploadedPublicUrl', data.publicUrl);
       });
+examples: './.resources/Complete Media Upload.resources/examples'

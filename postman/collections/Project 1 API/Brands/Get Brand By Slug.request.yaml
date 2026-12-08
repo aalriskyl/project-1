@@ -20,3 +20,4 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(json.data.slug).to.be.a('string');
       });
+examples: './.resources/Get Brand By Slug.resources/examples'

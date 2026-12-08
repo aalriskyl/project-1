@@ -1,0 +1,52 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/vouchers'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": [
+          {
+            "id": "01936c8e-7f2a-7000-8000-000000000901",
+            "code": "TSUZUMI50K",
+            "name": "Promo Akhir Tahun",
+            "validFrom": "2026-12-08T08:00:00.000Z",
+            "validUntil": "2026-12-08T08:00:00.000Z",
+            "validityStatus": "active",
+            "minPurchaseIdr": 500000,
+            "productIds": [
+              "01936c8e-7f2a-7000-8000-000000000001"
+            ],
+            "products": [
+              {
+                "id": "01936c8e-7f2a-7000-8000-000000000401",
+                "name": "Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins",
+                "slug": "genset-30-kva-silent-diesel-tsuzumi-tpg30"
+              }
+            ],
+            "oneTimePerCustomer": true,
+            "maxTotalUses": 100,
+            "usedCount": 0,
+            "discountType": "fixed",
+            "discountValue": 50000,
+            "maxDiscountIdr": null,
+            "freeShipping": false,
+            "isActive": true,
+            "status": "active",
+            "deletedAt": null,
+            "createdAt": "2026-12-08T08:00:00.000Z",
+            "updatedAt": "2026-12-08T08:00:00.000Z"
+          }
+        ]
+      }
+order: 1000

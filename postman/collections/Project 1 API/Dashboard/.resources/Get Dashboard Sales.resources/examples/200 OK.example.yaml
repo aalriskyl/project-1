@@ -1,0 +1,71 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/admin/dashboard/sales?preset=30d'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "period": {
+            "preset": "7d",
+            "from": "2026-12-08T08:00:00.000Z",
+            "to": "2026-12-08T08:00:00.000Z",
+            "timezone": "Asia/Jakarta"
+          },
+          "granularity": "day",
+          "totals": {
+            "grossRevenueIdr": 15000000,
+            "netProductRevenueIdr": 15000000,
+            "totalDiscountIdr": 15000000,
+            "totalShippingIdr": 15000000,
+            "paidOrdersCount": 1,
+            "unitsSold": 1
+          },
+          "timeSeries": [
+            {
+              "bucket": "2026-12-03",
+              "grossRevenueIdr": 15000000,
+              "netProductRevenueIdr": 15000000,
+              "ordersCount": 1,
+              "unitsSold": 1
+            }
+          ],
+          "byStatus": [
+            {
+              "status": "awaiting_quote",
+              "ordersCount": 1,
+              "grossRevenueIdr": 15000000
+            }
+          ],
+          "byCheckoutMode": [
+            {
+              "checkoutMode": "instant",
+              "ordersCount": 1,
+              "grossRevenueIdr": 15000000
+            }
+          ],
+          "byDeliveryMethod": [
+            {
+              "deliveryMethod": "pickup",
+              "ordersCount": 1,
+              "grossRevenueIdr": 15000000
+            }
+          ],
+          "vouchers": {
+            "redemptionsCount": 1,
+            "totalDiscountIdr": 15000000,
+            "freeShippingCount": 1
+          }
+        }
+      }
+order: 1000

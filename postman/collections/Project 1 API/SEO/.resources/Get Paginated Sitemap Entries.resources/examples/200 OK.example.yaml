@@ -1,0 +1,30 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/seo/sitemap/page?type=product&limit=5000'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "type": "category",
+          "entries": [
+            {
+              "slug": "genset-silent",
+              "updatedAt": "2026-11-24T06:00:00.000Z",
+              "imageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/products/1.webp"
+            }
+          ],
+          "nextCursor": "example"
+        }
+      }
+order: 1000

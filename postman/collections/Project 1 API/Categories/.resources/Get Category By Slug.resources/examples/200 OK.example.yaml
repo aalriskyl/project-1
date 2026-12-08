@@ -1,0 +1,92 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/categories/:slug'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000101",
+          "parentId": null,
+          "parent": {
+            "id": "01936c8e-7f2a-7000-8000-000000000001",
+            "name": "example",
+            "slug": "genset-30-kva-silent"
+          },
+          "name": "Genset Silent",
+          "slug": "genset-silent",
+          "description": "Industrial silent diesel generators",
+          "metaTitle": "Jual Genset Silent 10-500 kVA | Tsuzumi",
+          "metaDescription": "example",
+          "focusKeyword": "genset silent",
+          "canonicalUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "noIndex": false,
+          "ogImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "imageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "bannerImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "specSchema": [
+            {
+              "key": "rated_power_kva",
+              "label": "Rated Power",
+              "unit": "kVA",
+              "type": "number",
+              "sortOrder": 10
+            }
+          ],
+          "sortOrder": 1,
+          "isActive": true,
+          "status": "active",
+          "deletedAt": null,
+          "createdAt": "2026-12-08T08:00:00.000Z",
+          "updatedAt": "2026-12-08T08:00:00.000Z",
+          "subCategories": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000101",
+              "parentId": null,
+              "parent": {
+                "id": "01936c8e-7f2a-7000-8000-000000000001",
+                "name": "example",
+                "slug": "genset-30-kva-silent"
+              },
+              "name": "Genset Silent",
+              "slug": "genset-silent",
+              "description": "Industrial silent diesel generators",
+              "metaTitle": "Jual Genset Silent 10-500 kVA | Tsuzumi",
+              "metaDescription": "example",
+              "focusKeyword": "genset silent",
+              "canonicalUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "noIndex": false,
+              "ogImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "imageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "bannerImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "specSchema": [],
+              "sortOrder": 1,
+              "isActive": true,
+              "status": "active",
+              "deletedAt": null,
+              "createdAt": "2026-12-08T08:00:00.000Z",
+              "updatedAt": "2026-12-08T08:00:00.000Z"
+            }
+          ],
+          "effectiveSpecSchema": [
+            {
+              "key": "rated_power_kva",
+              "label": "Rated Power",
+              "unit": "kVA",
+              "type": "number",
+              "sortOrder": 10
+            }
+          ]
+        }
+      }
+order: 1000

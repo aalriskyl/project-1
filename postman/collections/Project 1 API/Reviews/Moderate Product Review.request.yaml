@@ -27,3 +27,4 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.success).to.eql(true);
       });
+examples: './.resources/Moderate Product Review.resources/examples'

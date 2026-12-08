@@ -32,3 +32,4 @@ scripts:
           pm.environment.set('orderId', json.data[0].id);
         }
       });
+examples: './.resources/List My Orders.resources/examples'

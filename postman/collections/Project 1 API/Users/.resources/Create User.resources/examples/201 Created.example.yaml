@@ -1,0 +1,51 @@
+$kind: http-example
+name: '201 Created'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/users'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "email": "staff.member@tsuzumi.test",
+        "password": "staff-strong-passphrase-2026",
+        "name": "Staff Member",
+        "phone": "+6281234567890",
+        "address": "Jl. Pangeran Jayakarta No. 129, Jakarta Pusat",
+        "role": "admin"
+      }
+response:
+  statusCode: 201
+  statusText: 'Created'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000001",
+          "email": "ada@example.com",
+          "name": "Rapienuraim",
+          "displayName": "Rapienuraim",
+          "phone": "+6281234567890",
+          "address": "Jl. Pangeran Jayakarta No. 129, Jakarta",
+          "role": "user",
+          "emailVerified": true,
+          "emailVerifiedAt": "2026-11-24T06:00:00.000Z",
+          "phoneVerified": false,
+          "phoneVerifiedAt": null,
+          "isActive": true,
+          "status": "active",
+          "deletedAt": null,
+          "createdAt": "2026-11-24T06:00:00.000Z",
+          "updatedAt": "2026-11-24T06:00:00.000Z"
+        }
+      }
+order: 1000

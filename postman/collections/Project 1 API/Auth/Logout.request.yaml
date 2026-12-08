@@ -22,3 +22,4 @@ scripts:
         pm.environment.set('accessToken', '');
         pm.environment.set('refreshToken', '');
       }
+examples: './.resources/Logout.resources/examples'

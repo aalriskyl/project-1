@@ -30,3 +30,4 @@ scripts:
         pm.expect(json.data.id).to.be.a('string');
         pm.environment.set('shippingZoneId', json.data.id);
       });
+examples: './.resources/Create Shipping Zone.resources/examples'

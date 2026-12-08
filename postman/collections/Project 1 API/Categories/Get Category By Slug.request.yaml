@@ -8,3 +8,4 @@ pathVariables:
   - key: slug
     value: genset-silent
     description: Category or subcategory slug
+examples: './.resources/Get Category By Slug.resources/examples'

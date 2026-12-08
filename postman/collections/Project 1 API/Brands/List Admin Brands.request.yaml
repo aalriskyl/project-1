@@ -45,3 +45,4 @@ scripts:
           pm.environment.set('brandId', json.data[0].id);
         }
       });
+examples: './.resources/List Admin Brands.resources/examples'

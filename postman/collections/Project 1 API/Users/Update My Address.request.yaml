@@ -29,3 +29,4 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(json.data.isDefault).to.eql(true);
       });
+examples: './.resources/Update My Address.resources/examples'

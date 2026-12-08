@@ -25,3 +25,4 @@ scripts:
         pm.expect(json.data.id).to.be.a('string');
         pm.expect(json.data.imageUrls).to.be.an('array');
       });
+examples: './.resources/Get Product Review By ID.resources/examples'

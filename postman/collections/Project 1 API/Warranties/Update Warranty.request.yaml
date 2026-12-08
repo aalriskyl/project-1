@@ -26,3 +26,4 @@ scripts:
       pm.test('Returns updated warranty', () => {
         pm.expect(pm.response.json().data.id).to.be.a('string');
       });
+examples: './.resources/Update Warranty.resources/examples'

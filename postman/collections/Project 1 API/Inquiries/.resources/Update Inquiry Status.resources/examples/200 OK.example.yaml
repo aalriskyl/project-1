@@ -1,0 +1,58 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: PATCH
+  url: '{{baseUrl}}/v1/admin/inquiries/:id'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "status": "contacted"
+      }
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000001",
+          "productId": "01936c8e-7f2a-7000-8000-000000000001",
+          "items": [
+            {
+              "productId": "01936c8e-7f2a-7000-8000-000000000001",
+              "name": "Tsuzumi TDG 10000S",
+              "slug": "tsuzumi-tdg-10000s",
+              "sku": "TSZ-TDG10000S",
+              "quantity": 2,
+              "unitPriceIdr": 25000000,
+              "lineTotalIdr": 50000000,
+              "requiresQuote": false,
+              "specs": {
+                "rated_power_kva": 30,
+                "voltage": "380V"
+              },
+              "customSpecs": [],
+              "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp"
+            }
+          ],
+          "estimatedTotalIdr": 50000000,
+          "status": "new",
+          "createdAt": "2026-12-08T08:00:00.000Z",
+          "name": "example",
+          "email": "user@tsuzumijapan.com",
+          "phone": "+6281234567890",
+          "message": "Request completed successfully",
+          "updatedAt": "2026-12-08T08:00:00.000Z"
+        }
+      }
+order: 1000

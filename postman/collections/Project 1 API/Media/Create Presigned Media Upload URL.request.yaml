@@ -27,3 +27,4 @@ scripts:
         pm.environment.set('uploadId', json.data.uploadId);
         pm.environment.unset('uploadedPublicUrl');
       }
+examples: './.resources/Create Presigned Media Upload URL.resources/examples'

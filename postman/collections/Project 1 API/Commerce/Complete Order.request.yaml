@@ -16,3 +16,4 @@ scripts:
       pm.test('Order status is completed', () => {
         pm.expect(pm.response.json().data.status).to.eql('completed');
       });
+examples: './.resources/Complete Order.resources/examples'

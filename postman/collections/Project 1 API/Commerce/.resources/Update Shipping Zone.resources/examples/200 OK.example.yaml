@@ -1,0 +1,41 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: PATCH
+  url: '{{baseUrl}}/v1/admin/commerce/shipping-zones/:id'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "baseRateIdr": 800000,
+        "maxInstantWeightKg": 600,
+        "isActive": true
+      }
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000001",
+          "name": "DKI Jakarta (Armada Tsuzumi)",
+          "provinceCode": "31",
+          "baseRateIdr": 150000,
+          "perKgRateIdr": 0,
+          "maxInstantWeightKg": "500.00",
+          "isActive": true,
+          "createdAt": "2026-12-08T08:00:00.000Z",
+          "updatedAt": "2026-12-08T08:00:00.000Z"
+        }
+      }
+order: 1000

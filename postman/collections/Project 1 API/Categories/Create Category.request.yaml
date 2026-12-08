@@ -49,3 +49,4 @@ scripts:
           pm.environment.set('categoryId', json.data.id);
         }
       }
+examples: './.resources/Create Category.resources/examples'

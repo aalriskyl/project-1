@@ -31,3 +31,4 @@ scripts:
           pm.environment.set('userId', json.data.id);
         }
       }
+examples: './.resources/Create User.resources/examples'

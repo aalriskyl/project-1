@@ -24,3 +24,4 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(json.data.expiresInSec).to.be.a('number');
       });
+examples: './.resources/Request WhatsApp OTP.resources/examples'

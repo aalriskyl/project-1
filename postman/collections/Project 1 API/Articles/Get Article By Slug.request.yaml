@@ -24,3 +24,4 @@ scripts:
           pm.environment.set('articleId', json.data.id);
         }
       });
+examples: './.resources/Get Article By Slug.resources/examples'

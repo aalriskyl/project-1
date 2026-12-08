@@ -45,3 +45,4 @@ scripts:
           pm.environment.set('inquiryId', json.data[0].id);
         }
       });
+examples: './.resources/List Inquiries.resources/examples'

@@ -61,3 +61,4 @@ scripts:
           pm.environment.set('productId', json.data.id);
         }
       }
+examples: './.resources/Create Product.resources/examples'

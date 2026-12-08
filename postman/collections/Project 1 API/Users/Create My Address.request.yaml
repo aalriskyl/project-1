@@ -35,3 +35,4 @@ scripts:
         pm.expect(json.data.id).to.be.a('string');
         pm.environment.set('addressId', json.data.id);
       });
+examples: './.resources/Create My Address.resources/examples'

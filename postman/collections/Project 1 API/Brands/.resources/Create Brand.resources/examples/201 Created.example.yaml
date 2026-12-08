@@ -1,0 +1,47 @@
+$kind: http-example
+name: '201 Created'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/admin/brands'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "name": "Donaldson",
+        "scope": "sparepart",
+        "logoUrl": "{{uploadedPublicUrl}}",
+        "description": "Industrial filtration and OEM replacement spare parts.",
+        "sortOrder": 10,
+        "status": "active"
+      }
+response:
+  statusCode: 201
+  statusText: 'Created'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000151",
+          "name": "Perkins",
+          "slug": "perkins",
+          "scope": "both",
+          "logoUrl": null,
+          "description": "Industrial diesel engines and OEM spare parts.",
+          "sortOrder": 10,
+          "isActive": true,
+          "status": "active",
+          "deletedAt": null,
+          "createdAt": "2026-12-08T08:00:00.000Z",
+          "updatedAt": "2026-12-08T08:00:00.000Z"
+        }
+      }
+order: 1000

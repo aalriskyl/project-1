@@ -26,3 +26,4 @@ scripts:
         pm.expect(json.data.tokens.accessToken).to.be.a('string');
         pm.expect(json.data.tokens.refreshToken).to.be.a('string');
       });
+examples: './.resources/Verify Email.resources/examples'

@@ -25,3 +25,4 @@ scripts:
       pm.test('Returns the updated status', () => {
         pm.expect(pm.response.json().data.status).to.eql('contacted');
       });
+examples: './.resources/Update Inquiry Status.resources/examples'

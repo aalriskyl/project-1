@@ -31,3 +31,4 @@ scripts:
         pm.expect(json.data).to.be.an('array');
         pm.expect(json.meta.mode).to.eql('cursor');
       });
+examples: './.resources/List Region Children.resources/examples'

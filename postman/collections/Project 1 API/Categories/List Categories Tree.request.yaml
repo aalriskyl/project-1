@@ -30,3 +30,4 @@ scripts:
       pm.test('Includes Cache-Control and ETag headers', () => {
         pm.expect(pm.response.headers.get('ETag')).to.be.a('string');
       });
+examples: './.resources/List Categories Tree.resources/examples'

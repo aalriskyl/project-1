@@ -17,3 +17,4 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.data.id).to.be.a('string');
       });
+examples: './.resources/Get Order By ID.resources/examples'

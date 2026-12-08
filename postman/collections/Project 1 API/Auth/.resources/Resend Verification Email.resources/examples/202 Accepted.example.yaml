@@ -1,0 +1,31 @@
+$kind: http-example
+name: '202 Accepted'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/auth/resend-verification'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "email": "{{loginEmail}}"
+      }
+response:
+  statusCode: 202
+  statusText: 'Accepted'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "message": "Request completed successfully"
+        }
+      }
+order: 1000

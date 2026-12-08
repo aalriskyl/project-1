@@ -33,3 +33,4 @@ scripts:
           pm.environment.set('sparepartProductId', json.data[0].id);
         }
       });
+examples: './.resources/List Product Spareparts.resources/examples'

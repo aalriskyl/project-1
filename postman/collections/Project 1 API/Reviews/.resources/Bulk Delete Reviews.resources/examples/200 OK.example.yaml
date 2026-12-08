@@ -1,0 +1,34 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/admin/reviews/bulk-delete'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "ids": ["{{reviewId}}"]
+      }
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "deletedCount": 1,
+          "ids": [
+            "01936c8e-7f2a-7000-8000-000000000001"
+          ]
+        }
+      }
+order: 1000

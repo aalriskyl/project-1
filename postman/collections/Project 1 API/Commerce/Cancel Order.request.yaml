@@ -16,3 +16,4 @@ scripts:
       pm.test('Order status is cancelled', () => {
         pm.expect(pm.response.json().data.status).to.eql('cancelled');
       });
+examples: './.resources/Cancel Order.resources/examples'

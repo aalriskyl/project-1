@@ -26,3 +26,4 @@ scripts:
         pm.expect(json.data.newInquiries).to.be.an('array');
         pm.expect(json.data.recentOrders).to.be.an('array');
       });
+examples: './.resources/Get Dashboard Alerts.resources/examples'

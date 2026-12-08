@@ -1,0 +1,36 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/cart'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "lines": [
+            {
+              "productId": "01936c8e-7f2a-7000-8000-000000000001",
+              "slug": "genset-30-kva-silent",
+              "name": "example",
+              "sku": "TPG30-SILENT",
+              "priceIdr": 15000000,
+              "quantity": 1,
+              "stock": 1,
+              "requiresQuote": true,
+              "weightKg": "example"
+            }
+          ],
+          "subtotalIdr": 15000000,
+          "totalWeightKg": 1
+        }
+      }
+order: 1000

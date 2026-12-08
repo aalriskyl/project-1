@@ -18,3 +18,4 @@ scripts:
           pm.environment.set('addressId', json.data[0].id);
         }
       });
+examples: './.resources/List My Addresses.resources/examples'

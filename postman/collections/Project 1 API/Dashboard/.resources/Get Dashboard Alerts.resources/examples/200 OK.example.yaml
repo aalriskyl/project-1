@@ -1,0 +1,71 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/admin/dashboard/alerts?limit=10'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "generatedAt": "2026-12-08T08:00:00.000Z",
+          "lowStockThreshold": 1,
+          "lowStockProducts": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000001",
+              "name": "example",
+              "slug": "genset-30-kva-silent",
+              "sku": "TPG30-SILENT",
+              "productType": "equipment",
+              "stock": 1,
+              "priceIdr": 15000000,
+              "categoryName": "example"
+            }
+          ],
+          "awaitingQuoteOrders": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000001",
+              "orderNumber": "ORD-20261208-0001",
+              "deliveryMethod": "pickup",
+              "subtotalIdr": 15000000,
+              "totalWeightKg": "example",
+              "shippingRecipient": "example",
+              "shippingPhone": "+6281234567890",
+              "createdAt": "2026-12-08T08:00:00.000Z"
+            }
+          ],
+          "newInquiries": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000001",
+              "name": "example",
+              "email": "user@tsuzumijapan.com",
+              "phone": "+6281234567890",
+              "productId": "01936c8e-7f2a-7000-8000-000000000001",
+              "productName": "example",
+              "message": "Request completed successfully",
+              "createdAt": "2026-12-08T08:00:00.000Z"
+            }
+          ],
+          "recentOrders": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000001",
+              "orderNumber": "ORD-20261208-0001",
+              "status": "awaiting_quote",
+              "checkoutMode": "instant",
+              "deliveryMethod": "pickup",
+              "totalIdr": 15000000,
+              "shippingRecipient": "example",
+              "createdAt": "2026-12-08T08:00:00.000Z"
+            }
+          ]
+        }
+      }
+order: 1000

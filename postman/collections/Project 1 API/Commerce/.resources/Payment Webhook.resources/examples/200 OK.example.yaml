@@ -1,0 +1,26 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/webhooks/payments'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+    - key: 'X-Payment-Webhook-Token'
+      value: '{{paymentWebhookToken}}'
+  body:
+    type: json
+    content: |-
+      {
+        "eventId": "evt_{{$guid}}",
+        "type": "paid",
+        "externalInvoiceId": "{{externalInvoiceId}}",
+        "idempotencyReference": "{{paymentIdempotencyRef}}"
+      }
+response:
+  statusCode: 200
+  statusText: 'OK'
+  body:
+    type: text
+    content: ''
+order: 1000

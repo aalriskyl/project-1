@@ -24,3 +24,4 @@ scripts:
         pm.expect(json.data.productId).to.be.a('string');
         pm.expect(json.data.quantity).to.be.a('number');
       });
+examples: './.resources/Add Cart Item.resources/examples'

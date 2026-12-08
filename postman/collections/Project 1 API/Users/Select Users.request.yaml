@@ -20,3 +20,4 @@ scripts:
       pm.test('Returns 200 for admin or 403 for standard user', () => {
         pm.expect([200, 403]).to.include(pm.response.code);
       });
+examples: './.resources/Select Users.resources/examples'

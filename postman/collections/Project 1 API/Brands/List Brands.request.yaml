@@ -28,3 +28,4 @@ scripts:
           pm.environment.set('brandId', json.data[0].id);
         }
       });
+examples: './.resources/List Brands.resources/examples'

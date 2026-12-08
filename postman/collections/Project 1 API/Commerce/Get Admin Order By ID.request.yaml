@@ -20,3 +20,4 @@ scripts:
         pm.expect(json.data.id).to.be.a('string');
         pm.expect(json.data.items).to.be.an('array');
       });
+examples: './.resources/Get Admin Order By ID.resources/examples'

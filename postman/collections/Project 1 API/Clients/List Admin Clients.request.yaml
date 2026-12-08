@@ -43,3 +43,4 @@ scripts:
           pm.environment.set('clientId', json.data[0].id);
         }
       });
+examples: './.resources/List Admin Clients.resources/examples'

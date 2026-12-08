@@ -31,3 +31,4 @@ scripts:
           pm.environment.set('brandId', json.data.id);
         }
       }
+examples: './.resources/Create Brand.resources/examples'

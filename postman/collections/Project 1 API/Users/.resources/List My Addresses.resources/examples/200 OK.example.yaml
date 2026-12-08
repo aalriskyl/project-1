@@ -1,0 +1,42 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/users/me/addresses'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": [
+          {
+            "id": "01936c8e-7f2a-7000-8000-000000000501",
+            "label": "Kantor Pusat",
+            "recipientName": "Budi Santoso",
+            "phone": "+6281234567890",
+            "provinceCode": "31",
+            "provinceName": "DKI Jakarta",
+            "cityCode": "31.71",
+            "cityName": "Kota Adm. Jakarta Pusat",
+            "districtCode": "31.71.01",
+            "districtName": "Gambir",
+            "villageCode": "31.71.01.1001",
+            "villageName": "Gambir",
+            "streetAddress": "Jl. Pangeran Jayakarta No. 129",
+            "postalCode": "10110",
+            "notes": "Gerbang timur, dekat pos satpam",
+            "formattedAddress": "Jl. Pangeran Jayakarta No. 129, Gambir, Gambir, Kota Adm. Jakarta Pusat, DKI Jakarta 10110",
+            "isDefault": true,
+            "createdAt": "2026-12-08T08:00:00.000Z",
+            "updatedAt": "2026-12-08T08:00:00.000Z"
+          }
+        ]
+      }
+order: 1000

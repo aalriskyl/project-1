@@ -1,0 +1,45 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: PATCH
+  url: '{{baseUrl}}/v1/admin/brands/:id'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "scope": "both",
+        "logoUrl": "{{uploadedPublicUrl}}",
+        "sortOrder": 5,
+        "status": "active"
+      }
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000151",
+          "name": "Perkins",
+          "slug": "perkins",
+          "scope": "both",
+          "logoUrl": null,
+          "description": "Industrial diesel engines and OEM spare parts.",
+          "sortOrder": 10,
+          "isActive": true,
+          "status": "active",
+          "deletedAt": null,
+          "createdAt": "2026-12-08T08:00:00.000Z",
+          "updatedAt": "2026-12-08T08:00:00.000Z"
+        }
+      }
+order: 1000

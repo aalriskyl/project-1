@@ -1,0 +1,56 @@
+$kind: http-example
+name: '201 Created'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/admin/warranties'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "userId": "{{userId}}",
+        "productId": "{{productId}}",
+        "serialNumber": "TSZ-2026-00001",
+        "durationMonths": 12,
+        "coverageNotes": "Garansi servis & sparepart resmi Tsuzumi Japan 12 bulan."
+      }
+response:
+  statusCode: 201
+  statusText: 'Created'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000001",
+          "warrantyCode": "WRN-20261201-01A23068",
+          "userId": "01936c8e-7f2a-7000-8000-000000000001",
+          "productId": "01936c8e-7f2a-7000-8000-000000000001",
+          "orderId": "01936c8e-7f2a-7000-8000-000000000001",
+          "orderNumber": "ORD-20261208-0001",
+          "serialNumber": "TSZ-TPG30-2026-0001",
+          "status": "active",
+          "effectiveStatus": "active",
+          "startsAt": "2026-12-08T08:00:00.000Z",
+          "expiresAt": "2026-12-08T08:00:00.000Z",
+          "coverageNotes": "example",
+          "certificateUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "product": {
+            "id": "01936c8e-7f2a-7000-8000-000000000001",
+            "name": "example",
+            "slug": "genset-30-kva-silent",
+            "sku": "TPG30-SILENT",
+            "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp"
+          },
+          "createdAt": "2026-12-08T08:00:00.000Z",
+          "updatedAt": "2026-12-08T08:00:00.000Z"
+        }
+      }
+order: 1000

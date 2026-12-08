@@ -1,0 +1,24 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/media/reviews/:id/complete'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "uploadId": "01936c8e-7f2a-7000-8000-000000000001",
+          "publicUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "status": "verified"
+        }
+      }
+order: 1000

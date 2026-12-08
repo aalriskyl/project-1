@@ -14,3 +14,4 @@ scripts:
         pm.expect(body.success).to.eql(true);
         pm.expect(body.data.status).to.eql('ready');
       });
+examples: './.resources/Readiness Check.resources/examples'

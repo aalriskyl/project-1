@@ -20,3 +20,4 @@ scripts:
         pm.expect(['active', 'inactive']).to.include(json.data.status);
         pm.expect(json.data.effectiveSpecSchema).to.be.an('array');
       });
+examples: './.resources/Get Admin Category By ID.resources/examples'

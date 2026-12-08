@@ -1,0 +1,22 @@
+$kind: http-example
+name: '204 No Content'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/auth/reset-password'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "token": "replace-with-raw-reset-token-from-email",
+        "newPassword": "updated-correct-horse-battery-staple"
+      }
+response:
+  statusCode: 204
+  statusText: 'No Content'
+  body:
+    type: text
+    content: ''
+order: 1000

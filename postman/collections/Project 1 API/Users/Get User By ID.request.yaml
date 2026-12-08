@@ -13,3 +13,4 @@ scripts:
       pm.test('Status code is 200 OK', () => {
         pm.response.to.have.status(200);
       });
+examples: './.resources/Get User By ID.resources/examples'

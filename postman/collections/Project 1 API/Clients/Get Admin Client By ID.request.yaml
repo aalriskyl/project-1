@@ -18,3 +18,4 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(json.data.id).to.be.a('string');
       });
+examples: './.resources/Get Admin Client By ID.resources/examples'

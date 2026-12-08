@@ -9,3 +9,4 @@ scripts:
       pm.test('Status code is 204 No Content', () => {
         pm.response.to.have.status(204);
       });
+examples: './.resources/Clear Cart.resources/examples'

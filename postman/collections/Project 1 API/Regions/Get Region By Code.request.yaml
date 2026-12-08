@@ -19,3 +19,4 @@ scripts:
         pm.expect(json.data.code).to.be.a('string');
         pm.expect(json.data.ancestors).to.be.an('array');
       });
+examples: './.resources/Get Region By Code.resources/examples'

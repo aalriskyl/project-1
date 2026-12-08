@@ -31,3 +31,4 @@ scripts:
           pm.environment.set('warrantyId', json.data[0].id);
         }
       });
+examples: './.resources/List Warranties.resources/examples'

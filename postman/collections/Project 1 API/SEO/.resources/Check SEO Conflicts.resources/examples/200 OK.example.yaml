@@ -1,0 +1,31 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/admin/seo/conflicts?focusKeyword=genset-30-kva-silent'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "hasConflicts": false,
+          "conflicts": [
+            {
+              "field": "focusKeyword",
+              "entityType": "product",
+              "id": "01936c8e-7f2a-7000-8000-000000000001",
+              "name": "example",
+              "slug": "genset-30-kva-silent"
+            }
+          ]
+        }
+      }
+order: 1000

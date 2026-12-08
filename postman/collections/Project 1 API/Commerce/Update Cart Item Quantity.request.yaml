@@ -26,3 +26,4 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.data.quantity).to.eql(2);
       });
+examples: './.resources/Update Cart Item Quantity.resources/examples'

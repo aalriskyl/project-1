@@ -1,0 +1,41 @@
+$kind: http-example
+name: '201 Created'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/media/reviews/upload-url'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "contentType": "{{uploadContentType}}",
+        "contentLengthBytes": {{uploadContentLengthBytes}}
+      }
+response:
+  statusCode: 201
+  statusText: 'Created'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "uploadId": "01936c8e-7f2a-7000-8000-000000000001",
+          "bucket": "public-assets",
+          "objectPath": "products/2026/11/01936c8e-7f2a-7000-8000-000000000301.webp",
+          "uploadUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "publicUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "token": "example",
+          "expiresInSec": 7200,
+          "requiredHeaders": {
+            "Content-Type": "image/jpeg"
+          }
+        }
+      }
+order: 1000

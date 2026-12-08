@@ -25,3 +25,4 @@ scripts:
         pm.expect(json.data.specSchema).to.be.an('array');
         pm.expect(json.data.products).to.be.an('array');
       });
+examples: './.resources/Compare Products.resources/examples'

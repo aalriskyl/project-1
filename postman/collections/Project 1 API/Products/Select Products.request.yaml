@@ -33,3 +33,4 @@ scripts:
           pm.expect(json.data[0]).to.have.all.keys('id', 'name');
         }
       });
+examples: './.resources/Select Products.resources/examples'

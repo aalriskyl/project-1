@@ -36,3 +36,4 @@ scripts:
           pm.environment.set('voucherId', json.data.id);
         }
       }
+examples: './.resources/Create Voucher.resources/examples'

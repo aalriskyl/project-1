@@ -1,0 +1,21 @@
+$kind: http-example
+name: '204 No Content'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/auth/logout'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "refreshToken": "{{refreshToken}}"
+      }
+response:
+  statusCode: 204
+  statusText: 'No Content'
+  body:
+    type: text
+    content: ''
+order: 1000

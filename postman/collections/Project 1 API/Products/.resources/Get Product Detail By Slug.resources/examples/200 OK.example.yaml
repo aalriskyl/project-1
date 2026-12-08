@@ -1,0 +1,152 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/products/:slug?include=related'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000401",
+          "categoryId": "01936c8e-7f2a-7000-8000-000000000001",
+          "category": {
+            "id": "01936c8e-7f2a-7000-8000-000000000101",
+            "name": "Engine Perkins",
+            "slug": "engine-perkins"
+          },
+          "brandId": "01936c8e-7f2a-7000-8000-000000000001",
+          "brand": {
+            "id": "01936c8e-7f2a-7000-8000-000000000151",
+            "name": "Perkins",
+            "slug": "perkins",
+            "logoUrl": null
+          },
+          "brandSlug": "perkins",
+          "name": "Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins",
+          "slug": "genset-30-kva-silent-diesel-tsuzumi-tpg30-powered-by-perkins",
+          "sku": "TPG30-SILENT",
+          "productType": "equipment",
+          "priceIdr": 177500000,
+          "requiresQuote": true,
+          "stock": 2,
+          "isFeatured": true,
+          "isActive": true,
+          "status": "active",
+          "deletedAt": null,
+          "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "ratingAvg": 4.85,
+          "reviewCount": 12,
+          "createdAt": "2026-12-08T08:00:00.000Z",
+          "updatedAt": "2026-12-08T08:00:00.000Z",
+          "descriptionMd": "example",
+          "metaTitle": "example",
+          "metaDescription": "example",
+          "focusKeyword": "example",
+          "canonicalUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "noIndex": false,
+          "ogImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "media": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000001",
+              "type": "image",
+              "url": "example",
+              "altText": "example"
+            }
+          ],
+          "specs": {},
+          "customSpecs": [
+            {
+              "label": "Alternator",
+              "value": "Stamford UCI224D",
+              "unit": "dB @ 7m"
+            }
+          ],
+          "effectiveSpecSchema": [
+            {
+              "key": "rated_power_kva",
+              "label": "Rated Power",
+              "unit": "kVA",
+              "type": "number",
+              "sortOrder": 10
+            }
+          ],
+          "dimensions": {
+            "lengthCm": 1,
+            "widthCm": 1,
+            "heightCm": 1,
+            "weightKg": 1
+          },
+          "spareparts": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000401",
+              "categoryId": "01936c8e-7f2a-7000-8000-000000000001",
+              "category": {},
+              "brandId": "01936c8e-7f2a-7000-8000-000000000001",
+              "brand": {},
+              "brandSlug": "perkins",
+              "name": "Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins",
+              "slug": "genset-30-kva-silent-diesel-tsuzumi-tpg30-powered-by-perkins",
+              "sku": "TPG30-SILENT",
+              "productType": "equipment",
+              "priceIdr": 177500000,
+              "requiresQuote": true,
+              "stock": 2,
+              "isFeatured": true,
+              "isActive": true,
+              "status": "active",
+              "deletedAt": null,
+              "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "ratingAvg": 4.85,
+              "reviewCount": 12,
+              "createdAt": "2026-12-08T08:00:00.000Z",
+              "updatedAt": "2026-12-08T08:00:00.000Z",
+              "note": "example"
+            }
+          ],
+          "related": [
+            {
+              "id": "01936c8e-7f2a-7000-8000-000000000401",
+              "categoryId": "01936c8e-7f2a-7000-8000-000000000001",
+              "category": {
+                "id": "01936c8e-7f2a-7000-8000-000000000101",
+                "name": "Engine Perkins",
+                "slug": "engine-perkins"
+              },
+              "brandId": "01936c8e-7f2a-7000-8000-000000000001",
+              "brand": {
+                "id": "01936c8e-7f2a-7000-8000-000000000151",
+                "name": "Perkins",
+                "slug": "perkins",
+                "logoUrl": null
+              },
+              "brandSlug": "perkins",
+              "name": "Genset 30 kVA Silent Diesel Tsuzumi TPG30 Powered by Perkins",
+              "slug": "genset-30-kva-silent-diesel-tsuzumi-tpg30-powered-by-perkins",
+              "sku": "TPG30-SILENT",
+              "productType": "equipment",
+              "priceIdr": 177500000,
+              "requiresQuote": true,
+              "stock": 2,
+              "isFeatured": true,
+              "isActive": true,
+              "status": "active",
+              "deletedAt": null,
+              "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "ratingAvg": 4.85,
+              "reviewCount": 12,
+              "createdAt": "2026-12-08T08:00:00.000Z",
+              "updatedAt": "2026-12-08T08:00:00.000Z"
+            }
+          ]
+        }
+      }
+order: 1000

@@ -29,3 +29,4 @@ scripts:
           pm.environment.set('productId', json.data.id);
         }
       });
+examples: './.resources/Get Product Detail By Slug.resources/examples'

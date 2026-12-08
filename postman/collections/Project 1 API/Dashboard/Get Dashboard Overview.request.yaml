@@ -36,3 +36,4 @@ scripts:
         pm.expect(json.data.kpis).to.be.an('object');
         pm.expect(json.data.actionQueue).to.be.an('object');
       });
+examples: './.resources/Get Dashboard Overview.resources/examples'

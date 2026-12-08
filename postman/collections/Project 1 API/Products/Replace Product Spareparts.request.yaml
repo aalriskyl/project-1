@@ -32,3 +32,4 @@ scripts:
         pm.expect(json.success).to.eql(true);
         pm.expect(json.data).to.be.an('array');
       });
+examples: './.resources/Replace Product Spareparts.resources/examples'

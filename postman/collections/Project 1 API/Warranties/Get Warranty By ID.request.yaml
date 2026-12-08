@@ -17,3 +17,4 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.data.warrantyCode).to.be.a('string');
       });
+examples: './.resources/Get Warranty By ID.resources/examples'

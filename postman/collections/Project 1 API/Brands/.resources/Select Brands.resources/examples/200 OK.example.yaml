@@ -1,0 +1,28 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/brands/select'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": [
+          {
+            "value": "01936c8e-7f2a-7000-8000-000000000151",
+            "label": "Perkins",
+            "slug": "perkins",
+            "scope": "both",
+            "logoUrl": null
+          }
+        ]
+      }
+order: 1000

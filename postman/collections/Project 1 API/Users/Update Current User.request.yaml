@@ -25,3 +25,4 @@ scripts:
         pm.expect(json.data.name).to.eql('Ada Byron');
         pm.expect(json.data.address).to.be.a('string');
       });
+examples: './.resources/Update Current User.resources/examples'

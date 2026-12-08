@@ -1,0 +1,12 @@
+$kind: http-example
+name: '204 No Content'
+request:
+  method: DELETE
+  url: '{{baseUrl}}/v1/cart/items/:productId'
+response:
+  statusCode: 204
+  statusText: 'No Content'
+  body:
+    type: text
+    content: ''
+order: 1000

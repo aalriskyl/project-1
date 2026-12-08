@@ -36,3 +36,4 @@ scripts:
           pm.environment.set('reviewId', json.data.id);
         }
       }
+examples: './.resources/Create Product Review.resources/examples'

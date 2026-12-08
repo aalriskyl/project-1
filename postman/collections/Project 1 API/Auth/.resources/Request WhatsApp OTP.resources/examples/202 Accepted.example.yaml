@@ -1,0 +1,32 @@
+$kind: http-example
+name: '202 Accepted'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/auth/whatsapp/request-otp'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "phone": "+6281234567890"
+      }
+response:
+  statusCode: 202
+  statusText: 'Accepted'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "message": "Request completed successfully",
+          "expiresInSec": 300
+        }
+      }
+order: 1000

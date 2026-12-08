@@ -7,3 +7,4 @@ auth:
 queryParams:
   - key: limit
     value: '6'
+examples: './.resources/Get Product Recommendations.resources/examples'

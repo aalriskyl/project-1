@@ -28,3 +28,4 @@ scripts:
         pm.expect(json.data.updatedCount).to.be.a('number');
         pm.expect(json.data.ids).to.be.an('array');
       });
+examples: './.resources/Bulk Update Inquiries.resources/examples'

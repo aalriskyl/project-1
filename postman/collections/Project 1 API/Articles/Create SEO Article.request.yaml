@@ -36,3 +36,4 @@ scripts:
           pm.environment.set('articleId', json.data.id);
         }
       }
+examples: './.resources/Create SEO Article.resources/examples'

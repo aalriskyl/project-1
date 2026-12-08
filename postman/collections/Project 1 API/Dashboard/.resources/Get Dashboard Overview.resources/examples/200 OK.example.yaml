@@ -1,0 +1,79 @@
+$kind: http-example
+name: '200 OK'
+request:
+  method: GET
+  url: '{{baseUrl}}/v1/admin/dashboard/overview?preset=30d'
+response:
+  statusCode: 200
+  statusText: 'OK'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "period": {
+            "preset": "7d",
+            "from": "2026-12-08T08:00:00.000Z",
+            "to": "2026-12-08T08:00:00.000Z",
+            "timezone": "Asia/Jakarta",
+            "previousFrom": "2026-12-08T08:00:00.000Z",
+            "previousTo": "2026-12-08T08:00:00.000Z"
+          },
+          "kpis": {
+            "grossRevenueIdr": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            },
+            "netProductRevenueIdr": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            },
+            "totalDiscountIdr": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            },
+            "totalShippingIdr": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            },
+            "paidOrdersCount": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            },
+            "averageOrderValueIdr": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            },
+            "newCustomersCount": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            },
+            "newInquiriesCount": {
+              "current": 1,
+              "previous": 1,
+              "deltaPct": 14.25
+            }
+          },
+          "actionQueue": {
+            "awaitingQuoteOrders": 1,
+            "readyToFulfillOrders": 1,
+            "pendingPaymentOrders": 1,
+            "newInquiries": 1,
+            "lowStockProducts": 1,
+            "expiringWarranties": 1
+          }
+        }
+      }
+order: 1000

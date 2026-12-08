@@ -43,3 +43,4 @@ scripts:
           }
         }
       });
+examples: './.resources/Checkout Cart.resources/examples'

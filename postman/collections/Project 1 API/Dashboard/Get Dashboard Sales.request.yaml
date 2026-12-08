@@ -37,3 +37,4 @@ scripts:
         pm.expect(json.data.byStatus).to.be.an('array');
         pm.expect(json.data.byDeliveryMethod).to.be.an('array');
       });
+examples: './.resources/Get Dashboard Sales.resources/examples'

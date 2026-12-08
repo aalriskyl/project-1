@@ -25,3 +25,4 @@ scripts:
           }
         }
       });
+examples: './.resources/Retry Order Payment.resources/examples'

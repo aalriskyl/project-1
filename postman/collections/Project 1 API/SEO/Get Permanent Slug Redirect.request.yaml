@@ -22,3 +22,4 @@ scripts:
         pm.expect(json.data.permanent).to.be.true;
         pm.expect(json.data.newSlug).to.be.a('string');
       });
+examples: './.resources/Get Permanent Slug Redirect.resources/examples'

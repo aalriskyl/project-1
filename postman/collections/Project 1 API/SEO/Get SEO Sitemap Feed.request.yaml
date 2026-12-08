@@ -14,3 +14,4 @@ scripts:
         pm.expect(json.data.categories).to.be.an('array');
         pm.expect(json.data.articles).to.be.an('array');
       });
+examples: './.resources/Get SEO Sitemap Feed.resources/examples'

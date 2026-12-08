@@ -27,3 +27,4 @@ scripts:
         pm.environment.set('refreshToken', data.tokens.refreshToken);
         pm.environment.set('userId', data.user.id);
       });
+examples: './.resources/Link Google Account.resources/examples'

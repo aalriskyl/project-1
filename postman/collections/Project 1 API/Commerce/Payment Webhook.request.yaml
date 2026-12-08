@@ -26,3 +26,4 @@ scripts:
       pm.test('Status code is 200 OK', () => {
         pm.response.to.have.status(200);
       });
+examples: './.resources/Payment Webhook.resources/examples'
