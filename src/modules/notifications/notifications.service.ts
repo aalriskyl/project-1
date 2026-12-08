@@ -20,11 +20,8 @@ export function createNotificationsService(
       if (!row) return false;
       if (!row.payload || !row.leaseId) throw new Error('Invalid claimed mail delivery');
       let kind:
-        | 'password-reset'
-        | 'inquiry'
-        | 'email-verification'
-        | 'order-notification'
-        | 'unknown' = 'unknown';
+        'password-reset' | 'inquiry' | 'email-verification' | 'order-notification' | 'unknown' =
+        'unknown';
       try {
         const message = await decryptOutboxMail(row.payload, key);
         kind = message.kind;

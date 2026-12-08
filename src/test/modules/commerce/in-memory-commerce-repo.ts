@@ -489,8 +489,9 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
 
       if (params.targetStatus === 'paid') {
         if (order.status === 'pending_payment') {
-          state.orders.set(order.id, { ...order, status: 'paid', updatedAt: params.now });
-          return {};
+          const updated = { ...order, status: 'paid', updatedAt: params.now };
+          state.orders.set(order.id, updated);
+          return { paidOrder: updated };
         }
         if (order.status === 'cancelled' || order.status === 'expired') {
           return {

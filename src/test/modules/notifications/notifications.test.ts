@@ -3,6 +3,7 @@ import pino from 'pino';
 import { z } from 'zod';
 import {
   buildEmailVerificationTemplate,
+  buildOrderLifecycleTemplate,
   buildPasswordResetTemplate,
 } from '@/lib/integrations/email-templates.ts';
 import {
@@ -10,6 +11,7 @@ import {
   decryptOutboxMail,
   encryptEmailVerificationMail,
   encryptMail,
+  encryptOrderNotificationMail,
 } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { createGmailMailProvider, createMailProvider } from '@/lib/integrations/mailer.ts';
 import { createNotificationsService } from '@/modules/notifications/notifications.service.ts';
@@ -74,6 +76,9 @@ describe('Durable password-reset delivery', () => {
           return Promise.resolve();
         },
         sendInquiryEmail() {
+          return Promise.resolve();
+        },
+        sendOrderNotificationEmail() {
           return Promise.resolve();
         },
       },
@@ -334,6 +339,7 @@ describe('Durable password-reset delivery', () => {
           return Promise.resolve();
         },
         sendInquiryEmail: () => Promise.resolve(),
+        sendOrderNotificationEmail: () => Promise.resolve(),
       },
       key,
       pino({ level: 'silent' }),
@@ -344,6 +350,109 @@ describe('Durable password-reset delivery', () => {
       {
         to: 'budi@example.com',
         idempotencyKey: 'email-verification/01936c8e-7f2a-7000-8000-000000000222',
+      },
+    ]);
+  });
+
+  test('renders escaped order lifecycle templates, encrypts v4 outbox payloads, and dispatches via worker', async () => {
+    const template = buildOrderLifecycleTemplate({
+      event: 'shipped',
+      displayName: 'Budi <script>alert(1)</script>',
+      orderNumber: 'ORD-2026-0001',
+      totalIdr: 12_500_000,
+      orderUrl: 'https://tsuzumi.example.com/orders/01936c8e-7f2a-7000-8000-000000000333',
+      shippingCourier: 'Truk Tsuzumi <B 1234 XY>',
+      trackingNumber: 'RESI-9988',
+      notes: 'Harap siapkan forklift',
+    });
+    expect(template.subject).toContain('ORD-2026-0001');
+    expect(template.html).not.toContain('<script>');
+    expect(template.html).toContain('&lt;script&gt;');
+    expect(template.html).toContain('Rp 12.500.000');
+    expect(template.html).toContain('RESI-9988');
+    expect(template.text).toContain('Rp 12.500.000');
+    expect(template.text).toContain('RESI-9988');
+
+    const quoteTemplate = buildOrderLifecycleTemplate({
+      event: 'quote_approved',
+      displayName: 'PT Pelangi',
+      orderNumber: 'ORD-2026-0002',
+      totalIdr: 50_000_000,
+      orderUrl: 'https://tsuzumi.example.com/orders/01936c8e-7f2a-7000-8000-000000000334',
+      paymentUrl: 'https://pay.paper.id/inv-123',
+    });
+    expect(quoteTemplate.html).toContain('Bayar Sekarang');
+    expect(quoteTemplate.html).toContain('https://pay.paper.id/inv-123');
+
+    const orderInput = {
+      to: 'buyer@example.com',
+      event: 'payment_confirmed' as const,
+      displayName: 'Budi',
+      orderNumber: 'ORD-2026-0003',
+      totalIdr: 750_000,
+      orderUrl: 'https://tsuzumi.example.com/orders/01936c8e-7f2a-7000-8000-000000000335',
+    };
+    const encrypted = await encryptOrderNotificationMail(orderInput, key);
+    expect(encrypted.startsWith('v4.')).toBe(true);
+    expect(encrypted).not.toContain('buyer@example.com');
+    expect(encrypted).not.toContain('ORD-2026-0003');
+    expect(await decryptOutboxMail(encrypted, key)).toEqual({
+      kind: 'order-notification',
+      input: orderInput,
+    });
+
+    const now = new Date('2026-01-01T00:00:00Z');
+    let row: MailOutboxRow | null = {
+      id: '01936c8e-7f2a-7000-8000-000000000336',
+      payload: encrypted,
+      attempts: 1,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+      nextAttemptAt: now,
+      leaseId: '01936c8e-7f2a-7000-8000-000000000337',
+      leaseUntil: new Date(now.getTime() + 30_000),
+      finishedAt: null,
+    };
+    const delivered: Array<{
+      readonly to: string;
+      readonly event: string;
+      readonly idempotencyKey?: string;
+    }> = [];
+    const repo: NotificationsRepository = {
+      enqueue: () => Promise.resolve(),
+      claim: () => Promise.resolve(row),
+      retry: () => Promise.resolve(),
+      finish() {
+        row = null;
+        return Promise.resolve();
+      },
+      pruneFinished: () => Promise.resolve(0),
+    };
+    const worker = createNotificationsService(
+      repo,
+      {
+        sendPasswordResetEmail: () => Promise.resolve(),
+        sendEmailVerificationEmail: () => Promise.resolve(),
+        sendInquiryEmail: () => Promise.resolve(),
+        sendOrderNotificationEmail(input) {
+          delivered.push({
+            to: input.to,
+            event: input.event,
+            idempotencyKey: input.idempotencyKey,
+          });
+          return Promise.resolve();
+        },
+      },
+      key,
+      pino({ level: 'silent' }),
+      () => now,
+    );
+    expect(await worker.processNext()).toBe(true);
+    expect(delivered).toEqual([
+      {
+        to: 'buyer@example.com',
+        event: 'payment_confirmed',
+        idempotencyKey: 'order-notification/01936c8e-7f2a-7000-8000-000000000336',
       },
     ]);
   });

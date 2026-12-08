@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { createApp } from '@/app.ts';
 import type { ShippingZoneRow } from '@/db/schema/commerce.ts';
+import type { NewMailDelivery } from '@/db/schema/mail-outbox.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
+import { decryptOutboxMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { createMockPaymentProvider } from '@/lib/integrations/payment/mock-payment-provider.ts';
 import {
   ConflictError,
@@ -978,5 +980,111 @@ describe('CommerceService', () => {
     expect(checkout.order.discountIdr).toBe(20_000);
     expect(checkout.order.totalIdr).toBe(630_000);
     expect(state.vouchers.get(voucherId)?.usedCount).toBe(1);
+  });
+
+  test('enqueues encrypted v4 order lifecycle emails across quote approval, payment webhook, fulfillment, and completion', async () => {
+    const mailKey = 'c'.repeat(64);
+    const state = createInMemoryCommerceState();
+    const quoteProd = product({ requiresQuote: true, priceIdr: 1_000_000 });
+    state.products.set(quoteProd.id, quoteProd);
+    state.zones.set(zone().id, zone());
+    state.customers.set(USER, {
+      id: USER,
+      email: 'customer@example.test',
+      name: 'PT Pelangi',
+      phone: '+628123456789',
+    });
+
+    const enqueued: NewMailDelivery[] = [];
+    const repo = createInMemoryCommerceRepository(state);
+    const provider = createMockPaymentProvider({ webhookToken: WEBHOOK_TOKEN });
+    const service = createCommerceService({
+      repo,
+      paymentProvider: provider,
+      enqueueMail: (delivery) => {
+        enqueued.push(delivery);
+        return Promise.resolve();
+      },
+      mailEncryptionKey: mailKey,
+      appPublicUrl: 'https://tsuzumi.example.com',
+    });
+
+    // 1. Create quote order -> approveQuote enqueues quote_approved with paymentUrl
+    await service.addToCart(USER, quoteProd.id, 1);
+    const created = await service.createCheckout(USER, {
+      ...checkoutInput,
+      idempotencyKey: 'lifecycle-mail-quote',
+    });
+    expect(enqueued).toHaveLength(0);
+
+    const approved = await service.approveQuote(ADMIN, created.order.id, {
+      shippingIdr: 250_000,
+      discountIdr: 50_000,
+      notes: 'Termasuk ongkir truk',
+    });
+    expect(enqueued).toHaveLength(1);
+    const msg1 = await decryptOutboxMail(enqueued[0]?.payload ?? '', mailKey);
+    expect(msg1.kind).toBe('order-notification');
+    if (msg1.kind === 'order-notification') {
+      expect(msg1.input.event).toBe('quote_approved');
+      expect(msg1.input.to).toBe('customer@example.test');
+      expect(msg1.input.totalIdr).toBe(1_200_000);
+      expect(msg1.input.paymentUrl).toBe(approved.order.payment?.checkoutUrl);
+      expect(msg1.input.notes).toBe('Termasuk ongkir truk');
+    }
+
+    // 2. Payment webhook settles order -> payment_confirmed (duplicate replay does NOT re-enqueue)
+    const invoiceId = requireDefined(approved.order.payment?.externalInvoiceId, 'invoice id');
+    await service.processWebhook(paidEvent(invoiceId, created.order.id));
+    await service.processWebhook(paidEvent(invoiceId, created.order.id));
+    expect(enqueued).toHaveLength(2);
+    const msg2 = await decryptOutboxMail(enqueued[1]?.payload ?? '', mailKey);
+    expect(msg2.kind).toBe('order-notification');
+    if (msg2.kind === 'order-notification') {
+      expect(msg2.input.event).toBe('payment_confirmed');
+    }
+
+    // 3. Admin ships order -> shipped email includes courier and trackingNumber
+    await service.updateAdminOrderStatus(ADMIN, created.order.id, {
+      status: 'shipped',
+      shippingCourier: 'Truk Tsuzumi B 9988 XY',
+      trackingNumber: 'RESI-2026-01',
+    });
+    expect(enqueued).toHaveLength(3);
+    const msg3 = await decryptOutboxMail(enqueued[2]?.payload ?? '', mailKey);
+    expect(msg3.kind).toBe('order-notification');
+    if (msg3.kind === 'order-notification') {
+      expect(msg3.input.event).toBe('shipped');
+      expect(msg3.input.shippingCourier).toBe('Truk Tsuzumi B 9988 XY');
+      expect(msg3.input.trackingNumber).toBe('RESI-2026-01');
+      expect(msg3.input.displayName).toBe('PT Pelangi');
+    }
+
+    // 4. Customer completes order -> completed email
+    await service.completeOrder(USER, created.order.id);
+    expect(enqueued).toHaveLength(4);
+    const msg4 = await decryptOutboxMail(enqueued[3]?.payload ?? '', mailKey);
+    expect(msg4.kind).toBe('order-notification');
+    if (msg4.kind === 'order-notification') {
+      expect(msg4.input.event).toBe('completed');
+    }
+
+    // 5. Phone-only customer (no email) silently skips without failing order transition
+    state.customers.set(OTHER_USER, {
+      id: OTHER_USER,
+      email: null,
+      name: 'WA Buyer',
+      phone: '+628129999999',
+    });
+    await service.addToCart(OTHER_USER, quoteProd.id, 1);
+    const waOrder = await service.createCheckout(OTHER_USER, {
+      ...checkoutInput,
+      idempotencyKey: 'lifecycle-mail-wa-only',
+    });
+    await service.approveQuote(ADMIN, waOrder.order.id, {
+      shippingIdr: 0,
+      discountIdr: 0,
+    });
+    expect(enqueued).toHaveLength(4);
   });
 });

@@ -165,6 +165,7 @@ export interface CommerceRepository {
    * regressing terminal/fulfilled orders, and releases stock & voucher on expiry/failure.
    */
   applyPaymentWebhook(params: ApplyPaymentWebhookParams): Promise<{
+    readonly paidOrder?: OrderRow;
     readonly latePaymentOnClosedOrder?: { readonly orderId: string; readonly orderStatus: string };
   }>;
 

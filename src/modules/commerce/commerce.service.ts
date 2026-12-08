@@ -5,6 +5,7 @@ import type {
   PaymentTransactionRow,
   ShippingZoneRow,
 } from '@/db/schema/commerce.ts';
+import type { NewMailDelivery } from '@/db/schema/mail-outbox.ts';
 import {
   buildCursorPage,
   type CursorPage,
@@ -15,6 +16,8 @@ import {
 } from '@/lib/api/pagination.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { generateRandomCodeHex } from '@/lib/auth/crypto.ts';
+import type { OrderLifecycleEventType } from '@/lib/integrations/email-templates.ts';
+import { encryptOrderNotificationMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
 import {
@@ -210,6 +213,9 @@ export interface CommerceServiceDependencies {
     userId: string,
     addressId: string,
   ) => Promise<ResolvedCheckoutAddress | null>;
+  readonly enqueueMail?: (delivery: NewMailDelivery) => Promise<void>;
+  readonly mailEncryptionKey?: string;
+  readonly appPublicUrl?: string;
   readonly now?: () => Date;
   readonly invoiceTtlMs?: number;
 }
@@ -271,6 +277,79 @@ function parseWeight(raw: string | null): number {
 export function createCommerceService(deps: CommerceServiceDependencies): CommerceService {
   const now = deps.now ?? (() => new Date());
   const invoiceTtlMs = deps.invoiceTtlMs ?? DEFAULT_INVOICE_TTL_MS;
+  const ORDER_MAIL_TTL_MS = 24 * 60 * 60 * 1_000;
+
+  async function notifyOrderLifecycle(params: {
+    readonly order: OrderRow;
+    readonly event: OrderLifecycleEventType;
+    readonly customerEmail?: string | null;
+    readonly displayName?: string | null;
+    readonly paymentUrl?: string;
+    readonly shippingCourier?: string | null;
+    readonly trackingNumber?: string | null;
+    readonly notes?: string | null;
+  }): Promise<void> {
+    if (deps.enqueueMail === undefined || deps.mailEncryptionKey === undefined) {
+      return;
+    }
+
+    try {
+      const email =
+        params.customerEmail !== undefined
+          ? params.customerEmail
+          : await deps.repo.findUserEmailById(params.order.userId);
+      if (email === null || email.trim().length === 0) {
+        return;
+      }
+
+      const baseUrl = deps.appPublicUrl ?? 'http://localhost:3001';
+      const orderUrl = new URL(`/orders/${params.order.id}`, baseUrl).toString();
+      const displayName =
+        params.displayName !== undefined &&
+        params.displayName !== null &&
+        params.displayName.trim().length > 0
+          ? params.displayName.trim()
+          : params.order.shippingRecipient;
+
+      const payload = await encryptOrderNotificationMail(
+        {
+          to: email,
+          event: params.event,
+          displayName,
+          orderNumber: params.order.orderNumber,
+          totalIdr: params.order.totalIdr,
+          orderUrl,
+          ...(params.paymentUrl !== undefined ? { paymentUrl: params.paymentUrl } : {}),
+          ...(params.shippingCourier !== undefined &&
+          params.shippingCourier !== null &&
+          params.shippingCourier.trim().length > 0
+            ? { shippingCourier: params.shippingCourier.trim() }
+            : {}),
+          ...(params.trackingNumber !== undefined &&
+          params.trackingNumber !== null &&
+          params.trackingNumber.trim().length > 0
+            ? { trackingNumber: params.trackingNumber.trim() }
+            : {}),
+          ...(params.notes !== undefined && params.notes !== null && params.notes.trim().length > 0
+            ? { notes: params.notes.trim() }
+            : {}),
+        },
+        deps.mailEncryptionKey,
+      );
+
+      await deps.enqueueMail({
+        id: generateId(),
+        payload,
+        expiresAt: new Date(now().getTime() + ORDER_MAIL_TTL_MS),
+      });
+    } catch {
+      // Never fail an order state transition or log recipient PII if mail queueing fails.
+      logger.warn(
+        { orderId: params.order.id, event: params.event },
+        'failed to enqueue order lifecycle email',
+      );
+    }
+  }
 
   function assertGatewayReady(): void {
     if (deps.paymentProvider.name === 'unconfigured') {
@@ -629,6 +708,12 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         rawPayload: event.raw,
         now: now(),
       });
+      if (result.paidOrder !== undefined) {
+        await notifyOrderLifecycle({
+          order: result.paidOrder,
+          event: 'payment_confirmed',
+        });
+      }
       if (result.latePaymentOnClosedOrder !== undefined) {
         logger.error(
           {
@@ -709,6 +794,10 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           'INVALID_ORDER_STATE',
         );
       }
+      await notifyOrderLifecycle({
+        order: updated,
+        event: 'completed',
+      });
       return serializeOrder({ order: updated, items: found.items, payment: found.payment });
     },
 
@@ -807,6 +896,11 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       });
 
       if (approved.order.status === 'paid') {
+        await notifyOrderLifecycle({
+          order: approved.order,
+          event: 'payment_confirmed',
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        });
         return serializeCheckoutResult(approved, false);
       }
 
@@ -817,6 +911,12 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         },
         approved.items,
       );
+      await notifyOrderLifecycle({
+        order: approved.order,
+        event: 'quote_approved',
+        ...(payment !== null ? { paymentUrl: payment.checkoutUrl } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      });
       return serializeCheckoutResult({ ...approved, payment }, payment === null);
     },
 
@@ -918,6 +1018,13 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           input.notes !== undefined ? input.notes : undefined,
         );
         if (cancelled === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+        await notifyOrderLifecycle({
+          order: cancelled,
+          event: 'cancelled',
+          ...(found.customer !== null ? { customerEmail: found.customer.email } : {}),
+          ...(found.customer !== null ? { displayName: found.customer.name } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        });
         const reloaded = await deps.repo.findAdminOrderById(orderId);
         return serializeAdminOrder(
           reloaded ?? {
@@ -947,6 +1054,23 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           'Order status changed concurrently; please refresh and retry',
           'INVALID_ORDER_STATE',
         );
+      }
+
+      if (
+        input.status === 'processing' ||
+        input.status === 'shipped' ||
+        input.status === 'completed' ||
+        input.status === 'refunded'
+      ) {
+        await notifyOrderLifecycle({
+          order: updated,
+          event: input.status,
+          ...(found.customer !== null ? { customerEmail: found.customer.email } : {}),
+          ...(found.customer !== null ? { displayName: found.customer.name } : {}),
+          shippingCourier: updated.shippingCourier,
+          trackingNumber: updated.trackingNumber,
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        });
       }
 
       return serializeAdminOrder({

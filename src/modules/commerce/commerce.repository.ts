@@ -612,11 +612,12 @@ export function createCommerceRepository(db: Database): CommerceRepository {
 
         if (params.targetStatus === 'paid') {
           if (order.status === 'pending_payment') {
-            await tx
+            const [updatedOrder] = await tx
               .update(orders)
               .set({ status: 'paid', updatedAt: params.now })
-              .where(eq(orders.id, order.id));
-            return {};
+              .where(eq(orders.id, order.id))
+              .returning();
+            return updatedOrder !== undefined ? { paidOrder: updatedOrder } : {};
           }
           if (order.status === 'cancelled' || order.status === 'expired') {
             return {

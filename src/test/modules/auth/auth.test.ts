@@ -42,6 +42,7 @@ describe('AuthService (unit)', () => {
           return Promise.resolve();
         },
         sendInquiryEmail: () => Promise.resolve(),
+        sendOrderNotificationEmail: () => Promise.resolve(),
       },
     });
 
@@ -207,6 +208,9 @@ describe('AuthService (unit)', () => {
         sendInquiryEmail() {
           return Promise.resolve();
         },
+        sendOrderNotificationEmail() {
+          return Promise.resolve();
+        },
       },
       googleVerifier: {
         verifyIdToken: () =>
@@ -304,6 +308,9 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
             return Promise.resolve();
           },
           sendInquiryEmail() {
+            return Promise.resolve();
+          },
+          sendOrderNotificationEmail() {
             return Promise.resolve();
           },
         },

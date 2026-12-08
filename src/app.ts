@@ -63,6 +63,7 @@ import {
 import { createReviewsRepository } from '@/modules/reviews/reviews.repository.ts';
 import { createReviewsService, type ReviewsService } from '@/modules/reviews/reviews.service.ts';
 import { createCommerceRepository } from '@/modules/commerce/commerce.repository.ts';
+import { createNotificationsRepository } from '@/modules/notifications/notifications.repository.ts';
 import {
   createCommerceService,
   type CommerceService,
@@ -223,6 +224,7 @@ export function createApp(deps: AppDependencies = {}) {
         : {}),
     });
   const mediaService = deps.mediaService ?? createMediaService(createMediaRepository(db));
+  const notificationsRepo = createNotificationsRepository(db);
   const commerceService =
     deps.commerceService ??
     createCommerceService({
@@ -230,6 +232,11 @@ export function createApp(deps: AppDependencies = {}) {
       paymentProvider,
       resolveAddress: (userId, addressId) =>
         addressesService.resolveAddressForCheckout(userId, addressId),
+      enqueueMail: (delivery) => notificationsRepo.enqueue(delivery),
+      ...(env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined
+        ? { mailEncryptionKey: env.MAIL_OUTBOX_ENCRYPTION_KEY }
+        : {}),
+      appPublicUrl: env.APP_PUBLIC_URL,
     });
   const dashboardService =
     deps.dashboardService ??
