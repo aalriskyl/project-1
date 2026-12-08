@@ -1,0 +1,20 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/seo/site'
+order: 1250
+auth:
+  type: noauth
+description: 'Homepage schema.org @graph with Organization and WebSite SearchAction for Google Sitelinks Search Box.'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns Organization and WebSite JSON-LD graph', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data['@context']).to.eql('https://schema.org');
+        pm.expect(json.data['@graph']).to.be.an('array');
+      });

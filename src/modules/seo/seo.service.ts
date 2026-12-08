@@ -30,6 +30,7 @@ export interface SeoServiceDependencies {
 
 export interface SeoService {
   getStructuredData(query: StructuredDataQuery): Promise<StructuredData>;
+  getSiteStructuredData(): StructuredData;
   getRedirect(query: StructuredDataQuery): Promise<Redirect>;
   checkConflicts(actor: AuthUser, query: SeoConflictsQuery): Promise<SeoConflictsResult>;
 }
@@ -106,6 +107,49 @@ function buildBreadcrumb(items: readonly BreadcrumbItem[], id: string): JsonLd {
   };
 }
 
+function toYoutubeEmbedUrl(rawUrl: string): string | undefined {
+  if (!URL.canParse(rawUrl)) return undefined;
+  const parsed = new URL(rawUrl);
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'youtu.be') {
+    const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+    return id && id.length > 0 ? `https://www.youtube.com/embed/${id}` : undefined;
+  }
+  if (host === 'www.youtube.com' || host === 'youtube.com' || host === 'm.youtube.com') {
+    if (parsed.pathname.startsWith('/embed/')) return rawUrl;
+    const v = parsed.searchParams.get('v');
+    if (v && v.length > 0) return `https://www.youtube.com/embed/${v}`;
+  }
+  return undefined;
+}
+
+function buildProductProperties(product: ProductDetail): JsonLd[] {
+  const properties: JsonLd[] = [];
+  const schemaByKey = new Map(product.effectiveSpecSchema.map((def) => [def.key, def]));
+
+  for (const [key, value] of Object.entries(product.specs)) {
+    if (value === null || value === undefined || value === '') continue;
+    const def = schemaByKey.get(key);
+    properties.push({
+      '@type': 'PropertyValue',
+      name: def?.label ?? key,
+      value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value,
+      ...(def?.unit !== undefined && def.unit.length > 0 ? { unitText: def.unit } : {}),
+    });
+  }
+
+  for (const custom of product.customSpecs) {
+    properties.push({
+      '@type': 'PropertyValue',
+      name: custom.label,
+      value: custom.value,
+      ...(custom.unit !== undefined && custom.unit.length > 0 ? { unitText: custom.unit } : {}),
+    });
+  }
+
+  return properties;
+}
+
 function buildProductGraph(product: ProductDetail, deps: SeoServiceDependencies): StructuredData {
   const url = pageUrl(product.canonicalUrl, deps.siteUrl, `/products/${product.slug}`);
   const breadcrumbId = `${url}#breadcrumb`;
@@ -117,7 +161,11 @@ function buildProductGraph(product: ProductDetail, deps: SeoServiceDependencies)
     ],
     deps.siteUrl,
   );
-  const description = plainText(product.metaDescription ?? '');
+  const description = truncate(
+    plainText(product.metaDescription ?? product.descriptionMd ?? ''),
+    320,
+  );
+  const additionalProperty = buildProductProperties(product);
   const breadcrumb: BreadcrumbItem[] = [
     { name: 'Home', url: absoluteUrl('/', deps.siteUrl) },
     {
@@ -141,6 +189,16 @@ function buildProductGraph(product: ProductDetail, deps: SeoServiceDependencies)
         ? { brand: { '@type': 'Brand', name: brandName(product.brandSlug) } }
         : {}),
     category: product.category.name,
+    ...(product.dimensions.weightKg !== null && product.dimensions.weightKg > 0
+      ? {
+          weight: {
+            '@type': 'QuantitativeValue',
+            value: product.dimensions.weightKg,
+            unitCode: 'KGM',
+          },
+        }
+      : {}),
+    ...(additionalProperty.length > 0 ? { additionalProperty } : {}),
     ...(product.requiresQuote
       ? {}
       : {
@@ -148,8 +206,14 @@ function buildProductGraph(product: ProductDetail, deps: SeoServiceDependencies)
             '@type': 'Offer',
             priceCurrency: 'IDR',
             price: product.priceIdr,
+            itemCondition: 'https://schema.org/NewCondition',
             availability:
               product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            seller: {
+              '@type': 'Organization',
+              name: deps.siteName,
+              url: deps.siteUrl,
+            },
             url,
           },
         }),
@@ -168,9 +232,29 @@ function buildProductGraph(product: ProductDetail, deps: SeoServiceDependencies)
     breadcrumb: { '@id': breadcrumbId },
   };
 
+  const videoNodes: JsonLd[] = product.media
+    .filter((item) => item.type === 'video')
+    .map((video, idx) => {
+      const embedUrl = toYoutubeEmbedUrl(video.url);
+      const videoName =
+        video.altText !== undefined && video.altText !== null && video.altText.length > 0
+          ? video.altText
+          : product.name;
+      return {
+        '@type': 'VideoObject',
+        '@id': `${url}#video-${idx + 1}`,
+        name: videoName,
+        ...(description.length > 0 ? { description } : {}),
+        ...(images[0] !== undefined ? { thumbnailUrl: [images[0]] } : {}),
+        uploadDate: product.createdAt,
+        contentUrl: video.url,
+        ...(embedUrl !== undefined ? { embedUrl } : {}),
+      };
+    });
+
   return {
     '@context': 'https://schema.org',
-    '@graph': [productNode, buildBreadcrumb(breadcrumb, breadcrumbId)],
+    '@graph': [productNode, buildBreadcrumb(breadcrumb, breadcrumbId), ...videoNodes],
   };
 }
 
@@ -225,15 +309,26 @@ function buildArticleGraph(article: ArticleDetail, deps: SeoServiceDependencies)
     { name: article.title, url },
   ];
 
+  const keywordSet = new Set<string>();
+  if (article.focusKeyword !== null && article.focusKeyword.trim().length > 0) {
+    keywordSet.add(article.focusKeyword.trim());
+  }
+  for (const tag of article.tags) {
+    if (tag.trim().length > 0) keywordSet.add(tag.trim());
+  }
+  const keywords = [...keywordSet];
+
   const articleNode: JsonLd = {
     '@type': 'Article',
     '@id': `${url}#article`,
     headline: truncate(article.metaTitle ?? article.title, 110),
     url,
+    inLanguage: 'id-ID',
     datePublished: article.publishedAt ?? article.createdAt,
     dateModified: article.updatedAt,
     ...(description.length > 0 ? { description } : {}),
     ...(images.length > 0 ? { image: images } : {}),
+    ...(keywords.length > 0 ? { keywords } : {}),
     ...(article.author !== null
       ? { author: { '@type': 'Person', name: article.author.name } }
       : {}),
@@ -272,6 +367,40 @@ export function createSeoService(deps: SeoServiceDependencies): SeoService {
           return exhaustive;
         }
       }
+    },
+
+    getSiteStructuredData(): StructuredData {
+      const homeUrl = absoluteUrl('/', deps.siteUrl);
+      const orgId = `${homeUrl}#organization`;
+      const websiteId = `${homeUrl}#website`;
+      const searchUrlTemplate = `${absoluteUrl('/products', deps.siteUrl)}?q={search_term_string}`;
+      return {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'Organization',
+            '@id': orgId,
+            name: deps.siteName,
+            url: homeUrl,
+          },
+          {
+            '@type': 'WebSite',
+            '@id': websiteId,
+            name: deps.siteName,
+            url: homeUrl,
+            inLanguage: 'id-ID',
+            publisher: { '@id': orgId },
+            potentialAction: {
+              '@type': 'SearchAction',
+              target: {
+                '@type': 'EntryPoint',
+                urlTemplate: searchUrlTemplate,
+              },
+              'query-input': 'required name=search_term_string',
+            },
+          },
+        ],
+      };
     },
 
     async getRedirect(query: StructuredDataQuery): Promise<Redirect> {

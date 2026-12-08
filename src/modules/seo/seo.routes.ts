@@ -99,6 +99,22 @@ const getStructuredDataRoute = createRoute({
   },
 });
 
+const getSiteStructuredDataRoute = createRoute({
+  method: 'get',
+  path: '/site',
+  middleware: [indexableCache] as const,
+  tags: ['SEO'],
+  summary: 'Get Site-Level Organization & WebSite JSON-LD',
+  description:
+    'Build the homepage schema.org `@graph` containing `Organization` and `WebSite` with a `SearchAction` for Google Sitelinks Search Box.',
+  responses: {
+    200: {
+      description: 'Homepage Organization + WebSite JSON-LD graph',
+      content: { 'application/json': { schema: StructuredDataEnvelopeSchema } },
+    },
+  },
+});
+
 const getRedirectRoute = createRoute({
   method: 'get',
   path: '/redirect',
@@ -141,6 +157,10 @@ export function createSeoRoutes(catalogService: CatalogService, seoService: SeoS
     .openapi(getStructuredDataRoute, async (c) => {
       const data = await seoService.getStructuredData(c.req.valid('query'));
       return c.json(ok(data, 'Structured data generated successfully'), 200);
+    })
+    .openapi(getSiteStructuredDataRoute, (c) => {
+      const data = seoService.getSiteStructuredData();
+      return c.json(ok(data, 'Site structured data generated successfully'), 200);
     })
     .openapi(getRedirectRoute, async (c) => {
       const data = await seoService.getRedirect(c.req.valid('query'));

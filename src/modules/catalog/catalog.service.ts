@@ -333,14 +333,17 @@ export function createCatalogService(
         categories: index.categories.map((row) => ({
           slug: row.slug,
           updatedAt: row.updatedAt.toISOString(),
+          imageUrl: row.imageUrl ?? null,
         })),
         products: index.products.map((row) => ({
           slug: row.slug,
           updatedAt: row.updatedAt.toISOString(),
+          imageUrl: row.imageUrl ?? null,
         })),
         articles: index.articles.map((row) => ({
           slug: row.slug,
           updatedAt: row.updatedAt.toISOString(),
+          imageUrl: row.imageUrl ?? null,
         })),
       };
       await cache.setJson('seo:sitemap', data, SITEMAP_CACHE_TTL_SEC, cacheTags, tagSnapshot);
@@ -354,6 +357,7 @@ export function createCatalogService(
         entries: page.entries.map((row) => ({
           slug: row.slug,
           updatedAt: row.updatedAt.toISOString(),
+          imageUrl: row.imageUrl ?? null,
         })),
         nextCursor: page.nextCursor,
       };

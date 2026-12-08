@@ -45,6 +45,7 @@ export type SitemapType = (typeof SITEMAP_TYPES)[number];
 export interface SitemapRow {
   readonly slug: string;
   readonly updatedAt: Date;
+  readonly imageUrl?: string | null;
 }
 
 export interface SitemapPage {

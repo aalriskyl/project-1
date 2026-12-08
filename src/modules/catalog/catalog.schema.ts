@@ -279,6 +279,10 @@ export const SitemapEntrySchema = z
   .object({
     slug: z.string().openapi({ example: 'genset-silent' }),
     updatedAt: z.iso.datetime().openapi({ example: '2026-11-24T06:00:00.000Z' }),
+    imageUrl: z.string().nullable().optional().openapi({
+      description: 'Primary or OG image URL for Google Image Sitemap `<image:image>` tags',
+      example: 'https://example.supabase.co/storage/v1/object/public/public-assets/products/1.webp',
+    }),
   })
   .openapi('SitemapEntry');
 

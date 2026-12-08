@@ -112,8 +112,9 @@ export interface AuthRepository {
   updatePasswordAndRevokeSessions(params: {
     readonly userId: string;
     readonly passwordHash: string;
+    readonly refreshToken: Omit<NewRefreshTokenInput, 'userId'>;
     readonly now: Date;
-  }): Promise<boolean>;
+  }): Promise<UserEntity | null>;
   createEmailVerificationToken(
     input: NewEmailVerificationTokenInput,
     delivery?: NewMailDelivery,

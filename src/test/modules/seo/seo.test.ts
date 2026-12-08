@@ -523,4 +523,116 @@ describe('Admin SEO conflict checker (/v1/admin/seo/conflicts)', () => {
     const cleanBody = SeoConflictsEnvelopeSchema.parse(await cleanRes.json());
     expect(cleanBody.data).toEqual({ hasConflicts: false, conflicts: [] });
   });
+
+  test('serves homepage Organization + WebSite SearchAction JSON-LD and enriches Product/Article graphs', async () => {
+    const store = createInMemoryDatastore();
+    const redirectsRepo = createInMemoryRedirectRepository();
+    const catalogService = createCatalogService(
+      store.catalogRepo,
+      undefined,
+      undefined,
+      redirectsRepo,
+    );
+    const productsService = createProductsService(
+      store.productsRepo,
+      store.catalogRepo,
+      undefined,
+      redirectsRepo,
+      undefined,
+      store.brandsRepo,
+    );
+    const articlesService = createArticlesService(store.articlesRepo, { redirectsRepo });
+    const seoService = createSeoService({
+      catalogService,
+      productsService,
+      articlesService,
+      siteUrl: SITE_URL,
+      siteName: 'Tsuzumi Japan',
+      redirectsRepo,
+    });
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      catalogService,
+      productsService,
+      articlesService,
+      seoService,
+      redirectsRepo,
+    });
+    const category = await catalogService.createCategory(
+      adminActor,
+      CreateCategoryBodySchema.parse({ name: 'Genset Silent', slug: 'genset-silent-rich' }),
+    );
+
+    // 1. Homepage /v1/seo/site
+    const siteRes = await testApp.request('/v1/seo/site');
+    expect(siteRes.status).toBe(200);
+    expect(siteRes.headers.get('Cache-Control')).toContain('s-maxage=600');
+    const siteBody = StructuredDataEnvelopeSchema.parse(await siteRes.json());
+    const siteNodes = siteBody.data['@graph'] as Array<Record<string, unknown>>;
+    expect(siteNodes.some((n) => n['@type'] === 'Organization')).toBe(true);
+    const websiteNode = siteNodes.find((n) => n['@type'] === 'WebSite');
+    expect(websiteNode?.['inLanguage']).toBe('id-ID');
+    expect(websiteNode?.['potentialAction']).toMatchObject({ '@type': 'SearchAction' });
+
+    // 2. Product with descriptionMd fallback, specs, weight, Offer condition/seller, and YouTube video
+    const richProduct = await productsService.createProduct(
+      adminActor,
+      CreateProductBodySchema.parse({
+        categoryId: category.id,
+        name: 'Genset 60 kVA Video',
+        sku: 'TPG60-VID',
+        priceIdr: 250_000_000,
+        stock: 3,
+        weightKg: 1150,
+        descriptionMd: '**Heavy-duty** silent diesel genset for industrial sites.',
+        customSpecs: [{ label: 'Alternator', value: 'Stamford', unit: 'Brushless' }],
+        media: [
+          {
+            type: 'video',
+            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            altText: 'Demo Genset 60 kVA',
+          },
+        ],
+      }),
+    );
+    const prodGraph = await seoService.getStructuredData({
+      type: 'product',
+      slug: richProduct.slug,
+    });
+    const prodNodes = prodGraph['@graph'] as Array<Record<string, unknown>>;
+    const productNode = prodNodes.find((n) => n['@type'] === 'Product');
+    expect(productNode?.['description']).toContain('Heavy-duty silent diesel genset');
+    expect(productNode?.['weight']).toEqual({
+      '@type': 'QuantitativeValue',
+      value: 1150,
+      unitCode: 'KGM',
+    });
+    expect(productNode?.['additionalProperty']).toEqual([
+      { '@type': 'PropertyValue', name: 'Alternator', value: 'Stamford', unitText: 'Brushless' },
+    ]);
+    expect(productNode?.['offers']).toMatchObject({
+      itemCondition: 'https://schema.org/NewCondition',
+      seller: { '@type': 'Organization', name: 'Tsuzumi Japan' },
+    });
+    const videoNode = prodNodes.find((n) => n['@type'] === 'VideoObject');
+    expect(videoNode?.['embedUrl']).toBe('https://www.youtube.com/embed/dQw4w9WgXcQ');
+
+    // 3. Article with inLanguage and keywords
+    const art = await articlesService.createArticle(
+      adminActor,
+      CreateArticleBodySchema.parse({
+        title: 'Cara Merawat Genset Diesel',
+        contentMd: 'Panduan perawatan berkala genset diesel industri.',
+        focusKeyword: 'perawatan genset diesel',
+        tags: ['genset', 'maintenance'],
+        isPublished: true,
+      }),
+    );
+    const artGraph = await seoService.getStructuredData({ type: 'article', slug: art.slug });
+    const artNodes = artGraph['@graph'] as Array<Record<string, unknown>>;
+    const articleNode = artNodes.find((n) => n['@type'] === 'Article');
+    expect(articleNode?.['inLanguage']).toBe('id-ID');
+    expect(articleNode?.['keywords']).toEqual(['perawatan genset diesel', 'genset', 'maintenance']);
+  });
 });

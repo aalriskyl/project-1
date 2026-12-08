@@ -586,7 +586,7 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
     });
     expect(googleOnlyChangePwRes.status).toBe(409);
 
-    // Change password: valid -> 204 and revokes active refresh tokens
+    // Change password: valid -> 200 with fresh tokens while revoking prior sessions
     const changePwRes = await testApp.request('/v1/auth/change-password', {
       method: 'POST',
       headers: {
@@ -598,7 +598,21 @@ describe('Auth HTTP routes (/v1/auth — register, login, google, forgot/reset, 
         newPassword: 'final-rotated-password-2026',
       }),
     });
-    expect(changePwRes.status).toBe(204);
+    expect(changePwRes.status).toBe(200);
+    const changePwJson = AuthSessionEnvelopeSchema.parse(await changePwRes.json());
+
+    // Fresh tokens returned by change-password keep the current device logged in
+    const keptLoggedInRes = await testApp.request('/v1/users/me', {
+      headers: { Authorization: `Bearer ${changePwJson.data.tokens.accessToken}` },
+    });
+    expect(keptLoggedInRes.status).toBe(200);
+
+    const freshRefreshRes = await testApp.request('/v1/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: changePwJson.data.tokens.refreshToken }),
+    });
+    expect(freshRefreshRes.status).toBe(200);
 
     // Refresh token and access token issued prior to password change are immediately revoked -> 401
     const revokedAccessRes = await testApp.request('/v1/users/me', {

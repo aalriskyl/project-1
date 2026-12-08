@@ -523,7 +523,12 @@ export function createAuthRepository(db: Database): AuthRepository {
       });
     },
 
-    async updatePasswordAndRevokeSessions({ userId, passwordHash, now }): Promise<boolean> {
+    async updatePasswordAndRevokeSessions({
+      userId,
+      passwordHash,
+      refreshToken,
+      now,
+    }): Promise<UserEntity | null> {
       return db.transaction(async (tx) => {
         const [updated] = await tx
           .update(users)
@@ -533,10 +538,10 @@ export function createAuthRepository(db: Database): AuthRepository {
             updatedAt: now,
           })
           .where(and(eq(users.id, userId), eq(users.isActive, true), isNull(users.deletedAt)))
-          .returning({ id: users.id });
+          .returning(userPublicCols);
 
         if (updated === undefined) {
-          return false;
+          return null;
         }
 
         await tx
@@ -556,7 +561,15 @@ export function createAuthRepository(db: Database): AuthRepository {
             and(eq(emailVerificationTokens.userId, userId), isNull(emailVerificationTokens.usedAt)),
           );
 
-        return true;
+        await tx.insert(refreshTokens).values({
+          id: refreshToken.id,
+          userId: updated.id,
+          familyId: refreshToken.familyId,
+          tokenHash: refreshToken.tokenHash,
+          expiresAt: refreshToken.expiresAt,
+        });
+
+        return toUserEntity(updated);
       });
     },
 

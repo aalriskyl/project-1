@@ -546,7 +546,13 @@ export function createCatalogRepository(db: Database): CatalogRepository {
       );
       const [categoryRows, productRows, articleRows] = await Promise.all([
         db
-          .select({ slug: categories.slug, updatedAt: categories.updatedAt })
+          .select({
+            slug: categories.slug,
+            updatedAt: categories.updatedAt,
+            imageUrl: sql<
+              string | null
+            >`coalesce(${categories.ogImageUrl}, ${categories.imageUrl}, ${categories.bannerImageUrl})`,
+          })
           .from(categories)
           .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
           .where(
@@ -560,7 +566,13 @@ export function createCatalogRepository(db: Database): CatalogRepository {
           .orderBy(asc(categories.sortOrder), asc(categories.id))
           .limit(MAX_SITEMAP_ENTRIES),
         db
-          .select({ slug: products.slug, updatedAt: products.updatedAt })
+          .select({
+            slug: products.slug,
+            updatedAt: products.updatedAt,
+            imageUrl: sql<
+              string | null
+            >`coalesce(${products.ogImageUrl}, ${products.primaryImageUrl})`,
+          })
           .from(products)
           .innerJoin(categories, eq(products.categoryId, categories.id))
           .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
@@ -577,7 +589,13 @@ export function createCatalogRepository(db: Database): CatalogRepository {
           .orderBy(desc(products.createdAt), desc(products.id))
           .limit(MAX_SITEMAP_ENTRIES),
         db
-          .select({ slug: articles.slug, updatedAt: articles.updatedAt })
+          .select({
+            slug: articles.slug,
+            updatedAt: articles.updatedAt,
+            imageUrl: sql<
+              string | null
+            >`coalesce(${articles.ogImageUrl}, ${articles.coverImageUrl})`,
+          })
           .from(articles)
           .where(
             and(
@@ -606,7 +624,13 @@ export function createCatalogRepository(db: Database): CatalogRepository {
       const rows =
         type === 'category'
           ? await db
-              .select({ slug: categories.slug, updatedAt: categories.updatedAt })
+              .select({
+                slug: categories.slug,
+                updatedAt: categories.updatedAt,
+                imageUrl: sql<
+                  string | null
+                >`coalesce(${categories.ogImageUrl}, ${categories.imageUrl}, ${categories.bannerImageUrl})`,
+              })
               .from(categories)
               .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
               .where(
@@ -622,7 +646,13 @@ export function createCatalogRepository(db: Database): CatalogRepository {
               .limit(limit + 1)
           : type === 'product'
             ? await db
-                .select({ slug: products.slug, updatedAt: products.updatedAt })
+                .select({
+                  slug: products.slug,
+                  updatedAt: products.updatedAt,
+                  imageUrl: sql<
+                    string | null
+                  >`coalesce(${products.ogImageUrl}, ${products.primaryImageUrl})`,
+                })
                 .from(products)
                 .innerJoin(categories, eq(products.categoryId, categories.id))
                 .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
@@ -640,7 +670,13 @@ export function createCatalogRepository(db: Database): CatalogRepository {
                 .orderBy(asc(products.slug))
                 .limit(limit + 1)
             : await db
-                .select({ slug: articles.slug, updatedAt: articles.updatedAt })
+                .select({
+                  slug: articles.slug,
+                  updatedAt: articles.updatedAt,
+                  imageUrl: sql<
+                    string | null
+                  >`coalesce(${articles.ogImageUrl}, ${articles.coverImageUrl})`,
+                })
                 .from(articles)
                 .where(
                   and(

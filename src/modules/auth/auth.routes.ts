@@ -353,7 +353,7 @@ const changePasswordRoute = createRoute({
   tags: ['Auth'],
   summary: 'Change Password',
   description:
-    'Verify the current password, update to a new password, and revoke all active refresh token sessions.',
+    'Verify the current password, update to a new password, revoke all other active sessions, and return fresh access + refresh tokens so the current device stays signed in.',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -362,8 +362,9 @@ const changePasswordRoute = createRoute({
     },
   },
   responses: {
-    204: {
-      description: 'Password updated and active sessions revoked',
+    200: {
+      description: 'Password updated, other sessions revoked, and fresh session tokens issued',
+      content: { 'application/json': { schema: AuthSessionEnvelopeSchema } },
     },
     401: {
       description: 'Unauthorized or current password is incorrect',
@@ -515,8 +516,8 @@ export function createAuthRoutes(
     .openapi(changePasswordRoute, async (c) => {
       const actor = getRequiredUser(c);
       const body = c.req.valid('json');
-      await authService.changePassword(actor, body);
-      return c.body(null, 204);
+      const data = await authService.changePassword(actor, body);
+      return c.json(ok(data, 'Password changed successfully'), 200);
     })
     .openapi(refreshRoute, async (c) => {
       const body = c.req.valid('json');

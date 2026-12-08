@@ -608,17 +608,23 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(true);
     },
 
-    updatePasswordAndRevokeSessions({ userId, passwordHash, now }): Promise<boolean> {
+    updatePasswordAndRevokeSessions({
+      userId,
+      passwordHash,
+      refreshToken,
+      now,
+    }): Promise<UserEntity | null> {
       const user = usersById.get(userId);
       if (user === undefined || !isRecordActive(user)) {
-        return Promise.resolve(false);
+        return Promise.resolve(null);
       }
-      usersById.set(userId, {
+      const updated: StoredUser = {
         ...user,
         passwordHash,
         tokenVersion: user.tokenVersion + 1,
         updatedAt: now,
-      });
+      };
+      usersById.set(userId, updated);
       for (const [id, tok] of tokensById.entries()) {
         if (tok.userId === userId && tok.revokedAt === null) {
           tokensById.set(id, { ...tok, revokedAt: now });
@@ -629,7 +635,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           resetTokensById.set(id, { ...rt, usedAt: now });
         }
       }
-      return Promise.resolve(true);
+      for (const [id, vt] of verificationTokensById.entries()) {
+        if (vt.userId === userId && vt.usedAt === null) {
+          verificationTokensById.set(id, { ...vt, usedAt: now });
+        }
+      }
+      insertToken({ ...refreshToken, userId: updated.id });
+      return Promise.resolve(toPublicEntity(updated));
     },
 
     createEmailVerificationToken(input): Promise<void> {

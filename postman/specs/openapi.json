@@ -909,8 +909,15 @@
     "/v1/auth/change-password": {
       "post": {
         "responses": {
-          "204": {
-            "description": "Password updated and active sessions revoked"
+          "200": {
+            "description": "Password updated, other sessions revoked, and fresh session tokens issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized or current password is incorrect",
@@ -1002,7 +1009,7 @@
           "Auth"
         ],
         "summary": "Change Password",
-        "description": "Verify the current password, update to a new password, and revoke all active refresh token sessions.",
+        "description": "Verify the current password, update to a new password, revoke all other active sessions, and return fresh access + refresh tokens so the current device stays signed in.",
         "operationId": "authPostChangePassword",
         "requestBody": {
           "required": true,
@@ -5289,6 +5296,58 @@
             "in": "query"
           }
         ]
+      }
+    },
+    "/v1/seo/site": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Homepage Organization + WebSite JSON-LD graph",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredDataEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "SEO"
+        ],
+        "summary": "Get Site-Level Organization & WebSite JSON-LD",
+        "description": "Build the homepage schema.org `@graph` containing `Organization` and `WebSite` with a `SearchAction` for Google Sitelinks Search Box.",
+        "operationId": "seoGetSite"
       }
     },
     "/v1/seo/redirect": {
@@ -20754,6 +20813,14 @@
             "type": "string",
             "format": "date-time",
             "example": "2026-11-24T06:00:00.000Z"
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Primary or OG image URL for Google Image Sitemap `<image:image>` tags",
+            "example": "https://example.supabase.co/storage/v1/object/public/public-assets/products/1.webp"
           }
         },
         "required": [

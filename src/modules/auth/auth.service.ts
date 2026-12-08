@@ -87,7 +87,7 @@ export interface AuthService {
   linkGoogle(actor: AuthUser, input: GoogleLoginBody): Promise<AuthSession>;
   forgotPassword(input: ForgotPasswordBody): Promise<{ readonly message: string }>;
   resetPassword(input: ResetPasswordBody): Promise<void>;
-  changePassword(actor: AuthUser, input: ChangePasswordBody): Promise<void>;
+  changePassword(actor: AuthUser, input: ChangePasswordBody): Promise<AuthSession>;
   refresh(input: RefreshBody): Promise<AuthSession>;
   logout(input: LogoutBody): Promise<void>;
 }
@@ -667,7 +667,7 @@ export function createAuthService(
       }
     },
 
-    async changePassword(actor: AuthUser, input: ChangePasswordBody): Promise<void> {
+    async changePassword(actor: AuthUser, input: ChangePasswordBody): Promise<AuthSession> {
       const existing = await authRepo.findUserByIdWithCredentials(actor.id);
       if (existing === null) {
         throw new NotFoundError('User not found', 'USER_NOT_FOUND');
@@ -688,14 +688,29 @@ export function createAuthService(
       }
 
       const nextHash = await hashPassword(input.newPassword);
-      const updated = await authRepo.updatePasswordAndRevokeSessions({
+      const now = new Date();
+      const { rawRefreshToken, record } = buildRefreshTokenCandidate(
+        actor.id,
+        generateId(),
+        refreshTokenTtlSec,
+        now.getTime(),
+      );
+      const updatedUser = await authRepo.updatePasswordAndRevokeSessions({
         userId: actor.id,
         passwordHash: nextHash,
-        now: new Date(),
+        refreshToken: {
+          id: record.id,
+          familyId: record.familyId,
+          tokenHash: record.tokenHash,
+          expiresAt: record.expiresAt,
+        },
+        now,
       });
-      if (!updated) {
+      if (updatedUser === null) {
         throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
       }
+
+      return buildSessionResponse(updatedUser, rawRefreshToken);
     },
 
     async refresh(input: RefreshBody): Promise<AuthSession> {
