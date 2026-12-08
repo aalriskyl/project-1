@@ -5,6 +5,7 @@ import { generateId } from '@/lib/auth/id.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
 import {
+  CurrentUserEnvelopeSchema,
   UserCursorPageSchema,
   UserEnvelopeSchema,
   UserSelectListEnvelopeSchema,
@@ -600,5 +601,55 @@ describe('Users HTTP routes (/v1/users)', () => {
       ).json(),
     ).data;
     expect(searched.map((o) => o.value)).toEqual([user1.id]);
+  });
+
+  test('includes saved addresses in GET /v1/users/me response', async () => {
+    const store = createInMemoryDatastore();
+    const user = store.seedUser({
+      id: '01936c8e-7f2a-7000-8000-000000000051',
+      email: 'addr-user@example.com',
+      passwordHash: 'hash',
+      displayName: 'Address User',
+      role: 'user',
+    });
+    const token = (await signAccessToken({ id: user.id, email: user.email, role: 'user' })).token;
+    const savedAddress = {
+      id: '01936c8e-7f2a-7000-8000-000000000551',
+      label: 'Kantor Pusat',
+      recipientName: 'Address User',
+      phone: '+6281234567890',
+      provinceCode: '31',
+      provinceName: 'DKI Jakarta',
+      cityCode: '31.71',
+      cityName: 'Kota Adm. Jakarta Pusat',
+      districtCode: '31.71.01',
+      districtName: 'Gambir',
+      villageCode: '31.71.01.1001',
+      villageName: 'Gambir',
+      streetAddress: 'Jl. Pangeran Jayakarta No. 129',
+      postalCode: '10110',
+      notes: null,
+      formattedAddress:
+        'Jl. Pangeran Jayakarta No. 129, Gambir, Gambir, Kota Adm. Jakarta Pusat, DKI Jakarta 10110',
+      isDefault: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo, {
+        listUserAddresses: () => Promise.resolve([savedAddress]),
+      }),
+      checkReadiness: () => Promise.resolve(true),
+    });
+
+    const res = await testApp.request('/v1/users/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(200);
+    const current = CurrentUserEnvelopeSchema.parse(await res.json()).data;
+    expect(current.id).toBe(user.id);
+    expect(current.addresses).toEqual([savedAddress]);
   });
 });

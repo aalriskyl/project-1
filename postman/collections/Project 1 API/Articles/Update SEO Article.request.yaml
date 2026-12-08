@@ -13,10 +13,20 @@ body:
   type: json
   content: |-
     {
-      "isPublished": true,
+      "title": "Cara Memilih Genset Silent 30 kVA untuk Industri",
+      "slug": "cara-memilih-genset-silent-30-kva-industri",
+      "excerpt": "Panduan lengkap memilih genset silent 30 kVA yang hemat bahan bakar dan bergaransi.",
+      "contentMd": "## Panduan Memilih Genset 30 kVA\n\nPastikan kapasitas daya, tingkat kebisingan, dan layanan purna jual sesuai kebutuhan proyek Anda.",
+      "coverImageUrl": "{{uploadedPublicUrl}}",
+      "metaTitle": "Cara Memilih Genset Silent 30 kVA | Tsuzumi Japan",
+      "metaDescription": "Tips memilih genset silent 30 kVA terbaik untuk kebutuhan pabrik dan gedung komersial.",
       "focusKeyword": "genset silent 30 kva",
+      "canonicalUrl": null,
       "noIndex": false,
+      "ogImageUrl": "{{uploadedPublicUrl}}",
+      "tags": ["genset", "silent", "30-kva"],
       "relatedProductIds": ["{{productId}}"],
+      "isPublished": true,
       "status": "active"
     }
 scripts:

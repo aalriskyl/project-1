@@ -1673,11 +1673,11 @@
       "get": {
         "responses": {
           "200": {
-            "description": "Authenticated user profile",
+            "description": "Authenticated user profile with saved addresses",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserEnvelope"
+                  "$ref": "#/components/schemas/CurrentUserEnvelope"
                 }
               }
             }
@@ -1752,7 +1752,7 @@
           "Users"
         ],
         "summary": "Get Current User",
-        "description": "Fetch the authenticated user profile.",
+        "description": "Fetch the authenticated user profile along with saved shipping addresses.",
         "operationId": "usersGetMe"
       },
       "patch": {
@@ -17465,6 +17465,51 @@
           }
         },
         "additionalProperties": false
+      },
+      "CurrentUserEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CurrentUser"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CurrentUser": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/User"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "addresses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/UserAddress"
+                },
+                "description": "Saved shipping addresses for the authenticated user (default address first)"
+              }
+            },
+            "required": [
+              "addresses"
+            ]
+          }
+        ]
       },
       "UserEnvelope": {
         "type": "object",

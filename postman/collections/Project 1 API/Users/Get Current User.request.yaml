@@ -9,8 +9,9 @@ scripts:
       pm.test('Status code is 200 OK', () => {
         pm.response.to.have.status(200);
       });
-      pm.test('Returns authenticated user profile', () => {
+      pm.test('Returns authenticated user profile with addresses', () => {
         const json = pm.response.json();
         pm.expect(json.data.id).to.be.a('string');
         pm.expect(json.data.email).to.be.a('string');
+        pm.expect(json.data.addresses).to.be.an('array');
       });

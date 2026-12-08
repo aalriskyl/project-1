@@ -6,8 +6,10 @@ import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/a
 import type { ActiveSessionUserState } from '@/middlewares/auth/auth.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { UserEntity, UsersRepository } from '@/types/users.types.ts';
+import type { PublicUserAddress } from '@/modules/addresses/addresses.schema.ts';
 import type {
   CreateAdminUserBody,
+  CurrentUser,
   ListUsersQuery,
   PublicUser,
   SelectUsersQuery,
@@ -21,7 +23,7 @@ const MAX_USER_SELECT_ITEMS = 1_000;
 
 export interface UsersService {
   resolveAuthUser(userId: string): Promise<ActiveSessionUserState | null>;
-  getMe(actor: AuthUser): Promise<PublicUser>;
+  getMe(actor: AuthUser): Promise<CurrentUser>;
   updateMe(actor: AuthUser, input: UpdateMeBody): Promise<PublicUser>;
   getUserById(actor: AuthUser, targetUserId: string): Promise<PublicUser>;
   listUsers(actor: AuthUser, query: ListUsersQuery): Promise<CursorPage<PublicUser>>;
@@ -56,7 +58,14 @@ export function serializeUser(entity: UserEntity): PublicUser {
   };
 }
 
-export function createUsersService(usersRepo: UsersRepository): UsersService {
+export interface UsersServiceOptions {
+  readonly listUserAddresses?: (actor: AuthUser) => Promise<readonly PublicUserAddress[]>;
+}
+
+export function createUsersService(
+  usersRepo: UsersRepository,
+  options: UsersServiceOptions = {},
+): UsersService {
   return {
     async resolveAuthUser(userId: string): Promise<ActiveSessionUserState | null> {
       const user = await usersRepo.findById(userId);
@@ -75,15 +84,23 @@ export function createUsersService(usersRepo: UsersRepository): UsersService {
       };
     },
 
-    async getMe(actor: AuthUser): Promise<PublicUser> {
-      const user = await usersRepo.findById(actor.id);
+    async getMe(actor: AuthUser): Promise<CurrentUser> {
+      const [user, addresses] = await Promise.all([
+        usersRepo.findById(actor.id),
+        options.listUserAddresses !== undefined
+          ? options.listUserAddresses(actor)
+          : Promise.resolve<readonly PublicUserAddress[]>([]),
+      ]);
       if (user === null) {
         throw new NotFoundError('User not found', 'USER_NOT_FOUND');
       }
       if (!isRecordActive(user)) {
         throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
       }
-      return serializeUser(user);
+      return {
+        ...serializeUser(user),
+        addresses: [...addresses],
+      };
     },
 
     async updateMe(actor: AuthUser, input: UpdateMeBody): Promise<PublicUser> {

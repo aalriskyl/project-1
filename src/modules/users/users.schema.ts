@@ -8,6 +8,7 @@ import {
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 import { RecordStatusSchema, StatusFilterQueryParamSchema } from '@/lib/api/status.ts';
+import { UserAddressItemSchema } from '@/modules/addresses/addresses.schema.ts';
 import { USER_ROLES } from '@/types/app.ts';
 
 export const PhoneE164Schema = z
@@ -52,6 +53,19 @@ export const UserSchema = z
 export type PublicUser = z.infer<typeof UserSchema>;
 
 export const UserEnvelopeSchema = createSuccessEnvelopeSchema(UserSchema, 'UserEnvelope');
+
+export const CurrentUserSchema = UserSchema.extend({
+  addresses: z.array(UserAddressItemSchema).openapi({
+    description: 'Saved shipping addresses for the authenticated user (default address first)',
+  }),
+}).openapi('CurrentUser');
+
+export type CurrentUser = z.infer<typeof CurrentUserSchema>;
+
+export const CurrentUserEnvelopeSchema = createSuccessEnvelopeSchema(
+  CurrentUserSchema,
+  'CurrentUserEnvelope',
+);
 
 export const UserIdParamSchema = z.object({
   id: z.uuid().openapi({

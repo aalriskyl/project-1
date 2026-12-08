@@ -174,8 +174,16 @@ export function createApp(deps: AppDependencies = {}) {
   ]);
 
   const redirectsRepo = deps.redirectsRepo ?? createRedirectRepository();
+  const regionsRepo = createRegionsRepository(db);
+  const regionsService = deps.regionsService ?? createRegionsService(regionsRepo);
+  const addressesService =
+    deps.addressesService ?? createAddressesService(createAddressesRepository(db), regionsRepo);
   const authService = deps.authService ?? createAuthService(createAuthRepository(db));
-  const usersService = deps.usersService ?? createUsersService(createUsersRepository(db));
+  const usersService =
+    deps.usersService ??
+    createUsersService(createUsersRepository(db), {
+      listUserAddresses: (actor) => addressesService.listMyAddresses(actor),
+    });
   const catalogService =
     deps.catalogService ??
     createCatalogService(catalogRepo, activeRevalidator, activeCache, redirectsRepo);
@@ -194,10 +202,6 @@ export function createApp(deps: AppDependencies = {}) {
   const reviewsService =
     deps.reviewsService ??
     createReviewsService(createReviewsRepository(db), productsRepo, activeRevalidator);
-  const regionsRepo = createRegionsRepository(db);
-  const regionsService = deps.regionsService ?? createRegionsService(regionsRepo);
-  const addressesService =
-    deps.addressesService ?? createAddressesService(createAddressesRepository(db), regionsRepo);
   const articlesService =
     deps.articlesService ??
     createArticlesService(createArticlesRepository(db), {

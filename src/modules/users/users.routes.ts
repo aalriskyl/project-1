@@ -8,6 +8,7 @@ import { ok, okPage } from '@/lib/api/response.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import {
   CreateAdminUserBodySchema,
+  CurrentUserEnvelopeSchema,
   ListUsersQuerySchema,
   SelectUsersQuerySchema,
   UpdateMeBodySchema,
@@ -25,12 +26,12 @@ const getMeRoute = createRoute({
   path: '/me',
   tags: ['Users'],
   summary: 'Get Current User',
-  description: 'Fetch the authenticated user profile.',
+  description: 'Fetch the authenticated user profile along with saved shipping addresses.',
   security: [{ BearerAuth: [] }],
   responses: {
     200: {
-      description: 'Authenticated user profile',
-      content: { 'application/json': { schema: UserEnvelopeSchema } },
+      description: 'Authenticated user profile with saved addresses',
+      content: { 'application/json': { schema: CurrentUserEnvelopeSchema } },
     },
     401: {
       description: 'Missing or invalid access token',

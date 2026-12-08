@@ -1181,10 +1181,11 @@
                   "pm.test('Status code is 200 OK', () => {",
                   "  pm.response.to.have.status(200);",
                   "});",
-                  "pm.test('Returns authenticated user profile', () => {",
+                  "pm.test('Returns authenticated user profile with addresses', () => {",
                   "  const json = pm.response.json();",
                   "  pm.expect(json.data.id).to.be.a('string');",
                   "  pm.expect(json.data.email).to.be.a('string');",
+                  "  pm.expect(json.data.addresses).to.be.an('array');",
                   "});"
                 ]
               }
@@ -4991,7 +4992,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"isPublished\": true,\n  \"focusKeyword\": \"genset silent 30 kva\",\n  \"noIndex\": false,\n  \"relatedProductIds\": [\"{{productId}}\"],\n  \"status\": \"active\"\n}",
+              "raw": "{\n  \"title\": \"Cara Memilih Genset Silent 30 kVA untuk Industri\",\n  \"slug\": \"cara-memilih-genset-silent-30-kva-industri\",\n  \"excerpt\": \"Panduan lengkap memilih genset silent 30 kVA yang hemat bahan bakar dan bergaransi.\",\n  \"contentMd\": \"## Panduan Memilih Genset 30 kVA\\n\\nPastikan kapasitas daya, tingkat kebisingan, dan layanan purna jual sesuai kebutuhan proyek Anda.\",\n  \"coverImageUrl\": \"{{uploadedPublicUrl}}\",\n  \"metaTitle\": \"Cara Memilih Genset Silent 30 kVA | Tsuzumi Japan\",\n  \"metaDescription\": \"Tips memilih genset silent 30 kVA terbaik untuk kebutuhan pabrik dan gedung komersial.\",\n  \"focusKeyword\": \"genset silent 30 kva\",\n  \"canonicalUrl\": null,\n  \"noIndex\": false,\n  \"ogImageUrl\": \"{{uploadedPublicUrl}}\",\n  \"tags\": [\"genset\", \"silent\", \"30-kva\"],\n  \"relatedProductIds\": [\"{{productId}}\"],\n  \"isPublished\": true,\n  \"status\": \"active\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
