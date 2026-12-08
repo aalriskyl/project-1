@@ -173,6 +173,39 @@ const updateInquiryStatusRoute = createRoute({
   },
 });
 
+const deleteAdminInquiryRoute = createRoute({
+  method: 'delete',
+  path: '/{id}',
+  tags: ['Admin - Inquiries'],
+  summary: 'Admin: Delete Inquiry',
+  description: 'Delete a single inquiry by UUID.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: InquiryIdParamSchema,
+  },
+  responses: {
+    204: {
+      description: 'Inquiry deleted',
+    },
+    401: {
+      description: 'Missing or invalid access token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin role required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Inquiry not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid inquiry UUID',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 const bulkUpdateInquiriesRoute = createRoute({
   method: 'patch',
   path: '/bulk',
@@ -299,5 +332,10 @@ export function createAdminInquiriesRoutes(
         c.req.valid('json'),
       );
       return c.json(ok(data, 'Inquiry status updated'), 200);
+    })
+    .openapi(deleteAdminInquiryRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      await inquiriesService.deleteById(actor, c.req.valid('param').id);
+      return c.body(null, 204);
     });
 }

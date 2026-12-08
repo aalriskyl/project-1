@@ -108,12 +108,13 @@ describe('Product Reviews & transactional rating rollups (/v1/products/:id/revie
     expect(dupRes.status).toBe(409);
 
     // Buyer 2 submits 4-star review -> ratingAvg becomes 4.5, reviewCount = 2
+    // Unknown or other user's orderId returns 404 ORDER_NOT_FOUND
     const forgedPurchase = await testApp.request(`/v1/products/${prod.id}/reviews`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${buyer2Token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ rating: 5, orderId: '01936c8e-7f2a-7000-8000-000000000999' }),
     });
-    expect(forgedPurchase.status).toBe(422);
+    expect(forgedPurchase.status).toBe(404);
     const rev2Res = await testApp.request(`/v1/products/${prod.id}/reviews`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${buyer2Token}`, 'Content-Type': 'application/json' },
@@ -537,5 +538,73 @@ describe('Product Reviews & transactional rating rollups (/v1/products/:id/revie
         })
       ).status,
     ).toBe(404);
+
+    // 9. Verified-purchase review with orderId (completed order containing product -> 201 verifiedPurchase=true)
+    const pendingOrderId = '01936c8e-7f2a-7000-8000-000000000701';
+    const wrongProductOrderId = '01936c8e-7f2a-7000-8000-000000000702';
+    const completedOrderId = '01936c8e-7f2a-7000-8000-000000000703';
+    store.seedOrderPurchase({
+      orderId: pendingOrderId,
+      userId: buyer2.id,
+      status: 'paid',
+      productIds: [prod.id],
+    });
+    store.seedOrderPurchase({
+      orderId: wrongProductOrderId,
+      userId: buyer2.id,
+      status: 'completed',
+      productIds: ['01936c8e-7f2a-7000-8000-000000000998'],
+    });
+    store.seedOrderPurchase({
+      orderId: completedOrderId,
+      userId: buyer2.id,
+      status: 'completed',
+      productIds: [prod.id],
+    });
+
+    expect(
+      (
+        await testApp.request(`/v1/products/${prod.id}/reviews`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${buyer2Token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating: 5, orderId: pendingOrderId }),
+        })
+      ).status,
+    ).toBe(409);
+
+    expect(
+      (
+        await testApp.request(`/v1/products/${prod.id}/reviews`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${buyer2Token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating: 5, orderId: wrongProductOrderId }),
+        })
+      ).status,
+    ).toBe(422);
+
+    // buyer1 cannot use buyer2's completed order (IDOR -> 404)
+    expect(
+      (
+        await testApp.request(`/v1/products/${prod.id}/reviews`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${buyer1Token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating: 5, orderId: completedOrderId }),
+        })
+      ).status,
+    ).toBe(404);
+
+    const verifiedRes = await testApp.request(`/v1/products/${prod.id}/reviews`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyer2Token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rating: 5,
+        comment: 'Verified buyer review!',
+        orderId: completedOrderId,
+      }),
+    });
+    expect(verifiedRes.status).toBe(201);
+    const verifiedRev = ProductReviewEnvelopeSchema.parse(await verifiedRes.json()).data;
+    expect(verifiedRev.orderId).toBe(completedOrderId);
+    expect(verifiedRev.verifiedPurchase).toBe(true);
   });
 });

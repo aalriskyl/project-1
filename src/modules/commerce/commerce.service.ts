@@ -235,6 +235,7 @@ export interface CommerceService {
     actor: AuthUser,
     query?: Partial<ListShippingZonesQuery>,
   ): Promise<PublicShippingZone[]>;
+  getAdminShippingZoneById(actor: AuthUser, id: string): Promise<PublicShippingZone>;
   createShippingZone(actor: AuthUser, input: CreateShippingZoneBody): Promise<PublicShippingZone>;
   updateShippingZone(
     actor: AuthUser,
@@ -723,6 +724,15 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         ...(query.q !== undefined ? { query: query.q } : {}),
       });
       return zones.map(serializeShippingZone);
+    },
+
+    async getAdminShippingZoneById(actor, id) {
+      assertAdminUser(actor);
+      const found = await deps.repo.findShippingZoneById(id);
+      if (found === null) {
+        throw new NotFoundError('Shipping zone not found', 'SHIPPING_ZONE_NOT_FOUND');
+      }
+      return serializeShippingZone(found);
     },
 
     async createShippingZone(actor, input) {

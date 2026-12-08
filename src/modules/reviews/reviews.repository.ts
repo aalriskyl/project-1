@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
+import { orderItems, orders } from '@/db/schema/commerce.ts';
 import { productReviews } from '@/db/schema/product-reviews.ts';
 import { products } from '@/db/schema/products.ts';
 import { users } from '@/db/schema/users.ts';
@@ -254,6 +255,26 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
         )
         .limit(1);
       return row ?? null;
+    },
+
+    async verifyCompletedOrderPurchase({ orderId, userId, productId }) {
+      const [order] = await db
+        .select({ id: orders.id, status: orders.status })
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.userId, userId)))
+        .limit(1);
+      if (order === undefined) {
+        return 'order_not_found';
+      }
+      if (order.status !== 'completed') {
+        return 'order_not_completed';
+      }
+      const [item] = await db
+        .select({ id: orderItems.id })
+        .from(orderItems)
+        .where(and(eq(orderItems.orderId, orderId), eq(orderItems.productId, productId)))
+        .limit(1);
+      return item !== undefined ? 'ok' : 'product_not_in_order';
     },
 
     async createAndSyncProductRating(

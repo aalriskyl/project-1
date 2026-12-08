@@ -109,7 +109,7 @@ describe('Postman contracts', () => {
     const deprecated = (schemaName: string, field: string): true =>
       z.object({ deprecated: z.literal(true) }).parse(propertiesOf(schemaName)[field]).deprecated;
     expect(deprecated('RegisterBody', 'name')).toBe(true);
-    expect(deprecated('CreateProductReviewBody', 'orderId')).toBe(true);
+    expect(deprecated('CreateInquiryBody', 'productId')).toBe(true);
     expect(deprecated('Category', 'isActive')).toBe(true);
     expect(deprecated('Category', 'deletedAt')).toBe(true);
   });

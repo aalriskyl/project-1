@@ -133,6 +133,70 @@ const createAdminWarrantyRoute = createRoute({
   },
 });
 
+const getAdminWarrantyByIdRoute = createRoute({
+  method: 'get',
+  path: '/{id}',
+  tags: ['Admin - Warranties'],
+  summary: 'Admin: Get Warranty by ID',
+  description: 'Fetch a single warranty card by UUID.',
+  security: [{ BearerAuth: [] }],
+  request: { params: WarrantyIdParamSchema },
+  responses: {
+    200: {
+      description: 'Warranty retrieved',
+      content: { 'application/json': { schema: WarrantyEnvelopeSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Warranty not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid UUID path parameter',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const deleteAdminWarrantyRoute = createRoute({
+  method: 'delete',
+  path: '/{id}',
+  tags: ['Admin - Warranties'],
+  summary: 'Admin: Void Warranty Card',
+  description:
+    'Void a warranty card (`status = "voided"`). Reversible via `PATCH /v1/admin/warranties/{id}`.',
+  security: [{ BearerAuth: [] }],
+  request: { params: WarrantyIdParamSchema },
+  responses: {
+    204: {
+      description: 'Warranty voided',
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Warranty not found',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Invalid UUID path parameter',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
 const updateAdminWarrantyRoute = createRoute({
   method: 'patch',
   path: '/{id}',
@@ -214,11 +278,23 @@ export function createAdminWarrantiesRoutes(
       const data = await warrantiesService.createWarranty(actor, body);
       return c.json(ok(data, 'Warranty issued'), 201);
     })
+    .openapi(getAdminWarrantyByIdRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      const data = await warrantiesService.getWarrantyById(actor, id);
+      return c.json(ok(data, 'Warranty retrieved'), 200);
+    })
     .openapi(updateAdminWarrantyRoute, async (c) => {
       const actor = getRequiredUser(c);
       const { id } = c.req.valid('param');
       const body = c.req.valid('json');
       const data = await warrantiesService.updateWarranty(actor, id, body);
       return c.json(ok(data, 'Warranty updated'), 200);
+    })
+    .openapi(deleteAdminWarrantyRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      await warrantiesService.voidWarranty(actor, id);
+      return c.body(null, 204);
     });
 }

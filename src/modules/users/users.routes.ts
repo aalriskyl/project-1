@@ -186,15 +186,16 @@ const getUserByIdRoute = createRoute({
   path: '/{id}',
   tags: ['Users'],
   summary: 'Get User by ID',
-  description: 'Fetch a user profile by ID (restricted to self or admin).',
+  description:
+    'Fetch a user profile and saved shipping addresses by ID (restricted to self or admin).',
   security: [{ BearerAuth: [] }],
   request: {
     params: UserIdParamSchema,
   },
   responses: {
     200: {
-      description: 'User profile',
-      content: { 'application/json': { schema: UserEnvelopeSchema } },
+      description: 'User profile with saved addresses',
+      content: { 'application/json': { schema: CurrentUserEnvelopeSchema } },
     },
     401: {
       description: 'Missing or invalid access token',

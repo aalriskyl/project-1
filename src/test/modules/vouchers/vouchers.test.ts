@@ -403,6 +403,12 @@ describe('Vouchers CRUD & Eligibility Validation (/v1/admin/vouchers & /v1/vouch
     expect(created.validityStatus).toBe('active');
     expect(created.freeShipping).toBe(true);
 
+    // Public GET /v1/vouchers (no auth) lists currently active vouchers
+    const pubVouchersRes = await testApp.request('/v1/vouchers');
+    expect(pubVouchersRes.status).toBe(200);
+    const pubVouchers = ((await pubVouchersRes.json()) as { data: { code: string }[] }).data;
+    expect(pubVouchers.map((v) => v.code)).toEqual(['TSUZUMI50K']);
+
     // Duplicate code returns 409 VOUCHER_CODE_ALREADY_EXISTS
     const dupRes = await testApp.request('/v1/admin/vouchers', {
       method: 'POST',

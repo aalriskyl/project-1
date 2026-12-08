@@ -2265,11 +2265,11 @@
       "get": {
         "responses": {
           "200": {
-            "description": "User profile",
+            "description": "User profile with saved addresses",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserEnvelope"
+                  "$ref": "#/components/schemas/CurrentUserEnvelope"
                 }
               }
             }
@@ -2354,7 +2354,7 @@
           "Users"
         ],
         "summary": "Get User by ID",
-        "description": "Fetch a user profile by ID (restricted to self or admin).",
+        "description": "Fetch a user profile and saved shipping addresses by ID (restricted to self or admin).",
         "operationId": "usersGetId",
         "parameters": [
           {
@@ -11620,6 +11620,105 @@
             }
           }
         }
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Inquiry deleted"
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Inquiry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid inquiry UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Inquiries"
+        ],
+        "summary": "Admin: Delete Inquiry",
+        "description": "Delete a single inquiry by UUID.",
+        "operationId": "admininquiriesDeleteId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
       }
     },
     "/v1/admin/media/{id}/complete": {
@@ -14157,6 +14256,112 @@
       }
     },
     "/v1/admin/commerce/shipping-zones/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Shipping zone detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippingZoneEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Shipping zone not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Commerce"
+        ],
+        "summary": "Admin: Get shipping zone by ID",
+        "description": "Fetch a single internal truck delivery shipping zone by UUID.",
+        "operationId": "admincommerceGetShippingZonesId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
       "patch": {
         "responses": {
           "200": {
@@ -15525,6 +15730,113 @@
       }
     },
     "/v1/admin/warranties/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Warranty retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Warranty not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Warranties"
+        ],
+        "summary": "Admin: Get Warranty by ID",
+        "description": "Fetch a single warranty card by UUID.",
+        "operationId": "adminwarrantiesGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000001"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
       "patch": {
         "responses": {
           "200": {
@@ -15641,6 +15953,181 @@
             }
           }
         }
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Warranty voided"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Warranty not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Warranties"
+        ],
+        "summary": "Admin: Void Warranty Card",
+        "description": "Void a warranty card (`status = \"voided\"`). Reversible via `PATCH /v1/admin/warranties/{id}`.",
+        "operationId": "adminwarrantiesDeleteId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "01936c8e-7f2a-7000-8000-000000000001"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/v1/vouchers": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Active vouchers list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoucherListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vouchers"
+        ],
+        "summary": "List Active Public Vouchers",
+        "description": "List currently active, non-expired, non-exhausted promotional vouchers for storefront banners and checkout selection. Optionally filter by `?productId=` (returns matching product-scoped vouchers plus global vouchers).",
+        "operationId": "vouchersGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Optional product UUID to filter vouchers applicable to that product (includes global vouchers)"
+            },
+            "required": false,
+            "description": "Optional product UUID to filter vouchers applicable to that product (includes global vouchers)",
+            "name": "productId",
+            "in": "query"
+          }
+        ]
       }
     },
     "/v1/vouchers/validate": {
@@ -16565,6 +17052,7 @@
               "REGION_NOT_FOUND",
               "REVIEW_NOT_FOUND",
               "REVIEW_ALREADY_EXISTS",
+              "ORDER_NOT_COMPLETED",
               "MEDIA_NOT_FOUND",
               "MEDIA_DELETING",
               "MEDIA_CLEANUP_DISABLED",
@@ -18497,6 +18985,11 @@
             ],
             "format": "uuid"
           },
+          "verifiedPurchase": {
+            "type": "boolean",
+            "description": "True when the review is linked to a server-verified completed order",
+            "example": true
+          },
           "rating": {
             "type": "integer",
             "minimum": 1,
@@ -18553,6 +19046,7 @@
           "authorName",
           "author",
           "orderId",
+          "verifiedPurchase",
           "rating",
           "comment",
           "imageUrls",
@@ -18653,9 +19147,12 @@
             "description": "Optional array of up to 5 verified image URLs uploaded via `POST /v1/media/reviews/upload-url` and completed via `POST /v1/media/reviews/{id}/complete`."
           },
           "orderId": {
-            "type": "null",
-            "description": "Reserved for future server-verified purchases. Omit or send null.",
-            "deprecated": true
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Optional completed order UUID belonging to the authenticated user that contains this product (grants verifiedPurchase: true)."
           }
         },
         "required": [
@@ -24809,7 +25306,7 @@
         },
         "additionalProperties": false
       },
-      "VoucherValidationEnvelope": {
+      "VoucherListEnvelope": {
         "type": "object",
         "properties": {
           "success": {
@@ -24824,42 +25321,15 @@
             "description": "Human-readable summary; prefer the HTTP status"
           },
           "data": {
-            "$ref": "#/components/schemas/VoucherValidationResult"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Voucher"
+            }
           }
         },
         "required": [
           "success",
           "data"
-        ]
-      },
-      "VoucherValidationResult": {
-        "type": "object",
-        "properties": {
-          "voucher": {
-            "$ref": "#/components/schemas/Voucher"
-          },
-          "discountIdr": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "shippingDiscountIdr": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "freeShipping": {
-            "type": "boolean"
-          },
-          "finalTotalIdr": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "voucher",
-          "discountIdr",
-          "shippingDiscountIdr",
-          "freeShipping",
-          "finalTotalIdr"
         ]
       },
       "Voucher": {
@@ -25002,6 +25472,59 @@
           "status",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "VoucherValidationEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/VoucherValidationResult"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "VoucherValidationResult": {
+        "type": "object",
+        "properties": {
+          "voucher": {
+            "$ref": "#/components/schemas/Voucher"
+          },
+          "discountIdr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "shippingDiscountIdr": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freeShipping": {
+            "type": "boolean"
+          },
+          "finalTotalIdr": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "voucher",
+          "discountIdr",
+          "shippingDiscountIdr",
+          "freeShipping",
+          "finalTotalIdr"
         ]
       },
       "ValidateVoucherBody": {

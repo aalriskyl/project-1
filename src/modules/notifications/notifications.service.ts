@@ -19,7 +19,12 @@ export function createNotificationsService(
       const row = await repo.claim(now());
       if (!row) return false;
       if (!row.payload || !row.leaseId) throw new Error('Invalid claimed mail delivery');
-      let kind: 'password-reset' | 'inquiry' | 'email-verification' | 'unknown' = 'unknown';
+      let kind:
+        | 'password-reset'
+        | 'inquiry'
+        | 'email-verification'
+        | 'order-notification'
+        | 'unknown' = 'unknown';
       try {
         const message = await decryptOutboxMail(row.payload, key);
         kind = message.kind;
@@ -32,6 +37,11 @@ export function createNotificationsService(
           await mailer.sendEmailVerificationEmail({
             ...message.input,
             idempotencyKey: `email-verification/${row.id}`,
+          });
+        } else if (message.kind === 'order-notification') {
+          await mailer.sendOrderNotificationEmail({
+            ...message.input,
+            idempotencyKey: `order-notification/${row.id}`,
           });
         } else {
           await mailer.sendPasswordResetEmail({

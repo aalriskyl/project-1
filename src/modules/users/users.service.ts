@@ -25,7 +25,7 @@ export interface UsersService {
   resolveAuthUser(userId: string): Promise<ActiveSessionUserState | null>;
   getMe(actor: AuthUser): Promise<CurrentUser>;
   updateMe(actor: AuthUser, input: UpdateMeBody): Promise<PublicUser>;
-  getUserById(actor: AuthUser, targetUserId: string): Promise<PublicUser>;
+  getUserById(actor: AuthUser, targetUserId: string): Promise<CurrentUser>;
   listUsers(actor: AuthUser, query: ListUsersQuery): Promise<CursorPage<PublicUser>>;
   selectUsers(actor: AuthUser, query: SelectUsersQuery): Promise<readonly UserSelectOption[]>;
   createUser(actor: AuthUser, input: CreateAdminUserBody): Promise<PublicUser>;
@@ -134,7 +134,7 @@ export function createUsersService(
       return serializeUser(updated);
     },
 
-    async getUserById(actor: AuthUser, targetUserId: string): Promise<PublicUser> {
+    async getUserById(actor: AuthUser, targetUserId: string): Promise<CurrentUser> {
       // Explicit server-side resource ownership check to prevent IDOR.
       if (actor.id !== targetUserId && actor.role !== 'admin') {
         throw new ForbiddenError('You can only access your own user record', 'USER_FORBIDDEN');
@@ -147,7 +147,18 @@ export function createUsersService(
       if (actor.role !== 'admin' && !isRecordActive(user)) {
         throw new ForbiddenError('This account has been deactivated', 'ACCOUNT_INACTIVE');
       }
-      return serializeUser(user);
+      const addresses =
+        options.listUserAddresses !== undefined
+          ? await options.listUserAddresses({
+              id: user.id,
+              email: user.email,
+              role: user.role,
+            })
+          : [];
+      return {
+        ...serializeUser(user),
+        addresses: [...addresses],
+      };
     },
 
     async listUsers(actor: AuthUser, query: ListUsersQuery): Promise<CursorPage<PublicUser>> {

@@ -1,0 +1,16 @@
+$kind: http-request
+method: DELETE
+url: '{{baseUrl}}/v1/admin/warranties/:id'
+order: 2300
+description: Void a warranty card (status = "voided"). Reversible via PATCH /v1/admin/warranties/:id.
+pathVariables:
+  - key: id
+    value: '{{warrantyId}}'
+    description: Warranty UUIDv7
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 204 No Content', () => {
+        pm.response.to.have.status(204);
+      });

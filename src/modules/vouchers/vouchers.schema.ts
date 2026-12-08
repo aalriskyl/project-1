@@ -137,6 +137,24 @@ export const ListAdminVouchersQuerySchema = AdminPaginationQuerySchema.extend({
 
 export type ListAdminVouchersQuery = z.infer<typeof ListAdminVouchersQuerySchema>;
 
+export const ListPublicVouchersQuerySchema = z.object({
+  productId: z
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: 'productId', in: 'query' },
+      description:
+        'Optional product UUID to filter vouchers applicable to that product (includes global vouchers)',
+    }),
+});
+
+export type ListPublicVouchersQuery = z.infer<typeof ListPublicVouchersQuerySchema>;
+
+export const VoucherListEnvelopeSchema = createSuccessEnvelopeSchema(
+  z.array(VoucherSchema),
+  'VoucherListEnvelope',
+);
+
 export const VoucherIdParamSchema = z.object({
   id: z.uuid().openapi({
     param: { name: 'id', in: 'path' },

@@ -5,20 +5,45 @@ import { ok, okPage } from '@/lib/api/response.ts';
 import { defaultOpenApiHook, ErrorResponseSchema } from '@/lib/shared/errors.ts';
 import { getRequiredUser, requireAuth } from '@/middlewares/auth/auth.ts';
 import { requireAdmin } from '@/middlewares/auth/authorize.ts';
+import { publicCache } from '@/middlewares/cache/cache-control.ts';
 import {
   CreateVoucherBodySchema,
   ListAdminVouchersQuerySchema,
+  ListPublicVouchersQuerySchema,
   UpdateVoucherBodySchema,
   ValidateVoucherBodySchema,
   VoucherCursorPageSchema,
   VoucherEnvelopeSchema,
   VoucherIdParamSchema,
+  VoucherListEnvelopeSchema,
   VoucherValidationEnvelopeSchema,
 } from '@/modules/vouchers/vouchers.schema.ts';
 import type { VouchersService } from '@/modules/vouchers/vouchers.service.ts';
 import type { AppEnv } from '@/types/app.ts';
 
 const createRoute = createNamedRoute('vouchers');
+
+const listPublicVouchersRoute = createRoute({
+  method: 'get',
+  path: '/',
+  tags: ['Vouchers'],
+  summary: 'List Active Public Vouchers',
+  description:
+    'List currently active, non-expired, non-exhausted promotional vouchers for storefront banners and checkout selection. Optionally filter by `?productId=` (returns matching product-scoped vouchers plus global vouchers).',
+  request: {
+    query: ListPublicVouchersQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Active vouchers list',
+      content: { 'application/json': { schema: VoucherListEnvelopeSchema } },
+    },
+    422: {
+      description: 'Invalid query parameters',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
 
 const validateVoucherRoute = createRoute({
   method: 'post',
@@ -240,17 +265,24 @@ export function createPublicVouchersRoutes(
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
+  router.use('/', publicCache({ maxAgeSec: 60, sMaxAgeSec: 120, staleWhileRevalidateSec: 300 }));
   if (rateLimiter !== undefined) {
-    router.use('*', rateLimiter);
+    router.use('/validate', rateLimiter);
   }
-  router.use('*', authMiddleware);
+  router.use('/validate', authMiddleware);
 
-  return router.openapi(validateVoucherRoute, async (c) => {
-    const actor = getRequiredUser(c);
-    const body = c.req.valid('json');
-    const data = await vouchersService.validateVoucher(actor, body);
-    return c.json(ok(data, 'Voucher is valid'), 200);
-  });
+  return router
+    .openapi(listPublicVouchersRoute, async (c) => {
+      const query = c.req.valid('query');
+      const data = await vouchersService.listPublicVouchers(query);
+      return c.json(ok(data, 'Active vouchers retrieved successfully'), 200);
+    })
+    .openapi(validateVoucherRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const body = c.req.valid('json');
+      const data = await vouchersService.validateVoucher(actor, body);
+      return c.json(ok(data, 'Voucher is valid'), 200);
+    });
 }
 
 export function createAdminVouchersRoutes(

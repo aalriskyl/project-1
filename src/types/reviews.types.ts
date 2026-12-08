@@ -59,6 +59,11 @@ export interface ReviewsRepository {
     productId: string,
     reviewId: string,
   ): Promise<ProductReviewWithAuthorRow | null>;
+  verifyCompletedOrderPurchase(params: {
+    readonly orderId: string;
+    readonly userId: string;
+    readonly productId: string;
+  }): Promise<'ok' | 'order_not_found' | 'order_not_completed' | 'product_not_in_order'>;
   createAndSyncProductRating(input: CreateReviewRecord): Promise<ProductReviewWithAuthorRow>;
   updateOwnReviewAndSyncRating(params: {
     readonly productId: string;

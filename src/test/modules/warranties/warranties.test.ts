@@ -290,6 +290,19 @@ describe('Warranties (Garansi) HTTP & service invariants', () => {
     expect(adminSearch.status).toBe(200);
     expect(((await adminSearch.json()) as { data: { id: string }[] }).data).toHaveLength(1);
 
+    // Admin GET /:id and DELETE /:id (voids warranty)
+    const adminDetailRes = await app.request(`/v1/admin/warranties/${warrantyAId}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminDetailRes.status).toBe(200);
+    expect(((await adminDetailRes.json()) as { data: { id: string } }).data.id).toBe(warrantyAId);
+
+    const adminDeleteRes = await app.request(`/v1/admin/warranties/${expiredJson.data.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminDeleteRes.status).toBe(204);
+
     // Unknown ID returns 404
     const missing = await app.request(`/v1/warranties/${generateId()}`, {
       headers: { Authorization: `Bearer ${tokenA}` },

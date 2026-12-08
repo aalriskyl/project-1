@@ -23,6 +23,10 @@ export const ProductReviewSchema = z
     authorName: z.string().openapi({ example: 'Budi Santoso' }),
     author: AuthorSummaryRefSchema,
     orderId: z.uuid().nullable(),
+    verifiedPurchase: z.boolean().openapi({
+      description: 'True when the review is linked to a server-verified completed order',
+      example: true,
+    }),
     rating: z.number().int().min(1).max(5).openapi({ example: 5 }),
     comment: z.string().nullable().openapi({ example: 'Mesin halus dan irit solar.' }),
     imageUrls: z.array(z.string()).openapi({
@@ -117,9 +121,9 @@ export const CreateProductReviewBodySchema = z
       description:
         'Optional array of up to 5 verified image URLs uploaded via `POST /v1/media/reviews/upload-url` and completed via `POST /v1/media/reviews/{id}/complete`.',
     }),
-    orderId: z.null().optional().openapi({
-      description: 'Reserved for future server-verified purchases. Omit or send null.',
-      deprecated: true,
+    orderId: z.uuid().nullable().optional().openapi({
+      description:
+        'Optional completed order UUID belonging to the authenticated user that contains this product (grants verifiedPurchase: true).',
     }),
   })
   .openapi('CreateProductReviewBody');

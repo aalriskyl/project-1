@@ -1,0 +1,24 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/vouchers'
+order: 1000
+description: List currently active, non-expired, non-exhausted promotional vouchers for storefront banners and checkout selection.
+auth:
+  type: noauth
+queryParams:
+  - key: productId
+    value: '{{productId}}'
+    description: Optional product UUID filter (returns matching product-scoped vouchers plus global vouchers)
+    disabled: true
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns active vouchers list', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+      });

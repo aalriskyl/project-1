@@ -37,6 +37,7 @@ export interface InquiriesService {
   listAdmin(actor: AuthUser, query: ListAdminInquiriesQuery): Promise<CursorPage<Inquiry>>;
   getAdminById(actor: AuthUser, id: string): Promise<Inquiry>;
   updateStatus(actor: AuthUser, id: string, input: UpdateInquiryStatusBody): Promise<Inquiry>;
+  deleteById(actor: AuthUser, id: string): Promise<void>;
   bulkUpdateStatus(actor: AuthUser, input: BulkUpdateInquiriesBody): Promise<BulkUpdateResult>;
   bulkDelete(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
 }
@@ -273,6 +274,11 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         throw new NotFoundError('Inquiry not found', 'RESOURCE_NOT_FOUND');
       }
       return serializeInquiry(updated);
+    },
+
+    async deleteById(actor, id) {
+      assertAdminUser(actor);
+      await deps.inquiriesRepo.bulkDeleteByIds([id]);
     },
 
     async bulkUpdateStatus(actor, input) {

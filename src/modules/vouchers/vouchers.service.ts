@@ -9,6 +9,7 @@ import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
   CreateVoucherBody,
   ListAdminVouchersQuery,
+  ListPublicVouchersQuery,
   UpdateVoucherBody,
   ValidateVoucherBody,
   Voucher,
@@ -30,6 +31,7 @@ export type VoucherProductsResolver = (
 const emptyProductsResolver: VoucherProductsResolver = () => Promise.resolve([]);
 
 export interface VouchersService {
+  listPublicVouchers(query?: ListPublicVouchersQuery): Promise<Voucher[]>;
   listAdminVouchers(actor: AuthUser, query: ListAdminVouchersQuery): Promise<CursorPage<Voucher>>;
   getAdminVoucherById(actor: AuthUser, id: string): Promise<Voucher>;
   createVoucher(actor: AuthUser, input: CreateVoucherBody): Promise<Voucher>;
@@ -169,6 +171,33 @@ export function createVouchersService(
   }
 
   return {
+    async listPublicVouchers(query: ListPublicVouchersQuery = {}): Promise<Voucher[]> {
+      const current = getNow();
+      const rows = await vouchersRepo.listAdminCursor({
+        limit: 50,
+        status: 'active',
+        validity: 'active',
+        now: current,
+      });
+
+      const available = rows.filter((row) => {
+        if (row.maxTotalUses !== null && row.usedCount >= row.maxTotalUses) {
+          return false;
+        }
+        if (
+          query.productId !== undefined &&
+          row.applicableProductIds.length > 0 &&
+          !row.applicableProductIds.includes(query.productId)
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+      const hydrated = await hydrateVouchers(available, current);
+      return hydrated.map((voucher) => publicView(voucher));
+    },
+
     async listAdminVouchers(
       actor: AuthUser,
       query: ListAdminVouchersQuery,

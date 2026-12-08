@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { generateId } from '@/lib/auth/id.ts';
@@ -74,6 +74,7 @@ function serializeReview(row: ProductReviewWithAuthorRow): PublicProductReview {
       name: row.authorName,
     },
     orderId: row.orderId,
+    verifiedPurchase: row.orderId !== null,
     rating: row.rating,
     comment: row.comment,
     imageUrls: [...row.imageUrls],
@@ -173,17 +174,31 @@ export function createReviewsService(
       productId: string,
       body: CreateProductReviewBody,
     ): Promise<PublicProductReview> {
-      if (body.orderId !== undefined && body.orderId !== null) {
-        throw new ValidationError('Purchase verification is not available', [
-          {
-            field: 'orderId',
-            message: 'Order associations must be verified server-side; omit orderId',
-          },
-        ]);
-      }
       const product = await productsRepo.findById(productId);
       if (product === null || !isRecordActive(product)) {
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+      }
+
+      if (body.orderId !== undefined && body.orderId !== null) {
+        const verification = await reviewsRepo.verifyCompletedOrderPurchase({
+          orderId: body.orderId,
+          userId: actor.id,
+          productId,
+        });
+        if (verification === 'order_not_found') {
+          throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
+        }
+        if (verification === 'order_not_completed') {
+          throw new ConflictError(
+            'Verified purchase reviews require a completed order',
+            'ORDER_NOT_COMPLETED',
+          );
+        }
+        if (verification === 'product_not_in_order') {
+          throw new ValidationError('Product is not part of this order', [
+            { field: 'orderId', message: 'The specified order does not contain this product' },
+          ]);
+        }
       }
 
       const created = await reviewsRepo.createAndSyncProductRating({

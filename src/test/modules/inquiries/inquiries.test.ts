@@ -644,5 +644,22 @@ describe('Inquiries module', () => {
         })
       ).status,
     ).toBe(404);
+
+    // Single DELETE /v1/admin/inquiries/:id removes inquiry (204) and returns 404 thereafter
+    expect(
+      (
+        await testApp.request(`/v1/admin/inquiries/${multiJson.data.id}`, {
+          method: 'DELETE',
+          headers: adminHeaders,
+        })
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await testApp.request(`/v1/admin/inquiries/${multiJson.data.id}`, {
+          headers: adminHeaders,
+        })
+      ).status,
+    ).toBe(404);
   });
 });

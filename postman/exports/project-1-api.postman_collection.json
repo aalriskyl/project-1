@@ -5867,6 +5867,47 @@
             "description": "Atomically delete up to 100 inquiries."
           },
           "response": []
+        },
+        {
+          "name": "Delete Inquiry",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/inquiries/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "inquiries",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{inquiryId}}",
+                  "description": "Inquiry UUIDv7"
+                }
+              ]
+            },
+            "description": "Delete a single inquiry by UUID."
+          },
+          "response": []
         }
       ]
     },
@@ -6019,6 +6060,53 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Shipping Zone By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns shipping zone envelope', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/commerce/shipping-zones/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "commerce",
+                "shipping-zones",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{shippingZoneId}}",
+                  "description": "Shipping Zone UUIDv7"
+                }
+              ]
+            },
+            "description": "Fetch a single internal truck delivery shipping zone by UUID."
           },
           "response": []
         },
@@ -7009,6 +7097,54 @@
       "description": "Full Vouchers CRUD — customer eligibility validation/preview plus admin list, get, create, update, and soft-delete endpoints (supports IDR/% discount, Free Ongkir, wired productIds, total quantity quota, and 1x per customer limit).",
       "item": [
         {
+          "name": "List Active Vouchers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns active vouchers list', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vouchers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vouchers"
+              ],
+              "query": [
+                {
+                  "key": "productId",
+                  "value": "{{productId}}",
+                  "description": "Optional product UUID filter (returns matching product-scoped vouchers plus global vouchers)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List currently active, non-expired, non-exhausted promotional vouchers for storefront banners and checkout selection."
+          },
+          "response": []
+        },
+        {
           "name": "Validate Voucher",
           "event": [
             {
@@ -7461,6 +7597,93 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Admin Warranty By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns warranty envelope', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/warranties/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "warranties",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{warrantyId}}",
+                  "description": "Warranty UUIDv7"
+                }
+              ]
+            },
+            "description": "Fetch a single warranty card by UUID."
+          },
+          "response": []
+        },
+        {
+          "name": "Void Warranty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', () => {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/warranties/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "warranties",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{warrantyId}}",
+                  "description": "Warranty UUIDv7"
+                }
+              ]
+            },
+            "description": "Void a warranty card (status = \"voided\"). Reversible via PATCH /v1/admin/warranties/:id."
           },
           "response": []
         },

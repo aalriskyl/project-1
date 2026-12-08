@@ -95,6 +95,7 @@ export interface WarrantiesService {
     warrantyId: string,
     body: UpdateAdminWarrantyBody,
   ): Promise<PublicWarranty>;
+  voidWarranty(actor: AuthUser, warrantyId: string): Promise<void>;
 }
 
 export function createWarrantiesService(
@@ -241,6 +242,14 @@ export function createWarrantiesService(
         throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
       }
       return serializeWarranty(updated, now());
+    },
+
+    async voidWarranty(actor, warrantyId) {
+      assertAdminUser(actor);
+      const updated = await repo.update(warrantyId, { status: 'voided' });
+      if (updated === null) {
+        throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
+      }
     },
   };
 }

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { type Env, env, resolveMailProviderKind } from '@/config/env.ts';
 import {
+  type OrderLifecycleTemplateInput,
   buildEmailVerificationTemplate,
+  buildOrderLifecycleTemplate,
   buildPasswordResetTemplate,
 } from '@/lib/integrations/email-templates.ts';
 import { logger } from '@/lib/logging/logger.ts';
@@ -31,10 +33,16 @@ export interface InquiryEmailInput {
   readonly idempotencyKey?: string;
 }
 
+export interface OrderNotificationEmailInput extends OrderLifecycleTemplateInput {
+  readonly to: string;
+  readonly idempotencyKey?: string;
+}
+
 export interface MailProvider {
   sendPasswordResetEmail(input: PasswordResetEmailInput): Promise<void>;
   sendEmailVerificationEmail(input: EmailVerificationEmailInput): Promise<void>;
   sendInquiryEmail(input: InquiryEmailInput): Promise<void>;
+  sendOrderNotificationEmail(input: OrderNotificationEmailInput): Promise<void>;
 }
 
 export interface ResendMailConfig {
@@ -206,6 +214,15 @@ export function createMailProvider(
         'inquiry',
       );
     },
+
+    async sendOrderNotificationEmail(input: OrderNotificationEmailInput): Promise<void> {
+      const { subject, text, html } = buildOrderLifecycleTemplate(input);
+      await postResendEmail(
+        { from: config.from, to: [input.to], subject, text, html },
+        input.idempotencyKey,
+        'order-notification',
+      );
+    },
   };
 }
 
@@ -317,7 +334,7 @@ export function createGmailMailProvider(config: GmailMailConfig): MailProvider {
 
   async function sendRaw(
     raw: string,
-    kind: 'password-reset' | 'email-verification' | 'inquiry',
+    kind: 'password-reset' | 'email-verification' | 'inquiry' | 'order-notification',
   ): Promise<void> {
     let token = await getAccessToken(false);
     let response = await postGmailMessage(raw, token);
@@ -403,6 +420,29 @@ export function createGmailMailProvider(config: GmailMailConfig): MailProvider {
         text: input.text,
       });
       await sendRaw(raw, 'inquiry');
+    },
+
+    async sendOrderNotificationEmail(input: OrderNotificationEmailInput): Promise<void> {
+      if (
+        config.clientId === undefined ||
+        config.clientSecret === undefined ||
+        config.refreshToken === undefined
+      ) {
+        throw new ServiceUnavailableError(
+          'Email delivery is not configured',
+          'MAIL_NOT_CONFIGURED',
+        );
+      }
+
+      const { subject, text, html } = buildOrderLifecycleTemplate(input);
+      const raw = buildRawMimeMessage({
+        from: config.from,
+        to: input.to,
+        subject,
+        text,
+        html,
+      });
+      await sendRaw(raw, 'order-notification');
     },
   };
 }

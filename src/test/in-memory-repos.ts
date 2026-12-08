@@ -133,6 +133,13 @@ export interface InMemoryDatastore {
   }): MediaUploadRow;
   /** Inserts a review row without a product, to test innerJoin fidelity in list queries. */
   seedOrphanReview(params: NewProductReviewRow): void;
+  /** Seeds an order purchase record for testing verified-purchase product reviews. */
+  seedOrderPurchase(params: {
+    readonly orderId: string;
+    readonly userId: string;
+    readonly status: string;
+    readonly productIds: readonly string[];
+  }): void;
 }
 
 function matchesStatusFilter(
@@ -176,6 +183,10 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     { readonly sparepartProductId: string; readonly note: string | null }[]
   >();
   const reviewsById = new Map<string, ProductReviewRow>();
+  const seededOrdersById = new Map<
+    string,
+    { readonly userId: string; readonly status: string; readonly productIds: readonly string[] }
+  >();
   const articlesById = new Map<string, ArticleRow>();
   const mediaUploadsById = new Map<string, MediaUploadRow>();
 
@@ -2051,6 +2062,17 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(toReviewWithAuthor(row));
     },
 
+    verifyCompletedOrderPurchase({ orderId, userId, productId }) {
+      const order = seededOrdersById.get(orderId);
+      if (order === undefined || order.userId !== userId) {
+        return Promise.resolve('order_not_found');
+      }
+      if (order.status !== 'completed') {
+        return Promise.resolve('order_not_completed');
+      }
+      return Promise.resolve(order.productIds.includes(productId) ? 'ok' : 'product_not_in_order');
+    },
+
     createAndSyncProductRating(input) {
       const prod = productsById.get(input.productId);
       if (prod === undefined || !isRecordActive(prod)) {
@@ -2951,6 +2973,13 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         orderId: params.orderId ?? null,
         comment: params.comment ?? null,
         imageUrls: params.imageUrls ?? [],
+      });
+    },
+    seedOrderPurchase(params): void {
+      seededOrdersById.set(params.orderId, {
+        userId: params.userId,
+        status: params.status,
+        productIds: [...params.productIds],
       });
     },
   };

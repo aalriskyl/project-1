@@ -699,6 +699,40 @@ export function createAdminCommerceRoutes(
     },
   });
 
+  const getAdminShippingZoneRoute = createRoute({
+    method: 'get',
+    path: '/shipping-zones/{id}',
+    tags: ['Admin - Commerce'],
+    summary: 'Admin: Get shipping zone by ID',
+    description: 'Fetch a single internal truck delivery shipping zone by UUID.',
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({ id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }) }),
+    },
+    responses: {
+      200: {
+        description: 'Shipping zone detail',
+        content: { 'application/json': { schema: ShippingZoneEnvelopeSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      403: {
+        description: 'Forbidden',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      404: {
+        description: 'Shipping zone not found',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+      422: {
+        description: 'Invalid UUID',
+        content: { 'application/json': { schema: ErrorResponseSchema } },
+      },
+    },
+  });
+
   return router
     .openapi(listAdminOrdersRoute, async (c) => {
       const actor = getRequiredUser(c);
@@ -731,6 +765,12 @@ export function createAdminCommerceRoutes(
       const query = c.req.valid('query');
       const data = await commerceService.listAdminShippingZones(actor, query);
       return c.json(ok(data, 'Shipping zones retrieved successfully'), 200);
+    })
+    .openapi(getAdminShippingZoneRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const { id } = c.req.valid('param');
+      const data = await commerceService.getAdminShippingZoneById(actor, id);
+      return c.json(ok(data, 'Shipping zone retrieved successfully'), 200);
     })
     .openapi(createShippingZoneRoute, async (c) => {
       const actor = getRequiredUser(c);
