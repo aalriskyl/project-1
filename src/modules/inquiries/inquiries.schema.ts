@@ -29,6 +29,17 @@ export const CreateInquiryHeadersSchema = z
   })
   .openapi('CreateInquiryHeaders');
 
+export const CreateSalesInquiryHeadersSchema = z
+  .object({
+    'Idempotency-Key': IdempotencyKeyHeaderSchema.optional().openapi({
+      param: { name: 'Idempotency-Key', in: 'header' },
+      description:
+        'Optional idempotency key; retries with the same key return the original receipt.',
+      example: 'sales-01936c8e-7f2a-7000-8000-000000000402',
+    }),
+  })
+  .openapi('CreateSalesInquiryHeaders');
+
 export const CreateInquiryItemSchema = z
   .strictObject({
     productId: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000201' }),
@@ -121,6 +132,50 @@ export const CreateInquiryBodySchema = z
   .openapi('CreateInquiryBody');
 
 export type CreateInquiryBody = z.infer<typeof CreateInquiryBodySchema>;
+
+export const CreateSalesInquiryBodySchema = z
+  .strictObject({
+    productId: z.uuid().openapi({
+      description: 'Active product UUIDv7 the customer is inquiring about',
+      example: '01936c8e-7f2a-7000-8000-000000000201',
+    }),
+    quantity: z.number().int().min(1).max(10_000).default(1).openapi({ example: 1 }),
+    name: z.string().trim().min(2).max(120).openapi({ example: 'Budi Santoso' }),
+    email: z.email().max(254).openapi({ example: 'budi@company.co.id' }),
+    phone: z
+      .string()
+      .trim()
+      .min(6)
+      .max(40)
+      .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
+      .openapi({ example: '+6281234567890' }),
+    message: z
+      .string()
+      .trim()
+      .max(5_000)
+      .optional()
+      .openapi({ example: 'Mohon info harga dan ketersediaan unit.' }),
+  })
+  .openapi('CreateSalesInquiryBody');
+
+export type CreateSalesInquiryBody = z.infer<typeof CreateSalesInquiryBodySchema>;
+
+export const SalesInquiryReceiptSchema = z
+  .object({
+    id: z.uuid(),
+    product: InquiryItemSchema,
+    estimatedTotalIdr: z.number().int().nonnegative().openapi({ example: 25_000_000 }),
+    status: InquiryStatusSchema,
+    createdAt: z.iso.datetime(),
+  })
+  .openapi('SalesInquiryReceipt');
+
+export type SalesInquiryReceipt = z.infer<typeof SalesInquiryReceiptSchema>;
+
+export const SalesInquiryEnvelopeSchema = createSuccessEnvelopeSchema(
+  SalesInquiryReceiptSchema,
+  'SalesInquiryEnvelope',
+);
 
 /**
  * The public receipt deliberately omits contact details and echoing the message.

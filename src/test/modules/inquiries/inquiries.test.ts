@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createApp } from '@/app.ts';
 import type { InquiryRow } from '@/db/schema/inquiries.ts';
 import type { ProductRow } from '@/db/schema/products.ts';
+import { decryptOutboxMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
@@ -20,6 +21,7 @@ const admin: AuthUser = {
 
 class FakeInquiriesRepository implements InquiriesRepository {
   readonly rows = new Map<string, InquiryRow>();
+  readonly deliveries: NonNullable<Parameters<InquiriesRepository['createWithDelivery']>[1]>[] = [];
 
   findByIdempotencyKey(key: string): Promise<InquiryRow | null> {
     return Promise.resolve(
@@ -31,7 +33,10 @@ class FakeInquiriesRepository implements InquiriesRepository {
     return Promise.resolve(this.rows.get(id) ?? null);
   }
 
-  createWithDelivery(input: Parameters<InquiriesRepository['createWithDelivery']>[0]) {
+  createWithDelivery(
+    input: Parameters<InquiriesRepository['createWithDelivery']>[0],
+    delivery?: Parameters<InquiriesRepository['createWithDelivery']>[1],
+  ) {
     const now = new Date();
     const row: InquiryRow = {
       ...input,
@@ -39,6 +44,9 @@ class FakeInquiriesRepository implements InquiriesRepository {
       updatedAt: now,
     };
     this.rows.set(row.id, row);
+    if (delivery !== undefined) {
+      this.deliveries.push(delivery);
+    }
     return Promise.resolve(row);
   }
 
@@ -661,5 +669,235 @@ describe('Inquiries module', () => {
         })
       ).status,
     ).toBe(404);
+  });
+
+  test('POST /v1/inquiries/sales validates required fields, snapshots detailed product info, enqueues sales mail, and supports optional idempotency', async () => {
+    const store = createInMemoryDatastore();
+    store.seedUser({
+      id: admin.id,
+      email: admin.email,
+      passwordHash: 'hash',
+      displayName: 'Admin',
+      role: 'admin' as UserRole,
+    });
+    const token = (await signAccessToken(admin)).token;
+    const repo = new FakeInquiriesRepository();
+    const mailEncryptionKey = 'a'.repeat(64);
+
+    const productId = '01936c8e-7f2a-7000-8000-000000000301';
+    const inactiveProductId = '01936c8e-7f2a-7000-8000-000000000302';
+    const now = new Date();
+
+    const activeProduct: ProductRow = {
+      id: productId,
+      categoryId: '01936c8e-7f2a-7000-8000-000000000101',
+      brandId: null,
+      brandSlug: 'tsuzumi',
+      name: 'Tsuzumi TDG 30000S Silent',
+      slug: 'tsuzumi-tdg-30000s-silent',
+      sku: 'TSZ-TDG30000S',
+      productType: 'equipment',
+      descriptionMd: null,
+      metaTitle: null,
+      metaDescription: null,
+      focusKeyword: null,
+      canonicalUrl: null,
+      noIndex: false,
+      ogImageUrl: null,
+      priceIdr: 85_000_000,
+      requiresQuote: false,
+      stock: 4,
+      isFeatured: true,
+      isActive: true,
+      primaryImageUrl: 'https://cdn.example.com/tdg30000s.webp',
+      media: [],
+      specs: { rated_power_kva: 30, phase: '3-phase' },
+      customSpecs: [{ label: 'Alternator', value: 'Stamford', unit: 'Brushless' }],
+      lengthCm: null,
+      widthCm: null,
+      heightCm: null,
+      weightKg: null,
+      ratingAvg: '0.00',
+      reviewCount: 0,
+      searchVector: '',
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+
+    const inquiryService = createInquiriesService({
+      inquiriesRepo: repo,
+      productsRepo: {
+        findActiveByIds: (ids) => Promise.resolve(ids.includes(productId) ? [activeProduct] : []),
+      },
+      notificationEmail: 'sales@tsuzumi.test',
+      mailEncryptionKey,
+    });
+
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      inquiryService,
+      checkReadiness: () => Promise.resolve(true),
+    });
+
+    // 1. Missing required fields -> 422
+    const missingPhone = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId,
+        name: 'Budi Santoso',
+        email: 'budi@example.com',
+      }),
+    });
+    expect(missingPhone.status).toBe(422);
+
+    const missingProduct = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Budi Santoso',
+        email: 'budi@example.com',
+        phone: '+6281234567890',
+      }),
+    });
+    expect(missingProduct.status).toBe(422);
+
+    // 2. Inactive / unknown product -> 404 PRODUCT_NOT_FOUND
+    const unknownProductRes = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId: inactiveProductId,
+        name: 'Budi Santoso',
+        email: 'budi@example.com',
+        phone: '+6281234567890',
+      }),
+    });
+    expect(unknownProductRes.status).toBe(404);
+    expect(((await unknownProductRes.json()) as { errorCode?: string }).errorCode).toBe(
+      'PRODUCT_NOT_FOUND',
+    );
+
+    // 3. Valid submission WITHOUT Idempotency-Key and WITHOUT message -> 201 with detailed product snapshot + sales email
+    const createdRes = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId,
+        name: 'Budi Santoso',
+        email: 'budi@example.com',
+        phone: '+6281234567890',
+      }),
+    });
+    expect(createdRes.status).toBe(201);
+    const createdJson = (await createdRes.json()) as {
+      data: {
+        id: string;
+        estimatedTotalIdr: number;
+        status: string;
+        createdAt: string;
+        product: {
+          productId: string;
+          name: string;
+          slug: string;
+          sku: string | null;
+          quantity: number;
+          unitPriceIdr: number;
+          lineTotalIdr: number;
+          requiresQuote: boolean;
+          specs: Record<string, string | number | boolean>;
+          customSpecs: { label: string; value: string; unit?: string }[];
+          primaryImageUrl: string | null;
+        };
+      };
+    };
+    expect(createdJson.data.status).toBe('new');
+    expect(createdJson.data.estimatedTotalIdr).toBe(85_000_000);
+    expect(createdJson.data.product).toEqual({
+      productId,
+      name: 'Tsuzumi TDG 30000S Silent',
+      slug: 'tsuzumi-tdg-30000s-silent',
+      sku: 'TSZ-TDG30000S',
+      quantity: 1,
+      unitPriceIdr: 85_000_000,
+      lineTotalIdr: 85_000_000,
+      requiresQuote: false,
+      specs: { rated_power_kva: 30, phase: '3-phase' },
+      customSpecs: [{ label: 'Alternator', value: 'Stamford', unit: 'Brushless' }],
+      primaryImageUrl: 'https://cdn.example.com/tdg30000s.webp',
+    });
+
+    // Verify admin can inspect full persisted record
+    const adminDetailRes = await testApp.request(`/v1/admin/inquiries/${createdJson.data.id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(adminDetailRes.status).toBe(200);
+    const adminDetail = (await adminDetailRes.json()) as {
+      data: { name: string; email: string; phone: string | null; productId: string | null };
+    };
+    expect(adminDetail.data).toMatchObject({
+      name: 'Budi Santoso',
+      email: 'budi@example.com',
+      phone: '+6281234567890',
+      productId,
+    });
+
+    // Verify encrypted sales notification email payload
+    expect(repo.deliveries).toHaveLength(1);
+    const firstDelivery = repo.deliveries[0];
+    if (firstDelivery === undefined) throw new Error('Expected sales inquiry delivery');
+    const decrypted = await decryptOutboxMail(firstDelivery.payload, mailEncryptionKey);
+    expect(decrypted.kind).toBe('inquiry');
+    if (decrypted.kind !== 'inquiry') throw new Error('Expected inquiry mail');
+    expect(decrypted.input.to).toBe('sales@tsuzumi.test');
+    expect(decrypted.input.replyTo).toBe('budi@example.com');
+    expect(decrypted.input.subject).toContain('Tsuzumi TDG 30000S Silent');
+    expect(decrypted.input.text).toContain('Budi Santoso');
+    expect(decrypted.input.text).toContain('+6281234567890');
+    expect(decrypted.input.text).toContain('TSZ-TDG30000S');
+
+    // 4. Optional Idempotency-Key supports replay and 409 conflict on payload mismatch
+    const idempPayload = {
+      productId,
+      quantity: 2,
+      name: 'Siti Aminah',
+      email: 'siti@example.com',
+      phone: '+628551112223',
+      message: 'Mohon kirim penawaran resmi untuk 2 unit genset 30 kVA.',
+    };
+    const idempHeaders = {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'sales-idemp-key-001',
+    };
+
+    const firstIdemp = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: idempHeaders,
+      body: JSON.stringify(idempPayload),
+    });
+    expect(firstIdemp.status).toBe(201);
+    const firstIdempJson = (await firstIdemp.json()) as {
+      data: { id: string; estimatedTotalIdr: number; product: { quantity: number } };
+    };
+    expect(firstIdempJson.data.estimatedTotalIdr).toBe(170_000_000);
+    expect(firstIdempJson.data.product.quantity).toBe(2);
+
+    const replayIdemp = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: idempHeaders,
+      body: JSON.stringify(idempPayload),
+    });
+    expect(replayIdemp.status).toBe(201);
+    const replayIdempJson = (await replayIdemp.json()) as { data: { id: string } };
+    expect(replayIdempJson.data.id).toBe(firstIdempJson.data.id);
+
+    const conflictIdemp = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: idempHeaders,
+      body: JSON.stringify({ ...idempPayload, quantity: 3 }),
+    });
+    expect(conflictIdemp.status).toBe(409);
   });
 });

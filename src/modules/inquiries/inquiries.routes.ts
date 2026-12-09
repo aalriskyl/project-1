@@ -16,10 +16,13 @@ import {
   BulkUpdateInquiriesBodySchema,
   CreateInquiryBodySchema,
   CreateInquiryHeadersSchema,
+  CreateSalesInquiryBodySchema,
+  CreateSalesInquiryHeadersSchema,
   InquiryDetailEnvelopeSchema,
   InquiryEnvelopeSchema,
   InquiryCursorPageSchema,
   ListAdminInquiriesQuerySchema,
+  SalesInquiryEnvelopeSchema,
   UpdateInquiryStatusBodySchema,
 } from '@/modules/inquiries/inquiries.schema.ts';
 import type { InquiriesService } from '@/modules/inquiries/inquiries.service.ts';
@@ -40,6 +43,48 @@ const createInquiryRoute = createRoute({
     201: {
       description: 'Inquiry stored',
       content: { 'application/json': { schema: InquiryEnvelopeSchema } },
+    },
+    400: {
+      description: 'Malformed request payload',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Referenced product is not active',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Idempotency-Key reused with a different request body',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    429: {
+      description: 'Rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const createSalesInquiryRoute = createRoute({
+  method: 'post',
+  path: '/sales',
+  tags: ['Inquiries'],
+  summary: 'Submit a customer-to-sales product inquiry',
+  description:
+    'Public customer-to-sales inquiry for a specific product. Requires productId, name, email, and phone; snapshots full product details (specs, SKU, pricing, image), notifies sales via email, and returns the detailed product receipt.',
+  request: {
+    headers: CreateSalesInquiryHeadersSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: CreateSalesInquiryBodySchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Sales inquiry stored with detailed product snapshot',
+      content: { 'application/json': { schema: SalesInquiryEnvelopeSchema } },
     },
     400: {
       description: 'Malformed request payload',
@@ -287,11 +332,20 @@ export function createPublicInquiriesRoutes(
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
   router.use('*', rateLimiter);
-  return router.openapi(createInquiryRoute, async (c) => {
-    const headers = c.req.valid('header');
-    const data = await inquiriesService.submit(c.req.valid('json'), headers['Idempotency-Key']);
-    return c.json(ok(data, 'Inquiry submitted successfully'), 201);
-  });
+  return router
+    .openapi(createInquiryRoute, async (c) => {
+      const headers = c.req.valid('header');
+      const data = await inquiriesService.submit(c.req.valid('json'), headers['Idempotency-Key']);
+      return c.json(ok(data, 'Inquiry submitted successfully'), 201);
+    })
+    .openapi(createSalesInquiryRoute, async (c) => {
+      const headers = c.req.valid('header');
+      const data = await inquiriesService.submitSalesInquiry(
+        c.req.valid('json'),
+        headers['Idempotency-Key'],
+      );
+      return c.json(ok(data, 'Sales inquiry submitted successfully'), 201);
+    });
 }
 
 export function createAdminInquiriesRoutes(

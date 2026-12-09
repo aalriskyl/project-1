@@ -5056,6 +5056,124 @@
         }
       }
     },
+    "/v1/inquiries/sales": {
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Sales inquiry stored with detailed product snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesInquiryEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced product is not active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key reused with a different request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Inquiries"
+        ],
+        "summary": "Submit a customer-to-sales product inquiry",
+        "description": "Public customer-to-sales inquiry for a specific product. Requires productId, name, email, and phone; snapshots full product details (specs, SKU, pricing, image), notifies sales via email, and returns the detailed product receipt.",
+        "operationId": "inquiriesPostSales",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "description": "Optional idempotency key; retries with the same key return the original receipt.",
+              "example": "sales-01936c8e-7f2a-7000-8000-000000000402"
+            },
+            "required": false,
+            "description": "Optional idempotency key; retries with the same key return the original receipt.",
+            "name": "Idempotency-Key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSalesInquiryBody"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/seo/sitemap": {
       "get": {
         "responses": {
@@ -20751,6 +20869,109 @@
         },
         "required": [
           "productId"
+        ],
+        "additionalProperties": false
+      },
+      "SalesInquiryEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SalesInquiryReceipt"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "SalesInquiryReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product": {
+            "$ref": "#/components/schemas/InquiryItem"
+          },
+          "estimatedTotalIdr": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 25000000
+          },
+          "status": {
+            "$ref": "#/components/schemas/InquiryStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "product",
+          "estimatedTotalIdr",
+          "status",
+          "createdAt"
+        ]
+      },
+      "CreateSalesInquiryBody": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Active product UUIDv7 the customer is inquiring about",
+            "example": "01936c8e-7f2a-7000-8000-000000000201"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "default": 1,
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "example": "Budi Santoso"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "example": "budi@company.co.id"
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 40,
+            "pattern": "^[0-9+()\\- ]+$",
+            "example": "+6281234567890"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 5000,
+            "example": "Mohon info harga dan ketersediaan unit."
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "email",
+          "phone"
         ],
         "additionalProperties": false
       },

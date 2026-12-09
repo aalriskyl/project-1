@@ -11,11 +11,13 @@ import type { InquiryItemSnapshot, InquiryRow } from '@/db/schema/inquiries.ts';
 import {
   type BulkUpdateInquiriesBody,
   type CreateInquiryBody,
+  type CreateSalesInquiryBody,
   type Inquiry,
   type InquiryItem,
   type ListAdminInquiriesQuery,
   InquiryStatusSchema,
   type InquiryReceipt,
+  type SalesInquiryReceipt,
   type UpdateInquiryStatusBody,
 } from '@/modules/inquiries/inquiries.schema.ts';
 import type { CreateInquiryRecord, InquiriesRepository } from '@/types/inquiries.types.ts';
@@ -34,6 +36,10 @@ export interface InquiriesServiceDependencies {
 
 export interface InquiriesService {
   submit(body: CreateInquiryBody, idempotencyKey: string): Promise<InquiryReceipt>;
+  submitSalesInquiry(
+    body: CreateSalesInquiryBody,
+    idempotencyKey?: string,
+  ): Promise<SalesInquiryReceipt>;
   listAdmin(actor: AuthUser, query: ListAdminInquiriesQuery): Promise<CursorPage<Inquiry>>;
   getAdminById(actor: AuthUser, id: string): Promise<Inquiry>;
   updateStatus(actor: AuthUser, id: string, input: UpdateInquiryStatusBody): Promise<Inquiry>;
@@ -240,6 +246,38 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         );
       }
       return serializeInquiryReceipt(created);
+    },
+
+    async submitSalesInquiry(body, idempotencyKey) {
+      const resolvedKey = idempotencyKey ?? `sales-${generateId()}`;
+      const message =
+        body.message !== undefined && body.message.length > 0
+          ? body.message
+          : 'Permintaan informasi produk dan penawaran harga kepada tim sales.';
+
+      const receipt = await this.submit(
+        {
+          items: [{ productId: body.productId, quantity: body.quantity }],
+          name: body.name,
+          email: body.email,
+          phone: body.phone,
+          message,
+        },
+        resolvedKey,
+      );
+
+      const product = receipt.items[0];
+      if (product === undefined) {
+        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+      }
+
+      return {
+        id: receipt.id,
+        product,
+        estimatedTotalIdr: receipt.estimatedTotalIdr,
+        status: receipt.status,
+        createdAt: receipt.createdAt,
+      };
     },
 
     async listAdmin(actor, query) {

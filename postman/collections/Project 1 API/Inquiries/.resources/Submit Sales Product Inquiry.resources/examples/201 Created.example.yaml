@@ -1,0 +1,63 @@
+$kind: http-example
+name: '201 Created'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/inquiries/sales'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+    - key: 'Idempotency-Key'
+      value: '{{$guid}}'
+  body:
+    type: json
+    content: |-
+      {
+        "productId": "{{productId}}",
+        "quantity": 1,
+        "name": "Andi Saputra",
+        "email": "andi@example.com",
+        "phone": "+628123456789",
+        "message": "Mohon informasi detail produk dan penawaran harga dari tim sales."
+      }
+response:
+  statusCode: 201
+  statusText: 'Created'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "message": "Request completed successfully",
+        "data": {
+          "id": "01936c8e-7f2a-7000-8000-000000000001",
+          "product": {
+            "productId": "01936c8e-7f2a-7000-8000-000000000001",
+            "name": "Tsuzumi TDG 10000S",
+            "slug": "tsuzumi-tdg-10000s",
+            "sku": "TSZ-TDG10000S",
+            "quantity": 2,
+            "unitPriceIdr": 25000000,
+            "lineTotalIdr": 50000000,
+            "requiresQuote": false,
+            "specs": {
+              "rated_power_kva": 30,
+              "voltage": "380V"
+            },
+            "customSpecs": [
+              {
+                "label": "example",
+                "value": "example",
+                "unit": "example"
+              }
+            ],
+            "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp"
+          },
+          "estimatedTotalIdr": 25000000,
+          "status": "new",
+          "createdAt": "2026-12-08T08:00:00.000Z"
+        }
+      }
+order: 1000
