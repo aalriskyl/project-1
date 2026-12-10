@@ -13,17 +13,19 @@ import {
   type BulkUpdateInquiriesBody,
   type CreateAdminInquiryBody,
   type CreateInquiryBody,
-  type CreateSalesInquiryBody,
   type Inquiry,
   type InquiryItem,
   InquiryLocationSchema,
   type ListAdminInquiriesQuery,
   InquiryStatusSchema,
   type InquiryReceipt,
-  type SalesInquiryReceipt,
-  type UpdateInquiryStatusBody,
+  type UpdateAdminInquiryBody,
 } from '@/modules/inquiries/inquiries.schema.ts';
-import type { CreateInquiryRecord, InquiriesRepository } from '@/types/inquiries.types.ts';
+import type {
+  CreateInquiryRecord,
+  InquiriesRepository,
+  UpdateInquiryRecord,
+} from '@/types/inquiries.types.ts';
 
 import type { AuthUser } from '@/types/app.ts';
 import type { ProductsRepository } from '@/types/products.types.ts';
@@ -39,11 +41,7 @@ export interface InquiriesServiceDependencies {
 }
 
 export interface InquiriesService {
-  submit(body: CreateInquiryBody, idempotencyKey: string): Promise<InquiryReceipt>;
-  submitSalesInquiry(
-    body: CreateSalesInquiryBody,
-    idempotencyKey?: string,
-  ): Promise<SalesInquiryReceipt>;
+  submit(body: CreateInquiryBody, idempotencyKey?: string): Promise<InquiryReceipt>;
   createAdmin(
     actor: AuthUser,
     body: CreateAdminInquiryBody,
@@ -51,7 +49,7 @@ export interface InquiriesService {
   ): Promise<Inquiry>;
   listAdmin(actor: AuthUser, query: ListAdminInquiriesQuery): Promise<CursorPage<Inquiry>>;
   getAdminById(actor: AuthUser, id: string): Promise<Inquiry>;
-  updateStatus(actor: AuthUser, id: string, input: UpdateInquiryStatusBody): Promise<Inquiry>;
+  updateAdmin(actor: AuthUser, id: string, input: UpdateAdminInquiryBody): Promise<Inquiry>;
   deleteById(actor: AuthUser, id: string): Promise<void>;
   bulkUpdateStatus(actor: AuthUser, input: BulkUpdateInquiriesBody): Promise<BulkUpdateResult>;
   bulkDelete(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult>;
@@ -119,7 +117,10 @@ export function serializeInquiryReceipt(row: InquiryRow): InquiryReceipt {
     inquiryNumber: row.inquiryNumber,
     productId: row.productId,
     items,
-    location: parsedLocation,
+    pic: {
+      salesName: row.salesName,
+      location: parsedLocation,
+    },
     estimatedTotalIdr,
     status: InquiryStatusSchema.parse(row.status),
     createdAt: row.createdAt.toISOString(),
@@ -129,7 +130,6 @@ export function serializeInquiryReceipt(row: InquiryRow): InquiryReceipt {
 export function serializeInquiry(row: InquiryRow): Inquiry {
   return {
     ...serializeInquiryReceipt(row),
-    salesName: row.salesName,
     name: row.name,
     email: row.email,
     phone: row.phone,
@@ -188,7 +188,8 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       `Name: ${record.name}`,
       `Email: ${record.email}`,
       `Phone: ${record.phone ?? '-'}`,
-      `Location: ${record.location ?? '-'}`,
+      `PIC Sales: ${record.salesName ?? '-'}`,
+      `PIC Location: ${record.location ?? '-'}`,
       ...itemsLines,
       '',
       record.message,
@@ -284,6 +285,12 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
 
   return {
     async submit(body, idempotencyKey) {
+      const resolvedKey = idempotencyKey ?? `rfq-${generateId()}`;
+      const resolvedMessage =
+        body.message !== undefined && body.message.length > 0
+          ? body.message
+          : 'Permintaan informasi produk dan penawaran harga kepada tim sales.';
+
       const requestedItems =
         body.items !== undefined && body.items.length > 0
           ? body.items.map((item) => ({ productId: item.productId, quantity: item.quantity }))
@@ -293,31 +300,37 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
 
       const primaryProductId = requestedItems[0]?.productId ?? null;
 
+      const picLocation = body.pic?.location ?? null;
+      const picSalesName = body.pic?.salesName ?? null;
+
       const fingerprint = hashTokenSha256(
         JSON.stringify({
           name: body.name,
           email: body.email.toLowerCase(),
           phone: body.phone ?? null,
-          location: body.location ?? null,
-          message: body.message,
+          location: picLocation,
+          salesName: picSalesName,
+          message: resolvedMessage,
           productId: primaryProductId,
           items: requestedItems,
         }),
       );
-      const existing = await deps.inquiriesRepo.findByIdempotencyKey(idempotencyKey);
-      if (existing !== null) {
-        if (existing.requestFingerprint !== fingerprint) {
-          throw new ConflictError(
-            'Idempotency-Key was already used with a different request body',
-            'CONFLICT',
-          );
+      if (idempotencyKey !== undefined) {
+        const existing = await deps.inquiriesRepo.findByIdempotencyKey(resolvedKey);
+        if (existing !== null) {
+          if (existing.requestFingerprint !== fingerprint) {
+            throw new ConflictError(
+              'Idempotency-Key was already used with a different request body',
+              'CONFLICT',
+            );
+          }
+          return serializeInquiryReceipt(existing);
         }
-        return serializeInquiryReceipt(existing);
       }
 
       const { itemSnapshots } = await snapshotRequestedProducts(body);
       const id = generateId();
-      const sanitizedMessage = sanitizeMarkdown(body.message);
+      const sanitizedMessage = sanitizeMarkdown(resolvedMessage);
       const normalizedEmail = body.email.toLowerCase();
 
       const created = await persistInquiryWithRetry({
@@ -331,11 +344,11 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
           name: body.name,
           email: normalizedEmail,
           phone: body.phone ?? null,
-          location: body.location ?? null,
-          salesName: null,
+          location: picLocation,
+          salesName: picSalesName,
           message: sanitizedMessage,
           status: 'new',
-          idempotencyKey,
+          idempotencyKey: resolvedKey,
           requestFingerprint: fingerprint,
         }),
       });
@@ -350,44 +363,10 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       return serializeInquiryReceipt(created);
     },
 
-    async submitSalesInquiry(body, idempotencyKey) {
-      const resolvedKey = idempotencyKey ?? `sales-${generateId()}`;
-      const message =
-        body.message !== undefined && body.message.length > 0
-          ? body.message
-          : 'Permintaan informasi produk dan penawaran harga kepada tim sales.';
-
-      const receipt = await this.submit(
-        {
-          items: [{ productId: body.productId, quantity: body.quantity }],
-          name: body.name,
-          email: body.email,
-          phone: body.phone,
-          location: body.location,
-          message,
-        },
-        resolvedKey,
-      );
-
-      const product = receipt.items[0];
-      if (product === undefined) {
-        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
-      }
-
-      return {
-        id: receipt.id,
-        inquiryNumber: receipt.inquiryNumber,
-        product,
-        location: receipt.location,
-        estimatedTotalIdr: receipt.estimatedTotalIdr,
-        status: receipt.status,
-        createdAt: receipt.createdAt,
-      };
-    },
-
     async createAdmin(actor, body, idempotencyKey) {
       assertAdminUser(actor);
       const resolvedSalesName = (
+        body.pic?.salesName ??
         body.salesName ??
         (deps.resolveAdminDisplayName !== undefined
           ? await deps.resolveAdminDisplayName(actor)
@@ -395,6 +374,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         actor.email?.split('@')[0] ??
         'Admin'
       ).trim();
+      const resolvedLocation = body.pic?.location ?? body.location ?? null;
 
       const resolvedKey = idempotencyKey ?? `admin-${generateId()}`;
       const { primaryProductId, requestedItems, itemSnapshots } =
@@ -409,7 +389,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
           name: body.name,
           email: body.email.toLowerCase(),
           phone: body.phone ?? null,
-          location: body.location ?? null,
+          location: resolvedLocation,
           message: body.message,
           productId: primaryProductId,
           items: requestedItems,
@@ -441,7 +421,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
           name: body.name,
           email: body.email.toLowerCase(),
           phone: body.phone ?? null,
-          location: body.location ?? null,
+          location: resolvedLocation,
           salesName: resolvedSalesName,
           message: sanitizeMarkdown(body.message),
           status,
@@ -464,6 +444,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       const filter = {
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.location !== undefined ? { location: query.location } : {}),
+        ...(query.salesName !== undefined ? { salesName: query.salesName } : {}),
         ...(query.productId !== undefined ? { productId: query.productId } : {}),
         ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
         ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),
@@ -485,9 +466,36 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       return serializeInquiry(found);
     },
 
-    async updateStatus(actor, id, input) {
+    async updateAdmin(actor, id, input) {
       assertAdminUser(actor);
-      const updated = await deps.inquiriesRepo.updateStatus(id, input.status, new Date());
+      let itemsPatch:
+        { readonly productId: string | null; readonly items: InquiryItemSnapshot[] } | undefined;
+      if (input.items !== undefined) {
+        const snapshotted = await snapshotRequestedProducts({ items: input.items });
+        itemsPatch = {
+          productId: snapshotted.primaryProductId,
+          items: snapshotted.itemSnapshots,
+        };
+      }
+
+      const patch: UpdateInquiryRecord = {
+        ...(itemsPatch !== undefined ? itemsPatch : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.email !== undefined ? { email: input.email.toLowerCase() } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.message !== undefined ? { message: sanitizeMarkdown(input.message) } : {}),
+        ...(input.pic === null
+          ? { salesName: null, location: null }
+          : input.pic !== undefined
+            ? {
+                ...(input.pic.salesName !== undefined ? { salesName: input.pic.salesName } : {}),
+                ...(input.pic.location !== undefined ? { location: input.pic.location } : {}),
+              }
+            : {}),
+      };
+
+      const updated = await deps.inquiriesRepo.updateById(id, patch, new Date());
       if (updated === null) {
         throw new NotFoundError('Inquiry not found', 'RESOURCE_NOT_FOUND');
       }

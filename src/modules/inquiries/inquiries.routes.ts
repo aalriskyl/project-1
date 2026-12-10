@@ -17,14 +17,11 @@ import {
   CreateAdminInquiryBodySchema,
   CreateInquiryBodySchema,
   CreateInquiryHeadersSchema,
-  CreateSalesInquiryBodySchema,
-  CreateSalesInquiryHeadersSchema,
   InquiryDetailEnvelopeSchema,
   InquiryEnvelopeSchema,
   InquiryCursorPageSchema,
   ListAdminInquiriesQuerySchema,
-  SalesInquiryEnvelopeSchema,
-  UpdateInquiryStatusBodySchema,
+  UpdateAdminInquiryBodySchema,
 } from '@/modules/inquiries/inquiries.schema.ts';
 import type { InquiriesService } from '@/modules/inquiries/inquiries.service.ts';
 import type { AppEnv } from '@/types/app.ts';
@@ -33,9 +30,9 @@ const createInquiryRoute = createRoute({
   method: 'post',
   path: '/',
   tags: ['Inquiries'],
-  summary: 'Submit a quote / pre-order request',
+  summary: 'Submit a customer-to-business inquiry / RFQ',
   description:
-    'Public RFQ submission. Requires an Idempotency-Key header; retries with the same key return the original receipt.',
+    'Public inquiry / RFQ submission with optional `pic` (`salesName` & branch `location`), multi-product `items` (or `productId`), and optional `Idempotency-Key` header.',
   request: {
     headers: CreateInquiryHeadersSchema,
     body: { required: true, content: { 'application/json': { schema: CreateInquiryBodySchema } } },
@@ -68,58 +65,16 @@ const createInquiryRoute = createRoute({
   },
 });
 
-const createSalesInquiryRoute = createRoute({
-  method: 'post',
-  path: '/sales',
-  tags: ['Inquiries'],
-  summary: 'Submit a customer-to-sales product inquiry',
-  description:
-    'Public customer-to-sales inquiry for a specific product. Requires productId, name, email, and phone; snapshots full product details (specs, SKU, pricing, image), notifies sales via email, and returns the detailed product receipt.',
-  request: {
-    headers: CreateSalesInquiryHeadersSchema,
-    body: {
-      required: true,
-      content: { 'application/json': { schema: CreateSalesInquiryBodySchema } },
-    },
-  },
-  responses: {
-    201: {
-      description: 'Sales inquiry stored with detailed product snapshot',
-      content: { 'application/json': { schema: SalesInquiryEnvelopeSchema } },
-    },
-    400: {
-      description: 'Malformed request payload',
-      content: { 'application/json': { schema: ErrorResponseSchema } },
-    },
-    404: {
-      description: 'Referenced product is not active',
-      content: { 'application/json': { schema: ErrorResponseSchema } },
-    },
-    409: {
-      description: 'Idempotency-Key reused with a different request body',
-      content: { 'application/json': { schema: ErrorResponseSchema } },
-    },
-    422: {
-      description: 'Validation failed',
-      content: { 'application/json': { schema: ErrorResponseSchema } },
-    },
-    429: {
-      description: 'Rate limit exceeded',
-      content: { 'application/json': { schema: ErrorResponseSchema } },
-    },
-  },
-});
-
 const createAdminInquiryRoute = createRoute({
   method: 'post',
   path: '/',
   tags: ['Admin - Inquiries'],
   summary: 'Admin: Create Inquiry',
   description:
-    'Admin creates an inquiry on behalf of sales with `salesName` (defaults to admin displayName), generating `PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]`.',
+    'Admin creates an inquiry on behalf of sales with `pic` (`salesName` defaults to logged-in admin displayName, plus branch `location`), generating `PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]`.',
   security: [{ BearerAuth: [] }],
   request: {
-    headers: CreateSalesInquiryHeadersSchema,
+    headers: CreateInquiryHeadersSchema,
     body: {
       required: true,
       content: { 'application/json': { schema: CreateAdminInquiryBodySchema } },
@@ -227,17 +182,19 @@ const getAdminInquiryByIdRoute = createRoute({
   },
 });
 
-const updateInquiryStatusRoute = createRoute({
+const updateInquiryRoute = createRoute({
   method: 'patch',
   path: '/{id}',
   tags: ['Admin - Inquiries'],
-  summary: 'Admin: Update Inquiry Status',
+  summary: 'Admin: Update Inquiry',
+  description:
+    'Update an inquiry status, PIC (`salesName` / `location`), contact fields, message, or product items.',
   security: [{ BearerAuth: [] }],
   request: {
     params: InquiryIdParamSchema,
     body: {
       required: true,
-      content: { 'application/json': { schema: UpdateInquiryStatusBodySchema } },
+      content: { 'application/json': { schema: UpdateAdminInquiryBodySchema } },
     },
   },
   responses: {
@@ -256,7 +213,7 @@ const updateInquiryStatusRoute = createRoute({
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
     404: {
-      description: 'Inquiry not found',
+      description: 'Inquiry or referenced product not found',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
     422: {
@@ -380,20 +337,11 @@ export function createPublicInquiriesRoutes(
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
   router.use('*', rateLimiter);
-  return router
-    .openapi(createInquiryRoute, async (c) => {
-      const headers = c.req.valid('header');
-      const data = await inquiriesService.submit(c.req.valid('json'), headers['Idempotency-Key']);
-      return c.json(ok(data, 'Inquiry submitted successfully'), 201);
-    })
-    .openapi(createSalesInquiryRoute, async (c) => {
-      const headers = c.req.valid('header');
-      const data = await inquiriesService.submitSalesInquiry(
-        c.req.valid('json'),
-        headers['Idempotency-Key'],
-      );
-      return c.json(ok(data, 'Sales inquiry submitted successfully'), 201);
-    });
+  return router.openapi(createInquiryRoute, async (c) => {
+    const headers = c.req.valid('header');
+    const data = await inquiriesService.submit(c.req.valid('json'), headers['Idempotency-Key']);
+    return c.json(ok(data, 'Inquiry submitted successfully'), 201);
+  });
 }
 
 export function createAdminInquiriesRoutes(
@@ -436,14 +384,14 @@ export function createAdminInquiriesRoutes(
       const data = await inquiriesService.getAdminById(actor, c.req.valid('param').id);
       return c.json(ok(data, 'Inquiry retrieved successfully'), 200);
     })
-    .openapi(updateInquiryStatusRoute, async (c) => {
+    .openapi(updateInquiryRoute, async (c) => {
       const actor = getRequiredUser(c);
-      const data = await inquiriesService.updateStatus(
+      const data = await inquiriesService.updateAdmin(
         actor,
         c.req.valid('param').id,
         c.req.valid('json'),
       );
-      return c.json(ok(data, 'Inquiry status updated'), 200);
+      return c.json(ok(data, 'Inquiry updated'), 200);
     })
     .openapi(deleteAdminInquiryRoute, async (c) => {
       const actor = getRequiredUser(c);

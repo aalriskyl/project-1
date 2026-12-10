@@ -19,9 +19,22 @@ export interface CreateInquiryRecord {
   readonly requestFingerprint: string;
 }
 
+export interface UpdateInquiryRecord {
+  readonly productId?: string | null | undefined;
+  readonly items?: InquiryItemSnapshot[] | undefined;
+  readonly name?: string | undefined;
+  readonly email?: string | undefined;
+  readonly phone?: string | null | undefined;
+  readonly location?: InquiryLocation | null | undefined;
+  readonly salesName?: string | null | undefined;
+  readonly message?: string | undefined;
+  readonly status?: InquiryStatus | undefined;
+}
+
 export interface InquiryListFilter {
   readonly status?: InquiryStatus | undefined;
   readonly location?: InquiryLocation | undefined;
+  readonly salesName?: string | undefined;
   readonly productId?: string | undefined;
   readonly createdFrom?: Date | undefined;
   readonly createdTo?: Date | undefined;
@@ -41,7 +54,7 @@ export interface InquiriesRepository {
     readonly offset: number;
     readonly filter?: InquiryListFilter | undefined;
   }): Promise<{ readonly items: readonly InquiryRow[]; readonly total: number }>;
-  updateStatus(id: string, status: InquiryStatus, now: Date): Promise<InquiryRow | null>;
+  updateById(id: string, patch: UpdateInquiryRecord, now: Date): Promise<InquiryRow | null>;
   bulkUpdateStatus(
     ids: readonly string[],
     status: InquiryStatus,

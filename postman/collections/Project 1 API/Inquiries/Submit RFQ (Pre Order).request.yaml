@@ -23,7 +23,10 @@ body:
       "name": "Andi Saputra",
       "email": "andi@example.com",
       "phone": "+628123456789",
-      "location": "jakarta",
+      "pic": {
+        "salesName": "Andi",
+        "location": "jakarta"
+      },
       "message": "Saya ingin penawaran harga genset 30 kVA untuk proyek industri."
     }
 scripts:

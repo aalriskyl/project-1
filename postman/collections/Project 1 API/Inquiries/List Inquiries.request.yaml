@@ -17,7 +17,11 @@ queryParams:
   - key: location
     value: jakarta
     disabled: true
-    description: Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)
+    description: Filter by PIC branch location (tangerang, jakarta, makassar, surabaya, bekasi)
+  - key: salesName
+    value: Andi
+    disabled: true
+    description: Filter by PIC salesperson name (case-insensitive substring match)
   - key: productId
     value: '{{productId}}'
     disabled: true

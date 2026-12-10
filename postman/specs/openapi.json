@@ -5027,8 +5027,8 @@
         "tags": [
           "Inquiries"
         ],
-        "summary": "Submit a quote / pre-order request",
-        "description": "Public RFQ submission. Requires an Idempotency-Key header; retries with the same key return the original receipt.",
+        "summary": "Submit a customer-to-business inquiry / RFQ",
+        "description": "Public inquiry / RFQ submission with optional `pic` (`salesName` & branch `location`), multi-product `items` (or `productId`), and optional `Idempotency-Key` header.",
         "operationId": "inquiriesPost",
         "parameters": [
           {
@@ -5037,9 +5037,11 @@
               "minLength": 8,
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9._:-]+$",
+              "description": "Optional retry key; repeat requests with the same key return the original receipt.",
               "example": "rfq-01936c8e-7f2a-7000-8000-000000000401"
             },
-            "required": true,
+            "required": false,
+            "description": "Optional retry key; repeat requests with the same key return the original receipt.",
             "name": "Idempotency-Key",
             "in": "header"
           }
@@ -5050,124 +5052,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateInquiryBody"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/inquiries/sales": {
-      "post": {
-        "responses": {
-          "201": {
-            "description": "Sales inquiry stored with detailed product snapshot",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SalesInquiryEnvelope"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed request payload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Referenced product is not active",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Idempotency-Key reused with a different request body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the configured limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit exceeded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Request timed out or a required dependency is unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Inquiries"
-        ],
-        "summary": "Submit a customer-to-sales product inquiry",
-        "description": "Public customer-to-sales inquiry for a specific product. Requires productId, name, email, and phone; snapshots full product details (specs, SKU, pricing, image), notifies sales via email, and returns the detailed product receipt.",
-        "operationId": "inquiriesPostSales",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9._:-]+$",
-              "description": "Optional idempotency key; retries with the same key return the original receipt.",
-              "example": "sales-01936c8e-7f2a-7000-8000-000000000402"
-            },
-            "required": false,
-            "description": "Optional idempotency key; retries with the same key return the original receipt.",
-            "name": "Idempotency-Key",
-            "in": "header"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateSalesInquiryBody"
               }
             }
           }
@@ -11300,7 +11184,7 @@
           "Admin - Inquiries"
         ],
         "summary": "Admin: Create Inquiry",
-        "description": "Admin creates an inquiry on behalf of sales with `salesName` (defaults to admin displayName), generating `PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]`.",
+        "description": "Admin creates an inquiry on behalf of sales with `pic` (`salesName` defaults to logged-in admin displayName, plus branch `location`), generating `PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]`.",
         "operationId": "admininquiriesPost",
         "parameters": [
           {
@@ -11309,11 +11193,11 @@
               "minLength": 8,
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9._:-]+$",
-              "description": "Optional idempotency key; retries with the same key return the original receipt.",
-              "example": "sales-01936c8e-7f2a-7000-8000-000000000402"
+              "description": "Optional retry key; repeat requests with the same key return the original receipt.",
+              "example": "rfq-01936c8e-7f2a-7000-8000-000000000401"
             },
             "required": false,
-            "description": "Optional idempotency key; retries with the same key return the original receipt.",
+            "description": "Optional retry key; repeat requests with the same key return the original receipt.",
             "name": "Idempotency-Key",
             "in": "header"
           }
@@ -11476,13 +11360,26 @@
                   "$ref": "#/components/schemas/InquiryLocation"
                 },
                 {
-                  "description": "Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
+                  "description": "Filter by PIC branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
                 }
               ]
             },
             "required": false,
-            "description": "Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)",
+            "description": "Filter by PIC branch location (tangerang, jakarta, makassar, surabaya, bekasi)",
             "name": "location",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Filter by PIC salesperson name (case-insensitive substring match)",
+              "example": "Andi"
+            },
+            "required": false,
+            "description": "Filter by PIC salesperson name (case-insensitive substring match)",
+            "name": "salesName",
             "in": "query"
           },
           {
@@ -11873,7 +11770,7 @@
             }
           },
           "404": {
-            "description": "Inquiry not found",
+            "description": "Inquiry or referenced product not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -11931,7 +11828,8 @@
         "tags": [
           "Admin - Inquiries"
         ],
-        "summary": "Admin: Update Inquiry Status",
+        "summary": "Admin: Update Inquiry",
+        "description": "Update an inquiry status, PIC (`salesName` / `location`), contact fields, message, or product items.",
         "operationId": "admininquiriesPatchId",
         "parameters": [
           {
@@ -11949,7 +11847,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateInquiryStatusBody"
+                "$ref": "#/components/schemas/UpdateAdminInquiryBody"
               }
             }
           }
@@ -20827,8 +20725,8 @@
               "$ref": "#/components/schemas/InquiryItem"
             }
           },
-          "location": {
-            "$ref": "#/components/schemas/InquiryLocation"
+          "pic": {
+            "$ref": "#/components/schemas/InquiryPic"
           },
           "estimatedTotalIdr": {
             "type": "integer",
@@ -20848,7 +20746,7 @@
           "inquiryNumber",
           "productId",
           "items",
-          "location",
+          "pic",
           "estimatedTotalIdr",
           "status",
           "createdAt"
@@ -20960,6 +20858,25 @@
           "value"
         ]
       },
+      "InquiryPic": {
+        "type": "object",
+        "properties": {
+          "salesName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Andi"
+          },
+          "location": {
+            "$ref": "#/components/schemas/InquiryLocation"
+          }
+        },
+        "required": [
+          "salesName",
+          "location"
+        ]
+      },
       "InquiryLocation": {
         "type": [
           "string",
@@ -21024,21 +20941,39 @@
             "maxLength": 40,
             "pattern": "^[0-9+()\\- ]+$"
           },
-          "location": {
+          "pic": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
-            "enum": [
-              "tangerang",
-              "jakarta",
-              "makassar",
-              "surabaya",
-              "bekasi",
-              null
+            "properties": {
+              "salesName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 2,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9 ._-]+$",
+                "description": "PIC / salesperson name",
+                "example": "Andi"
+              },
+              "location": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/InquiryLocation"
+                  },
+                  {
+                    "description": "Target branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "location"
             ],
-            "description": "Target branch location for this inquiry (tangerang, jakarta, makassar, surabaya, bekasi)",
-            "example": "jakarta"
+            "additionalProperties": false,
+            "description": "Person-in-charge target containing salesName (optional) and branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
           },
           "message": {
             "type": "string",
@@ -21049,8 +20984,7 @@
         },
         "required": [
           "name",
-          "email",
-          "message"
+          "email"
         ],
         "additionalProperties": false
       },
@@ -21072,129 +21006,6 @@
         },
         "required": [
           "productId"
-        ],
-        "additionalProperties": false
-      },
-      "SalesInquiryEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "enum": [
-              true
-            ]
-          },
-          "message": {
-            "type": "string",
-            "deprecated": true,
-            "description": "Human-readable summary; prefer the HTTP status"
-          },
-          "data": {
-            "$ref": "#/components/schemas/SalesInquiryReceipt"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ]
-      },
-      "SalesInquiryReceipt": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "inquiryNumber": {
-            "type": "string",
-            "example": "PEN-10122026-4821"
-          },
-          "product": {
-            "$ref": "#/components/schemas/InquiryItem"
-          },
-          "location": {
-            "$ref": "#/components/schemas/InquiryLocation"
-          },
-          "estimatedTotalIdr": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 25000000
-          },
-          "status": {
-            "$ref": "#/components/schemas/InquiryStatus"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "inquiryNumber",
-          "product",
-          "location",
-          "estimatedTotalIdr",
-          "status",
-          "createdAt"
-        ]
-      },
-      "CreateSalesInquiryBody": {
-        "type": "object",
-        "properties": {
-          "productId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Active product UUIDv7 the customer is inquiring about",
-            "example": "01936c8e-7f2a-7000-8000-000000000201"
-          },
-          "quantity": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 10000,
-            "default": 1,
-            "example": 1
-          },
-          "name": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 120,
-            "example": "Budi Santoso"
-          },
-          "email": {
-            "type": "string",
-            "maxLength": 254,
-            "format": "email",
-            "example": "budi@company.co.id"
-          },
-          "phone": {
-            "type": "string",
-            "minLength": 6,
-            "maxLength": 40,
-            "pattern": "^[0-9+()\\- ]+$",
-            "example": "+6281234567890"
-          },
-          "location": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/InquiryLocation"
-              },
-              {
-                "description": "Required target branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
-              }
-            ]
-          },
-          "message": {
-            "type": "string",
-            "maxLength": 5000,
-            "example": "Mohon info harga dan ketersediaan unit."
-          }
-        },
-        "required": [
-          "productId",
-          "name",
-          "email",
-          "phone",
-          "location"
         ],
         "additionalProperties": false
       },
@@ -23300,13 +23111,6 @@
                 "type": "string",
                 "example": "PEN-ANDI-10122026-4821"
               },
-              "salesName": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "example": "Andi"
-              },
               "name": {
                 "type": "string"
               },
@@ -23329,7 +23133,6 @@
               }
             },
             "required": [
-              "salesName",
               "name",
               "email",
               "phone",
@@ -23378,6 +23181,40 @@
             "maxLength": 40,
             "pattern": "^[0-9+()\\- ]+$"
           },
+          "pic": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "salesName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 2,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9 ._-]+$",
+                "description": "PIC / salesperson name",
+                "example": "Andi"
+              },
+              "location": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/InquiryLocation"
+                  },
+                  {
+                    "description": "Target branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "location"
+            ],
+            "additionalProperties": false,
+            "description": "Person-in-charge target containing salesName (defaults to logged-in admin displayName) and branch location"
+          },
           "location": {
             "type": [
               "string",
@@ -23391,16 +23228,18 @@
               "bekasi",
               null
             ],
-            "description": "Target branch location (tangerang, jakarta, makassar, surabaya, bekasi)",
-            "example": "jakarta"
+            "description": "Legacy flat location shortcut. Prefer `pic.location`.",
+            "example": "jakarta",
+            "deprecated": true
           },
           "salesName": {
             "type": "string",
             "minLength": 2,
             "maxLength": 64,
             "pattern": "^[A-Za-z0-9 ._-]+$",
-            "description": "Salesperson name embedded in PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]. Defaults to logged-in admin displayName.",
-            "example": "Andi"
+            "description": "Legacy flat salesName shortcut. Prefer `pic.salesName`. Defaults to logged-in admin displayName.",
+            "example": "Andi",
+            "deprecated": true
           },
           "status": {
             "allOf": [
@@ -23531,6 +23370,70 @@
         "required": [
           "status"
         ],
+        "additionalProperties": false
+      },
+      "UpdateAdminInquiryBody": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/InquiryStatus"
+          },
+          "pic": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "salesName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 2,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9 ._-]+$",
+                "description": "PIC / salesperson name",
+                "example": "Andi"
+              },
+              "location": {
+                "$ref": "#/components/schemas/InquiryLocation"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Update PIC salesName and/or branch location (or null to clear both)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "pattern": "^[0-9+()\\- ]+$"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 5000
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateInquiryItem"
+            },
+            "maxItems": 50,
+            "description": "Replace requested products and quantities (re-snapshots active products server-side)"
+          }
+        },
         "additionalProperties": false
       },
       "CompletedUploadEnvelope": {

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { mailOutbox } from '@/db/schema/mail-outbox.ts';
 import { inquiries } from '@/db/schema/inquiries.ts';
@@ -18,6 +18,10 @@ export function createInquiriesRepository(db: Database): InquiriesRepository {
     });
     if (filter?.status !== undefined) clauses.push(eq(inquiries.status, filter.status));
     if (filter?.location !== undefined) clauses.push(eq(inquiries.location, filter.location));
+    if (filter?.salesName !== undefined) {
+      const escaped = filter.salesName.replace(/[%_\\]/g, '\\$&');
+      clauses.push(ilike(inquiries.salesName, `%${escaped}%`));
+    }
     if (filter?.productId !== undefined) {
       const productFilter = or(
         eq(inquiries.productId, filter.productId),
@@ -89,10 +93,10 @@ export function createInquiriesRepository(db: Database): InquiriesRepository {
       return { items, total: countRows[0]?.total ?? 0 };
     },
 
-    async updateStatus(id, status, now) {
+    async updateById(id, patch, now) {
       const [updated] = await db
         .update(inquiries)
-        .set({ status, updatedAt: now })
+        .set({ ...patch, updatedAt: now })
         .where(eq(inquiries.id, id))
         .returning();
       return updated ?? null;

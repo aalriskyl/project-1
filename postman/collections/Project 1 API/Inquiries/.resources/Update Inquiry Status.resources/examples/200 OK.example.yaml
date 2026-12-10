@@ -10,7 +10,11 @@ request:
     type: json
     content: |-
       {
-        "status": "contacted"
+        "status": "contacted",
+        "pic": {
+          "salesName": "Dewi",
+          "location": "surabaya"
+        }
       }
 response:
   statusCode: 200
@@ -46,11 +50,13 @@ response:
               "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp"
             }
           ],
-          "location": "jakarta",
+          "pic": {
+            "salesName": "Andi",
+            "location": "jakarta"
+          },
           "estimatedTotalIdr": 50000000,
           "status": "new",
           "createdAt": "2026-12-08T08:00:00.000Z",
-          "salesName": "Andi",
           "name": "example",
           "email": "user@tsuzumijapan.com",
           "phone": "+6281234567890",

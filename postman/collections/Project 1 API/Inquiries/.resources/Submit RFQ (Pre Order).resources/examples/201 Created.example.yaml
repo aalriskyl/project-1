@@ -21,7 +21,10 @@ request:
         "name": "Andi Saputra",
         "email": "andi@example.com",
         "phone": "+628123456789",
-        "location": "jakarta",
+        "pic": {
+          "salesName": "Andi",
+          "location": "jakarta"
+        },
         "message": "Saya ingin penawaran harga genset 30 kVA untuk proyek industri."
       }
 response:
@@ -64,7 +67,10 @@ response:
               "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp"
             }
           ],
-          "location": "jakarta",
+          "pic": {
+            "salesName": "Andi",
+            "location": "jakarta"
+          },
           "estimatedTotalIdr": 50000000,
           "status": "new",
           "createdAt": "2026-12-08T08:00:00.000Z"

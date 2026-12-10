@@ -55,10 +55,10 @@ class InMemoryInquiriesRepo implements InquiriesRepository {
     return Promise.resolve({ items: rows.slice(offset, offset + limit), total: rows.length });
   }
 
-  updateStatus(id: string, status: InquiryRow['status'], now: Date) {
+  updateById(id: string, patch: Parameters<InquiriesRepository['updateById']>[1], now: Date) {
     const existing = this.rows.get(id);
     if (existing === undefined) return Promise.resolve(null);
-    const updated = { ...existing, status, updatedAt: now };
+    const updated: InquiryRow = { ...existing, ...patch, updatedAt: now };
     this.rows.set(id, updated);
     return Promise.resolve(updated);
   }

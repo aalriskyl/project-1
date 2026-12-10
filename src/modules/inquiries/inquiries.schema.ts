@@ -27,6 +27,46 @@ export const InquiryLocationSchema = z.enum(INQUIRY_LOCATIONS).openapi('InquiryL
   example: 'jakarta',
 });
 
+export const InquirySalesNameSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(64)
+  .regex(/^[A-Za-z0-9 ._-]+$/, 'salesName may only contain letters, digits, spaces, ., _, -')
+  .openapi({
+    description: 'PIC / salesperson name',
+    example: 'Andi',
+  });
+
+export const InquiryPicInputSchema = z
+  .strictObject({
+    salesName: InquirySalesNameSchema.nullable().optional(),
+    location: InquiryLocationSchema.openapi({
+      description: 'Target branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
+      example: 'jakarta',
+    }),
+  })
+  .openapi('InquiryPicInput');
+
+export const InquiryPicPatchSchema = z
+  .strictObject({
+    salesName: InquirySalesNameSchema.nullable().optional(),
+    location: InquiryLocationSchema.nullable().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Provide salesName and/or location when updating pic',
+  })
+  .openapi('InquiryPicPatch');
+
+export const InquiryPicSchema = z
+  .object({
+    salesName: z.string().nullable().openapi({ example: 'Andi' }),
+    location: InquiryLocationSchema.nullable().openapi({ example: 'jakarta' }),
+  })
+  .openapi('InquiryPic');
+
+export type InquiryPic = z.infer<typeof InquiryPicSchema>;
+
 export const IdempotencyKeyHeaderSchema = z
   .string()
   .trim()
@@ -36,23 +76,14 @@ export const IdempotencyKeyHeaderSchema = z
 
 export const CreateInquiryHeadersSchema = z
   .object({
-    'Idempotency-Key': IdempotencyKeyHeaderSchema.openapi({
+    'Idempotency-Key': IdempotencyKeyHeaderSchema.optional().openapi({
       param: { name: 'Idempotency-Key', in: 'header' },
+      description:
+        'Optional retry key; repeat requests with the same key return the original receipt.',
       example: 'rfq-01936c8e-7f2a-7000-8000-000000000401',
     }),
   })
   .openapi('CreateInquiryHeaders');
-
-export const CreateSalesInquiryHeadersSchema = z
-  .object({
-    'Idempotency-Key': IdempotencyKeyHeaderSchema.optional().openapi({
-      param: { name: 'Idempotency-Key', in: 'header' },
-      description:
-        'Optional idempotency key; retries with the same key return the original receipt.',
-      example: 'sales-01936c8e-7f2a-7000-8000-000000000402',
-    }),
-  })
-  .openapi('CreateSalesInquiryHeaders');
 
 export const CreateInquiryItemSchema = z
   .strictObject({
@@ -143,16 +174,16 @@ export const CreateInquiryBodySchema = z
       .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
       .nullable()
       .optional(),
-    location: InquiryLocationSchema.nullable().optional().openapi({
+    pic: InquiryPicInputSchema.nullable().optional().openapi({
       description:
-        'Target branch location for this inquiry (tangerang, jakarta, makassar, surabaya, bekasi)',
-      example: 'jakarta',
+        'Person-in-charge target containing salesName (optional) and branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
     }),
     message: z
       .string()
       .trim()
       .min(10)
       .max(5_000)
+      .optional()
       .openapi({ example: 'Saya ingin penawaran harga untuk genset 30 kVA.' }),
   })
   .superRefine(validateInquiryItems)
@@ -178,22 +209,21 @@ export const CreateAdminInquiryBodySchema = z
       .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
       .nullable()
       .optional(),
+    pic: InquiryPicInputSchema.nullable().optional().openapi({
+      description:
+        'Person-in-charge target containing salesName (defaults to logged-in admin displayName) and branch location',
+    }),
     location: InquiryLocationSchema.nullable().optional().openapi({
-      description: 'Target branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
+      deprecated: true,
+      description: 'Legacy flat location shortcut. Prefer `pic.location`.',
       example: 'jakarta',
     }),
-    salesName: z
-      .string()
-      .trim()
-      .min(2)
-      .max(64)
-      .regex(/^[A-Za-z0-9 ._-]+$/, 'salesName may only contain letters, digits, spaces, ., _, -')
-      .optional()
-      .openapi({
-        description:
-          'Salesperson name embedded in PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]. Defaults to logged-in admin displayName.',
-        example: 'Andi',
-      }),
+    salesName: InquirySalesNameSchema.optional().openapi({
+      deprecated: true,
+      description:
+        'Legacy flat salesName shortcut. Prefer `pic.salesName`. Defaults to logged-in admin displayName.',
+      example: 'Andi',
+    }),
     status: InquiryStatusSchema.optional().openapi({
       description: 'Initial inquiry status (defaults to "new")',
       example: 'new',
@@ -210,57 +240,6 @@ export const CreateAdminInquiryBodySchema = z
 
 export type CreateAdminInquiryBody = z.infer<typeof CreateAdminInquiryBodySchema>;
 
-export const CreateSalesInquiryBodySchema = z
-  .strictObject({
-    productId: z.uuid().openapi({
-      description: 'Active product UUIDv7 the customer is inquiring about',
-      example: '01936c8e-7f2a-7000-8000-000000000201',
-    }),
-    quantity: z.number().int().min(1).max(10_000).default(1).openapi({ example: 1 }),
-    name: z.string().trim().min(2).max(120).openapi({ example: 'Budi Santoso' }),
-    email: z.email().max(254).openapi({ example: 'budi@company.co.id' }),
-    phone: z
-      .string()
-      .trim()
-      .min(6)
-      .max(40)
-      .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
-      .openapi({ example: '+6281234567890' }),
-    location: InquiryLocationSchema.openapi({
-      description:
-        'Required target branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
-      example: 'jakarta',
-    }),
-    message: z
-      .string()
-      .trim()
-      .max(5_000)
-      .optional()
-      .openapi({ example: 'Mohon info harga dan ketersediaan unit.' }),
-  })
-  .openapi('CreateSalesInquiryBody');
-
-export type CreateSalesInquiryBody = z.infer<typeof CreateSalesInquiryBodySchema>;
-
-export const SalesInquiryReceiptSchema = z
-  .object({
-    id: z.uuid(),
-    inquiryNumber: z.string().openapi({ example: 'PEN-10122026-4821' }),
-    product: InquiryItemSchema,
-    location: InquiryLocationSchema.nullable(),
-    estimatedTotalIdr: z.number().int().nonnegative().openapi({ example: 25_000_000 }),
-    status: InquiryStatusSchema,
-    createdAt: z.iso.datetime(),
-  })
-  .openapi('SalesInquiryReceipt');
-
-export type SalesInquiryReceipt = z.infer<typeof SalesInquiryReceiptSchema>;
-
-export const SalesInquiryEnvelopeSchema = createSuccessEnvelopeSchema(
-  SalesInquiryReceiptSchema,
-  'SalesInquiryEnvelope',
-);
-
 /**
  * The public receipt deliberately omits contact details and echoing the message.
  */
@@ -270,7 +249,7 @@ export const InquiryReceiptSchema = z
     inquiryNumber: z.string().openapi({ example: 'PEN-10122026-4821' }),
     productId: z.uuid().nullable(),
     items: z.array(InquiryItemSchema),
-    location: InquiryLocationSchema.nullable(),
+    pic: InquiryPicSchema,
     estimatedTotalIdr: z.number().int().nonnegative().openapi({ example: 50_000_000 }),
     status: InquiryStatusSchema,
     createdAt: z.iso.datetime(),
@@ -281,7 +260,6 @@ export type InquiryReceipt = z.infer<typeof InquiryReceiptSchema>;
 
 export const InquirySchema = InquiryReceiptSchema.extend({
   inquiryNumber: z.string().openapi({ example: 'PEN-ANDI-10122026-4821' }),
-  salesName: z.string().nullable().openapi({ example: 'Andi' }),
   name: z.string(),
   email: z.email(),
   phone: z.string().nullable(),
@@ -310,8 +288,19 @@ export const ListAdminInquiriesQuerySchema = AdminPaginationQuerySchema.extend({
   }),
   location: InquiryLocationSchema.optional().openapi({
     param: { name: 'location', in: 'query' },
-    description: 'Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
+    description: 'Filter by PIC branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
   }),
+  salesName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .optional()
+    .openapi({
+      param: { name: 'salesName', in: 'query' },
+      description: 'Filter by PIC salesperson name (case-insensitive substring match)',
+      example: 'Andi',
+    }),
   productId: z
     .uuid()
     .optional()
@@ -327,6 +316,41 @@ export const UpdateInquiryStatusBodySchema = z
   .openapi('UpdateInquiryStatusBody');
 
 export type UpdateInquiryStatusBody = z.infer<typeof UpdateInquiryStatusBodySchema>;
+
+export const UpdateAdminInquiryBodySchema = z
+  .strictObject({
+    status: InquiryStatusSchema.optional(),
+    pic: InquiryPicPatchSchema.nullable().optional().openapi({
+      description: 'Update PIC salesName and/or branch location (or null to clear both)',
+    }),
+    name: z.string().trim().min(2).max(120).optional(),
+    email: z.email().max(254).optional(),
+    phone: z
+      .string()
+      .trim()
+      .max(40)
+      .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
+      .nullable()
+      .optional(),
+    message: z.string().trim().min(10).max(5_000).optional(),
+    items: z.array(CreateInquiryItemSchema).max(50).optional().openapi({
+      description:
+        'Replace requested products and quantities (re-snapshots active products server-side)',
+    }),
+  })
+  .superRefine((data, ctx) => {
+    if (Object.keys(data).length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [],
+        message: 'At least one field must be provided',
+      });
+    }
+    validateInquiryItems({ items: data.items }, ctx);
+  })
+  .openapi('UpdateAdminInquiryBody');
+
+export type UpdateAdminInquiryBody = z.infer<typeof UpdateAdminInquiryBodySchema>;
 
 export const BulkUpdateInquiriesBodySchema = createBulkUpdateBodySchema(
   UpdateInquiryStatusBodySchema,

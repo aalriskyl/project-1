@@ -21,8 +21,10 @@ body:
       "name": "PT Konstruksi Jaya",
       "email": "procurement@konstruksi.co.id",
       "phone": "+6281234567890",
-      "location": "jakarta",
-      "salesName": "Andi",
+      "pic": {
+        "salesName": "Andi",
+        "location": "jakarta"
+      },
       "message": "Penawaran resmi genset 30 kVA dibuat langsung oleh tim sales."
     }
 scripts:
@@ -35,7 +37,7 @@ scripts:
       pm.test('Returns admin-created inquiry with PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]', () => {
         const json = pm.response.json();
         pm.expect(json.data.id).to.be.a('string');
-        pm.expect(json.data.salesName).to.be.a('string');
+        pm.expect(json.data.pic.salesName).to.be.a('string');
         pm.expect(json.data.inquiryNumber).to.match(/^PEN-[A-Z0-9]+-\d{8}-\d{4}$/);
         pm.environment.set('inquiryId', json.data.id);
         pm.environment.set('inquiryNumber', json.data.inquiryNumber);

@@ -13,7 +13,11 @@ body:
   type: json
   content: |-
     {
-      "status": "contacted"
+      "status": "contacted",
+      "pic": {
+        "salesName": "Dewi",
+        "location": "surabaya"
+      }
     }
 scripts:
   - type: afterResponse
