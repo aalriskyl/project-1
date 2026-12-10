@@ -332,4 +332,110 @@ describe('Asset URL policy & Media orphan sweep (/v1/admin/media/*)', () => {
     });
     expect(unconfiguredRes.status).toBe(503);
   });
+
+  test('enforces per-user daily cap on customer review uploads and stricter rate limit on checkout', async () => {
+    const store = createInMemoryDatastore();
+    const customer = {
+      id: generateId(),
+      email: 'reviewer@tsuzumi.test',
+      role: 'user' as const,
+    };
+    store.seedUser({
+      id: customer.id,
+      email: customer.email,
+      passwordHash: 'hash',
+      displayName: 'Reviewer',
+      role: 'user',
+    });
+    const customerToken = (await signAccessToken(customer)).token;
+
+    const fakeProvider: StorageProvider = {
+      createSignedImageUpload(input) {
+        const objectPath = `${input.folder}/2026/12/${generateId()}.webp`;
+        return Promise.resolve({
+          bucket: 'public-assets',
+          objectPath,
+          uploadUrl: `https://example.supabase.co/storage/v1/upload/sign/public-assets/${objectPath}`,
+          token: 'tok',
+          publicUrl: `https://example.supabase.co/storage/v1/object/public/public-assets/${objectPath}`,
+          contentType: input.contentType,
+          expiresInSec: 7_200,
+          requiredHeaders: { 'Content-Type': input.contentType },
+        });
+      },
+      verifyImageUpload: () => Promise.resolve(),
+      deleteObjects: () => Promise.resolve(),
+    };
+
+    const testApp = createApp({
+      authService: createAuthService(store.authRepo),
+      usersService: createUsersService(store.usersRepo),
+      mediaService: createMediaService(store.mediaRepo, fakeProvider, {
+        maxCustomerReviewUploadsPerDay: 2,
+      }),
+      authRateLimitMax: 2,
+      globalRateLimitMax: 50,
+      checkReadiness: () => Promise.resolve(true),
+    });
+
+    const uploadReq = () =>
+      testApp.request('/v1/media/reviews/upload-url', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${customerToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contentType: 'image/webp',
+          contentLengthBytes: 12_000,
+        }),
+      });
+
+    expect((await uploadReq()).status).toBe(201);
+    expect((await uploadReq()).status).toBe(201);
+
+    // Third request within 24h hits the per-user daily cap (even with a different IP)
+    const cappedRes = await testApp.request(
+      '/v1/media/reviews/upload-url',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${customerToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contentType: 'image/webp',
+          contentLengthBytes: 12_000,
+        }),
+      },
+      { clientIp: '198.51.100.42' },
+    );
+    expect(cappedRes.status).toBe(429);
+    const cappedBody = (await cappedRes.json()) as {
+      errorCode: string;
+      retryAfterSec: number;
+    };
+    expect(cappedBody.errorCode).toBe('RATE_LIMIT_EXCEEDED');
+    expect(cappedBody.retryAfterSec).toBeGreaterThan(0);
+
+    // Checkout uses the dedicated stricter commerceWriteRateLimiter (max = 2)
+    const checkoutReq = () =>
+      testApp.request(
+        '/v1/checkout',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${customerToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({}),
+        },
+        { clientIp: '198.51.100.77' },
+      );
+
+    expect((await checkoutReq()).status).toBe(422);
+    expect((await checkoutReq()).status).toBe(422);
+    const rateLimitedCheckout = await checkoutReq();
+    expect(rateLimitedCheckout.status).toBe(429);
+  });
 });

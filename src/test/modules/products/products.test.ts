@@ -861,7 +861,7 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
   });
 
   test('serves lightweight unpaginated GET /v1/products/select with type, categoryId, and q filters', async () => {
-    const { testApp, adminToken } = await setupApp();
+    const { testApp, adminToken, store } = await setupApp();
     const authHeaders = {
       Authorization: `Bearer ${adminToken}`,
       'Content-Type': 'application/json',
@@ -963,5 +963,14 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
       await (await testApp.request('/v1/products/select?q=filter+oli')).json(),
     ).data;
     expect(byQuery.map((o) => o.id)).toEqual([sp.id]);
+
+    // Spareparts endpoint must hide parent product when its category is deactivated
+    const spBefore = await testApp.request(`/v1/products/${eq.id}/spareparts`);
+    expect(spBefore.status).toBe(200);
+
+    await store.catalogRepo.updateById(rootCat.id, { isActive: false });
+
+    const spAfter = await testApp.request(`/v1/products/${eq.id}/spareparts`);
+    expect(spAfter.status).toBe(404);
   });
 });

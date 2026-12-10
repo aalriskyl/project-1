@@ -893,6 +893,10 @@ export function createProductsService(
       if (existing === null || !isRecordActive(existing)) {
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
       }
+      const schemaInfo = await resolveCategoryWithSchema(existing.categoryId);
+      if (!schemaInfo.isHierarchyActive) {
+        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+      }
 
       const decodedCursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
       const rows = await productsRepo.listSparepartsCursor({

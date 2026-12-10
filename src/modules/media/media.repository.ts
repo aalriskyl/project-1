@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lte, notExists, or } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, isNull, like, lte, notExists, or } from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { mediaReferences, mediaUploads } from '@/db/schema/media-uploads.ts';
 import { lockMediaEntity, lockOrphanSweep } from '@/modules/media/media-attachments.repository.ts';
@@ -16,6 +16,19 @@ export function createMediaRepository(db: Database): MediaRepository {
     async findById(id) {
       const [row] = await db.select().from(mediaUploads).where(eq(mediaUploads.id, id));
       return row ?? null;
+    },
+    async countUserUploadsSince({ userId, objectPathPrefix, since }) {
+      const [row] = await db
+        .select({ total: count() })
+        .from(mediaUploads)
+        .where(
+          and(
+            eq(mediaUploads.uploadedBy, userId),
+            like(mediaUploads.objectPath, `${objectPathPrefix}%`),
+            gte(mediaUploads.createdAt, since),
+          ),
+        );
+      return row?.total ?? 0;
     },
     async markVerified(id, verifiedAt) {
       return db.transaction(async (tx) => {

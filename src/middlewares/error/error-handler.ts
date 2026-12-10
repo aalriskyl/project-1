@@ -72,6 +72,7 @@ export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
         message: err.message,
         errorCode: err.code,
         requestId,
+        ...(err instanceof RateLimitError ? { retryAfterSec: err.retryAfterSec } : {}),
         ...(err.details !== undefined ? { details: [...err.details] } : {}),
       },
       err.statusCode,

@@ -20,10 +20,12 @@ dist
 src/test
 src/db/data
 src/db/seed.ts
+src/db/seed-admin.ts
 src/db/seed-regions.ts
 src/db/seed-tsuzumi.ts
 src/db/seeders
 src/db/refresh.ts
+src/db/delete-non-admin-users.ts
 Dockerfile
 docker-compose.yml
 .dockerignore

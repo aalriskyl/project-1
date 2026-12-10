@@ -315,6 +315,13 @@ export function createApp(deps: AppDependencies = {}) {
     ...(rateLimitStore !== undefined ? { store: rateLimitStore } : {}),
   });
 
+  const commerceWriteRateLimiter = createRateLimiter({
+    windowMs,
+    max: deps.authRateLimitMax ?? env.AUTH_RATE_LIMIT_MAX,
+    keyPrefix: 'commerce-write',
+    ...(rateLimitStore !== undefined ? { store: rateLimitStore } : {}),
+  });
+
   application.use('*', requestIdMiddleware);
   application.use('*', requestLoggerMiddleware);
   application.use(
@@ -414,6 +421,7 @@ export function createApp(deps: AppDependencies = {}) {
     inquiryRateLimiter,
     mediaRateLimiter,
     voucherRateLimiter,
+    commerceWriteRateLimiter,
     inquiryService,
     authMiddleware,
   });

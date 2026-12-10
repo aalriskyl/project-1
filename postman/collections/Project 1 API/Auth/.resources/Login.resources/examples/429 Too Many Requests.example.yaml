@@ -1,0 +1,40 @@
+$kind: http-example
+name: '429 Too Many Requests'
+request:
+  method: POST
+  url: '{{baseUrl}}/v1/auth/login'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+  body:
+    type: json
+    content: |-
+      {
+        "email": "{{adminEmail}}",
+        "password": "{{adminPassword}}"
+      }
+response:
+  statusCode: 429
+  statusText: 'Too Many Requests'
+  headers:
+    - key: 'Content-Type'
+      value: 'application/json'
+    - key: 'Retry-After'
+      value: '60'
+    - key: 'RateLimit-Limit'
+      value: '10'
+    - key: 'RateLimit-Remaining'
+      value: '0'
+    - key: 'RateLimit-Reset'
+      value: '60'
+  body:
+    type: json
+    content: |-
+      {
+        "success": false,
+        "message": "Too many requests",
+        "errorCode": "RATE_LIMIT_EXCEEDED",
+        "requestId": "01936c8e-7f2a-7000-8000-000000000001",
+        "retryAfterSec": 60
+      }
+order: 2000

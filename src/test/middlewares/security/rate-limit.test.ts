@@ -28,7 +28,20 @@ describe('Rate-limit client identity', () => {
       { clientIp: '203.0.113.1' },
     );
     expect(blocked.status).toBe(429);
-    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0);
+    const retryAfterHeader = Number(blocked.headers.get('Retry-After'));
+    expect(retryAfterHeader).toBeGreaterThan(0);
+    const blockedBody = (await blocked.json()) as {
+      success: boolean;
+      message: string;
+      errorCode: string;
+      retryAfterSec: number;
+    };
+    expect(blockedBody).toMatchObject({
+      success: false,
+      message: 'Too many requests',
+      errorCode: 'RATE_LIMIT_EXCEEDED',
+      retryAfterSec: retryAfterHeader,
+    });
     expect((await app.request('/', {}, { clientIp: '203.0.113.2' })).status).toBe(200);
   });
   test('ignores X-Real-IP even from a configured proxy', async () => {

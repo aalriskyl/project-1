@@ -95,6 +95,7 @@ export interface V1RoutesDependencies {
   readonly inquiryRateLimiter: MiddlewareHandler<AppEnv>;
   readonly mediaRateLimiter?: MiddlewareHandler<AppEnv>;
   readonly voucherRateLimiter?: MiddlewareHandler<AppEnv>;
+  readonly commerceWriteRateLimiter?: MiddlewareHandler<AppEnv>;
   readonly inquiryService: InquiriesService;
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
 }
@@ -136,7 +137,10 @@ export function createV1Routes(deps: V1RoutesDependencies) {
         deps.mediaRateLimiter ?? deps.authRateLimiter,
       ),
     )
-    .route('/', createPublicCommerceRoutes(deps.commerceService, authGuard))
+    .route(
+      '/',
+      createPublicCommerceRoutes(deps.commerceService, authGuard, deps.commerceWriteRateLimiter),
+    )
     .route('/', createCommerceWebhookRoutes(deps.commerceService, activePaymentProvider))
     .route('/admin/commerce', createAdminCommerceRoutes(deps.commerceService, authGuard))
     .route('/admin/dashboard', createAdminDashboardRoutes(deps.dashboardService, authGuard))

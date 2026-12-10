@@ -17379,6 +17379,11 @@
             "type": "string",
             "example": "01936c8e-7f2a-7000-8000-000000000001"
           },
+          "retryAfterSec": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "example": 60
+          },
           "details": {
             "type": "array",
             "items": {

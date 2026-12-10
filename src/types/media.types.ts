@@ -12,6 +12,11 @@ export interface CreateMediaUploadRecord {
 export interface MediaRepository {
   recordUpload(input: CreateMediaUploadRecord): Promise<MediaUploadRow>;
   findById(id: string): Promise<MediaUploadRow | null>;
+  countUserUploadsSince(params: {
+    readonly userId: string;
+    readonly objectPathPrefix: string;
+    readonly since: Date;
+  }): Promise<number>;
   markVerified(id: string, verifiedAt: Date): Promise<MediaUploadRow | null>;
   claimOrphans(params: {
     readonly olderThan: Date;

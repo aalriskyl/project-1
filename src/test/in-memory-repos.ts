@@ -2729,6 +2729,19 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     findById(id) {
       return Promise.resolve(mediaUploadsById.get(id) ?? null);
     },
+    countUserUploadsSince({ userId, objectPathPrefix, since }) {
+      let total = 0;
+      for (const row of mediaUploadsById.values()) {
+        if (
+          row.uploadedBy === userId &&
+          row.objectPath.startsWith(objectPathPrefix) &&
+          row.createdAt >= since
+        ) {
+          total += 1;
+        }
+      }
+      return Promise.resolve(total);
+    },
     markVerified(id, verifiedAt) {
       const row = mediaUploadsById.get(id);
       if (!row || row.deletedAt !== null || row.deletingAt !== null) return Promise.resolve(null);

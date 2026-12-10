@@ -3,6 +3,7 @@ import { env } from '@/config/env.ts';
 import {
   ConflictError,
   NotFoundError,
+  RateLimitError,
   ServiceUnavailableError,
   ValidationError,
 } from '@/lib/shared/errors.ts';
@@ -41,10 +42,15 @@ export interface MediaService {
   cleanupOrphans(actor: AuthUser, input: CleanupOrphansBody): Promise<CleanupOrphansResult>;
 }
 
+const REVIEW_UPLOAD_DAILY_CAP = 30;
+const REVIEW_UPLOAD_WINDOW_MS = 24 * 60 * 60 * 1_000;
+
 export function createMediaService(
   mediaRepo: MediaRepository,
   provider: StorageProvider = storageProvider,
+  options: { readonly maxCustomerReviewUploadsPerDay?: number } = {},
 ): MediaService {
+  const maxDailyReviewUploads = options.maxCustomerReviewUploadsPerDay ?? REVIEW_UPLOAD_DAILY_CAP;
   async function issueTrackedUpload(
     actor: AuthUser,
     input: RequestUploadUrlBody,
@@ -116,6 +122,19 @@ export function createMediaService(
       actor: AuthUser,
       input: RequestReviewImageUploadUrlBody,
     ): Promise<SignedUploadResult & { uploadId: string }> {
+      const since = new Date(Date.now() - REVIEW_UPLOAD_WINDOW_MS);
+      const recentCount = await mediaRepo.countUserUploadsSince({
+        userId: actor.id,
+        objectPathPrefix: 'reviews/',
+        since,
+      });
+      if (recentCount >= maxDailyReviewUploads) {
+        throw new RateLimitError(
+          Math.ceil(REVIEW_UPLOAD_WINDOW_MS / 1_000),
+          'Daily review image upload limit exceeded',
+        );
+      }
+
       return issueTrackedUpload(actor, {
         folder: 'reviews',
         contentType: input.contentType,

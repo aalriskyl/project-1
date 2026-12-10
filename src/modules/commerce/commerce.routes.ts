@@ -35,10 +35,15 @@ import {
 export function createPublicCommerceRoutes(
   commerceService: CommerceService,
   authMiddleware: MiddlewareHandler<AppEnv> = requireAuth,
+  writeRateLimiter?: MiddlewareHandler<AppEnv>,
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
   for (const path of ['/cart', '/cart/*', '/checkout', '/orders', '/orders/*']) {
     router.use(path, authMiddleware);
+  }
+  if (writeRateLimiter !== undefined) {
+    router.use('/checkout', writeRateLimiter);
+    router.use('/orders/:id/retry-payment', writeRateLimiter);
   }
 
   const cartRoute = createRoute({

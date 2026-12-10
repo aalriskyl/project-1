@@ -200,6 +200,7 @@ export const ErrorResponseSchema = z
     message: z.string().openapi({ example: 'Request validation failed' }),
     errorCode: z.enum(ERROR_CODES).openapi({ example: 'VALIDATION_ERROR' }),
     requestId: z.string().optional().openapi({ example: '01936c8e-7f2a-7000-8000-000000000001' }),
+    retryAfterSec: z.number().int().positive().optional().openapi({ example: 60 }),
     details: z.array(ValidationIssueSchema).optional(),
   })
   .openapi('ErrorResponse');
