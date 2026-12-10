@@ -853,12 +853,6 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           if (!product.isActive || product.deletedAt !== null) {
             throw new ConflictError('One or more products are unavailable', 'PRODUCT_UNAVAILABLE');
           }
-          if (product.requiresQuote) {
-            throw new ConflictError(
-              'Product pricing or availability changed; please refresh your cart',
-              'CONFLICT',
-            );
-          }
           const quantity = requested.get(product.id) ?? 0;
           if (quantity <= 0 || product.stock < quantity) {
             throw new ConflictError(

@@ -11330,6 +11330,22 @@
           },
           {
             "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/InquiryLocation"
+                },
+                {
+                  "description": "Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)",
+            "name": "location",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "string",
               "format": "uuid"
             },
@@ -20666,6 +20682,9 @@
               "$ref": "#/components/schemas/InquiryItem"
             }
           },
+          "location": {
+            "$ref": "#/components/schemas/InquiryLocation"
+          },
           "estimatedTotalIdr": {
             "type": "integer",
             "minimum": 0,
@@ -20683,6 +20702,7 @@
           "id",
           "productId",
           "items",
+          "location",
           "estimatedTotalIdr",
           "status",
           "createdAt"
@@ -20794,6 +20814,22 @@
           "value"
         ]
       },
+      "InquiryLocation": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "tangerang",
+          "jakarta",
+          "makassar",
+          "surabaya",
+          "bekasi",
+          null
+        ],
+        "description": "Target branch/office location for the inquiry",
+        "example": "jakarta"
+      },
       "InquiryStatus": {
         "type": "string",
         "enum": [
@@ -20841,6 +20877,22 @@
             ],
             "maxLength": 40,
             "pattern": "^[0-9+()\\- ]+$"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tangerang",
+              "jakarta",
+              "makassar",
+              "surabaya",
+              "bekasi",
+              null
+            ],
+            "description": "Target branch location for this inquiry (tangerang, jakarta, makassar, surabaya, bekasi)",
+            "example": "jakarta"
           },
           "message": {
             "type": "string",
@@ -20910,6 +20962,9 @@
           "product": {
             "$ref": "#/components/schemas/InquiryItem"
           },
+          "location": {
+            "$ref": "#/components/schemas/InquiryLocation"
+          },
           "estimatedTotalIdr": {
             "type": "integer",
             "minimum": 0,
@@ -20926,6 +20981,7 @@
         "required": [
           "id",
           "product",
+          "location",
           "estimatedTotalIdr",
           "status",
           "createdAt"
@@ -20966,6 +21022,16 @@
             "pattern": "^[0-9+()\\- ]+$",
             "example": "+6281234567890"
           },
+          "location": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InquiryLocation"
+              },
+              {
+                "description": "Required target branch location (tangerang, jakarta, makassar, surabaya, bekasi)"
+              }
+            ]
+          },
           "message": {
             "type": "string",
             "maxLength": 5000,
@@ -20976,7 +21042,8 @@
           "productId",
           "name",
           "email",
-          "phone"
+          "phone",
+          "location"
         ],
         "additionalProperties": false
       },

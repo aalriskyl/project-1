@@ -14,6 +14,7 @@ import {
   type CreateSalesInquiryBody,
   type Inquiry,
   type InquiryItem,
+  InquiryLocationSchema,
   type ListAdminInquiriesQuery,
   InquiryStatusSchema,
   type InquiryReceipt,
@@ -71,10 +72,12 @@ function serializeInquiryItem(item: InquiryItemSnapshot): InquiryItem {
 export function serializeInquiryReceipt(row: InquiryRow): InquiryReceipt {
   const items = (row.items ?? []).map(serializeInquiryItem);
   const estimatedTotalIdr = items.reduce((sum, item) => sum + item.lineTotalIdr, 0);
+  const parsedLocation = row.location !== null ? InquiryLocationSchema.parse(row.location) : null;
   return {
     id: row.id,
     productId: row.productId,
     items,
+    location: parsedLocation,
     estimatedTotalIdr,
     status: InquiryStatusSchema.parse(row.status),
     createdAt: row.createdAt.toISOString(),
@@ -114,12 +117,13 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
     }
 
     const firstItem = record.items[0];
+    const locationTag = record.location !== null ? `[${record.location.toUpperCase()}] ` : '';
     const subject =
       firstItem === undefined
-        ? 'New RFQ / pre-order request'
+        ? `${locationTag}New RFQ / pre-order request`
         : record.items.length === 1
-          ? `RFQ: ${firstItem.name} (x${firstItem.quantity})`
-          : `RFQ: ${firstItem.name} + ${record.items.length - 1} more item(s)`;
+          ? `${locationTag}RFQ: ${firstItem.name} (x${firstItem.quantity})`
+          : `${locationTag}RFQ: ${firstItem.name} + ${record.items.length - 1} more item(s)`;
 
     const itemsLines =
       record.items.length === 0
@@ -140,6 +144,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       `Name: ${record.name}`,
       `Email: ${record.email}`,
       `Phone: ${record.phone ?? '-'}`,
+      `Location: ${record.location ?? '-'}`,
       ...itemsLines,
       '',
       record.message,
@@ -176,6 +181,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
           name: body.name,
           email: body.email.toLowerCase(),
           phone: body.phone ?? null,
+          location: body.location ?? null,
           message: body.message,
           productId: primaryProductId,
           items: requestedItems,
@@ -230,6 +236,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         name: body.name,
         email: body.email.toLowerCase(),
         phone: body.phone ?? null,
+        location: body.location ?? null,
         message: sanitizeMarkdown(body.message),
         status: 'new',
         idempotencyKey,
@@ -261,6 +268,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
           name: body.name,
           email: body.email,
           phone: body.phone,
+          location: body.location,
           message,
         },
         resolvedKey,
@@ -274,6 +282,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       return {
         id: receipt.id,
         product,
+        location: receipt.location,
         estimatedTotalIdr: receipt.estimatedTotalIdr,
         status: receipt.status,
         createdAt: receipt.createdAt,
@@ -284,6 +293,7 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       assertAdminUser(actor);
       const filter = {
         ...(query.status !== undefined ? { status: query.status } : {}),
+        ...(query.location !== undefined ? { location: query.location } : {}),
         ...(query.productId !== undefined ? { productId: query.productId } : {}),
         ...(query.createdFrom !== undefined ? { createdFrom: query.createdFrom } : {}),
         ...(query.createdTo !== undefined ? { createdTo: query.createdTo } : {}),

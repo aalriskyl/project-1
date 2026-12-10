@@ -19,6 +19,7 @@ body:
       "name": "Andi Saputra",
       "email": "andi@example.com",
       "phone": "+628123456789",
+      "location": "jakarta",
       "message": "Mohon informasi detail produk dan penawaran harga dari tim sales."
     }
 scripts:

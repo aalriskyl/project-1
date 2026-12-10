@@ -17,6 +17,7 @@ request:
         "name": "Andi Saputra",
         "email": "andi@example.com",
         "phone": "+628123456789",
+        "location": "jakarta",
         "message": "Mohon informasi detail produk dan penawaran harga dari tim sales."
       }
 response:
@@ -55,6 +56,7 @@ response:
             ],
             "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp"
           },
+          "location": "jakarta",
           "estimatedTotalIdr": 25000000,
           "status": "new",
           "createdAt": "2026-12-08T08:00:00.000Z"

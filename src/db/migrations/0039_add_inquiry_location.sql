@@ -1,0 +1,3 @@
+ALTER TABLE "inquiries" ADD COLUMN "location" varchar(32);--> statement-breakpoint
+CREATE INDEX "inquiries_location_created_id_idx" ON "inquiries" USING btree ("location","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+ALTER TABLE "inquiries" ADD CONSTRAINT "inquiries_location_chk" CHECK ("inquiries"."location" is null or "inquiries"."location" in ('tangerang', 'jakarta', 'makassar', 'surabaya', 'bekasi'));

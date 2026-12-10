@@ -80,7 +80,8 @@ export const CRUD_ENUMS = {
   ] as const,
   voucherDiscountTypes: ['fixed', 'percentage', 'none'] as const,
   warrantyStatuses: ['active', 'expired', 'voided'] as const,
-  inquiryStatuses: ['new', 'contacted', 'quoted', 'closed'] as const,
+  inquiryStatuses: ['new', 'contacted', 'closed'] as const,
+  inquiryLocations: ['tangerang', 'jakarta', 'makassar', 'surabaya', 'bekasi'] as const,
   seoEntityTypes: ['product', 'category', 'article'] as const,
 } as const;
 

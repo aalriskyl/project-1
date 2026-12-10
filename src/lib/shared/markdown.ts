@@ -113,53 +113,69 @@ function skipLeadingWhitespaceAndControl(input: string, startIndex: number): num
   return idx;
 }
 
+const MAX_IGNORED_LEADING_CHARS = 128;
+
 function isDangerousUriTarget(rawTarget: string): boolean {
   const trimmedStart = skipLeadingWhitespaceAndControl(rawTarget, 0);
-  const sample = rawTarget.slice(trimmedStart, trimmedStart + SCHEME_PREFIX_SCAN_CHARS);
   let normalized = '';
-  for (let i = 0; i < sample.length && normalized.length < 32; i += 1) {
-    const code = sample.charCodeAt(i);
+  let ignoredLeading = 0;
+  for (let i = trimmedStart; i < rawTarget.length && normalized.length < 32; i += 1) {
+    const code = rawTarget.charCodeAt(i);
+    if (normalized.length === 0 && ignoredLeading > MAX_IGNORED_LEADING_CHARS) {
+      // Fail closed on obfuscated whitespace/entity padding before scheme.
+      return true;
+    }
     // Unescape CommonMark backslash escapes before ASCII punctuation (e.g., `javascript\:`).
     if (
       code === 92 /* '\\' */ &&
-      i + 1 < sample.length &&
-      isAsciiPunctuation(sample.charCodeAt(i + 1))
+      i + 1 < rawTarget.length &&
+      isAsciiPunctuation(rawTarget.charCodeAt(i + 1))
     ) {
       i += 1;
-      const escapedCode = sample.charCodeAt(i);
+      const escapedCode = rawTarget.charCodeAt(i);
       if (escapedCode !== 60 && escapedCode !== 62) {
         normalized += String.fromCharCode(escapedCode).toLowerCase();
+      } else if (normalized.length === 0) {
+        ignoredLeading += 1;
       }
       continue;
     }
     if (code === 38 /* '&' */) {
-      const restLower = sample.slice(i, i + 10).toLowerCase();
+      const restLower = rawTarget.slice(i, i + 10).toLowerCase();
       if (restLower.startsWith('&colon;')) {
         normalized += ':';
         i += 6;
         continue;
       }
       if (restLower.startsWith('&tab;')) {
+        if (normalized.length === 0) ignoredLeading += 5;
         i += 4;
         continue;
       }
       if (restLower.startsWith('&newline;')) {
+        if (normalized.length === 0) ignoredLeading += 9;
         i += 8;
         continue;
       }
-      const entity = decodeLeadingNumericEntity(sample.slice(i));
+      const entity = decodeLeadingNumericEntity(rawTarget.slice(i, i + 16));
       if (entity !== null) {
+        let emitted = false;
         for (let j = 0; j < entity.ch.length; j += 1) {
           const decodedCode = entity.ch.charCodeAt(j);
           if (decodedCode > 32 && decodedCode !== 60 && decodedCode !== 62) {
             normalized += entity.ch[j];
+            emitted = true;
           }
+        }
+        if (!emitted && normalized.length === 0) {
+          ignoredLeading += entity.consumed;
         }
         i += entity.consumed - 1;
         continue;
       }
     }
     if (code <= 32 || code === 60 /* '<' */ || code === 62 /* '>' */) {
+      if (normalized.length === 0) ignoredLeading += 1;
       continue;
     }
     normalized += String.fromCharCode(code).toLowerCase();
@@ -211,18 +227,26 @@ function stripDangerousInlineLinks(input: string): string {
     }
     const targetStart = linkMid + 2;
     const trimmedTargetStart = skipLeadingWhitespaceAndControl(input, targetStart);
-    const prefixWindow = input.slice(
+    const scanWindow = input.slice(
       trimmedTargetStart,
-      trimmedTargetStart + SCHEME_PREFIX_SCAN_CHARS,
+      Math.min(
+        input.length,
+        trimmedTargetStart + MAX_IGNORED_LEADING_CHARS + SCHEME_PREFIX_SCAN_CHARS,
+      ),
     );
-    if (!isDangerousUriTarget(prefixWindow)) {
+    if (!isDangerousUriTarget(scanWindow)) {
       searchCursor = targetStart;
       continue;
     }
 
     const closeParen = findMatchingCloseParen(input, targetStart);
+    const newlineOffset = scanWindow.indexOf('\n');
     const linkEnd =
-      closeParen !== -1 ? closeParen + 1 : targetStart + prefixWindow.search(/\n|$/) + 0;
+      closeParen !== -1
+        ? closeParen + 1
+        : newlineOffset !== -1
+          ? trimmedTargetStart + newlineOffset
+          : input.length;
 
     // Scan backward at most to emittedCursor so each character is inspected once overall (O(n)).
     let labelOpen = -1;
@@ -257,14 +281,24 @@ function stripDangerousInlineLinks(input: string): string {
 function stripDangerousReferenceDefinitions(input: string): string {
   const lines = input.split('\n');
   const kept: string[] = [];
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
     const colonIdx = line.indexOf(']:');
     if (colonIdx > 0 && colonIdx <= 512) {
       const trimmedPrefix = line.slice(0, colonIdx).trimStart();
       if (trimmedPrefix.startsWith('[') && line.length - line.trimStart().length <= 3) {
         const target = line.slice(colonIdx + 2);
-        if (isDangerousUriTarget(target)) {
-          continue;
+        if (target.trim().length > 0) {
+          if (isDangerousUriTarget(target)) {
+            continue;
+          }
+        } else if (i + 1 < lines.length) {
+          // CommonMark §4.7 allows placing the reference destination on the following line.
+          const nextLine = lines[i + 1] ?? '';
+          if (isDangerousUriTarget(nextLine)) {
+            i += 1;
+            continue;
+          }
         }
       }
     }

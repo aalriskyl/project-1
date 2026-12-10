@@ -107,18 +107,29 @@ function buildBreadcrumb(items: readonly BreadcrumbItem[], id: string): JsonLd {
   };
 }
 
+const YOUTUBE_VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+
 function toYoutubeEmbedUrl(rawUrl: string): string | undefined {
   if (!URL.canParse(rawUrl)) return undefined;
   const parsed = new URL(rawUrl);
   const host = parsed.hostname.toLowerCase();
   if (host === 'youtu.be') {
     const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
-    return id && id.length > 0 ? `https://www.youtube.com/embed/${id}` : undefined;
+    return id !== undefined && YOUTUBE_VIDEO_ID_PATTERN.test(id)
+      ? `https://www.youtube.com/embed/${id}`
+      : undefined;
   }
   if (host === 'www.youtube.com' || host === 'youtube.com' || host === 'm.youtube.com') {
-    if (parsed.pathname.startsWith('/embed/')) return rawUrl;
+    if (parsed.pathname.startsWith('/embed/')) {
+      const id = parsed.pathname.slice('/embed/'.length).split('/')[0];
+      return id !== undefined && YOUTUBE_VIDEO_ID_PATTERN.test(id)
+        ? `https://www.youtube.com/embed/${id}`
+        : undefined;
+    }
     const v = parsed.searchParams.get('v');
-    if (v && v.length > 0) return `https://www.youtube.com/embed/${v}`;
+    if (v !== null && YOUTUBE_VIDEO_ID_PATTERN.test(v)) {
+      return `https://www.youtube.com/embed/${v}`;
+    }
   }
   return undefined;
 }

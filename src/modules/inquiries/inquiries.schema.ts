@@ -13,6 +13,20 @@ export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
 
 export const InquiryStatusSchema = z.enum(INQUIRY_STATUSES).openapi('InquiryStatus');
 
+export const INQUIRY_LOCATIONS = [
+  'tangerang',
+  'jakarta',
+  'makassar',
+  'surabaya',
+  'bekasi',
+] as const;
+export type InquiryLocation = (typeof INQUIRY_LOCATIONS)[number];
+
+export const InquiryLocationSchema = z.enum(INQUIRY_LOCATIONS).openapi('InquiryLocation', {
+  description: 'Target branch/office location for the inquiry',
+  example: 'jakarta',
+});
+
 export const IdempotencyKeyHeaderSchema = z
   .string()
   .trim()
@@ -97,6 +111,11 @@ export const CreateInquiryBodySchema = z
       .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
       .nullable()
       .optional(),
+    location: InquiryLocationSchema.nullable().optional().openapi({
+      description:
+        'Target branch location for this inquiry (tangerang, jakarta, makassar, surabaya, bekasi)',
+      example: 'jakarta',
+    }),
     message: z
       .string()
       .trim()
@@ -149,6 +168,11 @@ export const CreateSalesInquiryBodySchema = z
       .max(40)
       .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
       .openapi({ example: '+6281234567890' }),
+    location: InquiryLocationSchema.openapi({
+      description:
+        'Required target branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
+      example: 'jakarta',
+    }),
     message: z
       .string()
       .trim()
@@ -164,6 +188,7 @@ export const SalesInquiryReceiptSchema = z
   .object({
     id: z.uuid(),
     product: InquiryItemSchema,
+    location: InquiryLocationSchema.nullable(),
     estimatedTotalIdr: z.number().int().nonnegative().openapi({ example: 25_000_000 }),
     status: InquiryStatusSchema,
     createdAt: z.iso.datetime(),
@@ -185,6 +210,7 @@ export const InquiryReceiptSchema = z
     id: z.uuid(),
     productId: z.uuid().nullable(),
     items: z.array(InquiryItemSchema),
+    location: InquiryLocationSchema.nullable(),
     estimatedTotalIdr: z.number().int().nonnegative().openapi({ example: 50_000_000 }),
     status: InquiryStatusSchema,
     createdAt: z.iso.datetime(),
@@ -219,6 +245,10 @@ export const ListAdminInquiriesQuerySchema = AdminPaginationQuerySchema.extend({
   status: InquiryStatusSchema.optional().openapi({
     param: { name: 'status', in: 'query' },
     description: 'Filter by workflow status',
+  }),
+  location: InquiryLocationSchema.optional().openapi({
+    param: { name: 'location', in: 'query' },
+    description: 'Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
   }),
   productId: z
     .uuid()

@@ -14,6 +14,10 @@ queryParams:
     value: new
     disabled: true
     description: Filter by new, contacted or closed
+  - key: location
+    value: jakarta
+    disabled: true
+    description: Filter by branch location (tangerang, jakarta, makassar, surabaya, bekasi)
   - key: productId
     value: '{{productId}}'
     disabled: true

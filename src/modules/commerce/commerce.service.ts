@@ -539,10 +539,12 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         if (saved === null) {
           throw new NotFoundError('Saved address not found', 'ADDRESS_NOT_FOUND');
         }
-        provinceCode = provinceCode ?? saved.provinceCode;
+        // Saved address province & street are authoritative so a client cannot pair a
+        // distant saved address with a cheaper provinceCode to bypass shipping/RFQ rules.
+        provinceCode = saved.provinceCode;
+        shippingAddress = saved.shippingAddress;
         shippingRecipient = shippingRecipient ?? saved.shippingRecipient;
         shippingPhone = shippingPhone ?? saved.shippingPhone;
-        shippingAddress = shippingAddress ?? saved.shippingAddress;
       }
 
       if (deliveryMethod === 'pickup') {

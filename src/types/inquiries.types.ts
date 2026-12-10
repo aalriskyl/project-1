@@ -1,7 +1,7 @@
 import type { InquiryItemSnapshot, InquiryRow } from '@/db/schema/inquiries.ts';
 import type { NewMailDelivery } from '@/db/schema/mail-outbox.ts';
 import type { DecodedCursor } from '@/lib/api/pagination.ts';
-import type { InquiryStatus } from '@/modules/inquiries/inquiries.schema.ts';
+import type { InquiryLocation, InquiryStatus } from '@/modules/inquiries/inquiries.schema.ts';
 
 export interface CreateInquiryRecord {
   readonly id: string;
@@ -10,6 +10,7 @@ export interface CreateInquiryRecord {
   readonly name: string;
   readonly email: string;
   readonly phone: string | null;
+  readonly location: InquiryLocation | null;
   readonly message: string;
   readonly status: InquiryStatus;
   readonly idempotencyKey: string;
@@ -18,6 +19,7 @@ export interface CreateInquiryRecord {
 
 export interface InquiryListFilter {
   readonly status?: InquiryStatus | undefined;
+  readonly location?: InquiryLocation | undefined;
   readonly productId?: string | undefined;
   readonly createdFrom?: Date | undefined;
   readonly createdTo?: Date | undefined;

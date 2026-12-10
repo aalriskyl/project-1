@@ -52,6 +52,7 @@ class FakeInquiriesRepository implements InquiriesRepository {
 
   private matchesFilter(row: InquiryRow, filter?: InquiryListFilter): boolean {
     if (filter?.status !== undefined && row.status !== filter.status) return false;
+    if (filter?.location !== undefined && row.location !== filter.location) return false;
     if (
       filter?.productId !== undefined &&
       row.productId !== filter.productId &&
@@ -321,6 +322,7 @@ describe('Inquiries module', () => {
         name: 'Buyer',
         email: 'buyer@example.com',
         phone: null,
+        location: null,
         message: 'Inquiry message body',
         status: 'new',
         idempotencyKey: `key-${id}`,
@@ -741,7 +743,7 @@ describe('Inquiries module', () => {
       checkReadiness: () => Promise.resolve(true),
     });
 
-    // 1. Missing required fields -> 422
+    // 1. Missing required fields (phone, productId, location) and invalid location -> 422
     const missingPhone = await testApp.request('/v1/inquiries/sales', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -749,9 +751,35 @@ describe('Inquiries module', () => {
         productId,
         name: 'Budi Santoso',
         email: 'budi@example.com',
+        location: 'jakarta',
       }),
     });
     expect(missingPhone.status).toBe(422);
+
+    const missingLocation = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId,
+        name: 'Budi Santoso',
+        email: 'budi@example.com',
+        phone: '+6281234567890',
+      }),
+    });
+    expect(missingLocation.status).toBe(422);
+
+    const invalidLocation = await testApp.request('/v1/inquiries/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId,
+        name: 'Budi Santoso',
+        email: 'budi@example.com',
+        phone: '+6281234567890',
+        location: 'bandung',
+      }),
+    });
+    expect(invalidLocation.status).toBe(422);
 
     const missingProduct = await testApp.request('/v1/inquiries/sales', {
       method: 'POST',
@@ -760,6 +788,7 @@ describe('Inquiries module', () => {
         name: 'Budi Santoso',
         email: 'budi@example.com',
         phone: '+6281234567890',
+        location: 'jakarta',
       }),
     });
     expect(missingProduct.status).toBe(422);
@@ -773,6 +802,7 @@ describe('Inquiries module', () => {
         name: 'Budi Santoso',
         email: 'budi@example.com',
         phone: '+6281234567890',
+        location: 'jakarta',
       }),
     });
     expect(unknownProductRes.status).toBe(404);
@@ -780,7 +810,7 @@ describe('Inquiries module', () => {
       'PRODUCT_NOT_FOUND',
     );
 
-    // 3. Valid submission WITHOUT Idempotency-Key and WITHOUT message -> 201 with detailed product snapshot + sales email
+    // 3. Valid submission WITHOUT Idempotency-Key and WITHOUT message -> 201 with detailed product snapshot + location + sales email
     const createdRes = await testApp.request('/v1/inquiries/sales', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -789,12 +819,14 @@ describe('Inquiries module', () => {
         name: 'Budi Santoso',
         email: 'budi@example.com',
         phone: '+6281234567890',
+        location: 'surabaya',
       }),
     });
     expect(createdRes.status).toBe(201);
     const createdJson = (await createdRes.json()) as {
       data: {
         id: string;
+        location: string | null;
         estimatedTotalIdr: number;
         status: string;
         createdAt: string;
@@ -814,6 +846,7 @@ describe('Inquiries module', () => {
       };
     };
     expect(createdJson.data.status).toBe('new');
+    expect(createdJson.data.location).toBe('surabaya');
     expect(createdJson.data.estimatedTotalIdr).toBe(85_000_000);
     expect(createdJson.data.product).toEqual({
       productId,
@@ -829,20 +862,41 @@ describe('Inquiries module', () => {
       primaryImageUrl: 'https://cdn.example.com/tdg30000s.webp',
     });
 
-    // Verify admin can inspect full persisted record
+    // Verify admin can inspect full persisted record & filter by location
     const adminDetailRes = await testApp.request(`/v1/admin/inquiries/${createdJson.data.id}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(adminDetailRes.status).toBe(200);
     const adminDetail = (await adminDetailRes.json()) as {
-      data: { name: string; email: string; phone: string | null; productId: string | null };
+      data: {
+        name: string;
+        email: string;
+        phone: string | null;
+        location: string | null;
+        productId: string | null;
+      };
     };
     expect(adminDetail.data).toMatchObject({
       name: 'Budi Santoso',
       email: 'budi@example.com',
       phone: '+6281234567890',
+      location: 'surabaya',
       productId,
     });
+
+    const surabayaList = (await (
+      await testApp.request('/v1/admin/inquiries?location=surabaya', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as { data: { id: string }[] };
+    expect(surabayaList.data.map((r) => r.id)).toEqual([createdJson.data.id]);
+
+    const makassarList = (await (
+      await testApp.request('/v1/admin/inquiries?location=makassar', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as { data: { id: string }[] };
+    expect(makassarList.data).toHaveLength(0);
 
     // Verify encrypted sales notification email payload
     expect(repo.deliveries).toHaveLength(1);
@@ -853,18 +907,21 @@ describe('Inquiries module', () => {
     if (decrypted.kind !== 'inquiry') throw new Error('Expected inquiry mail');
     expect(decrypted.input.to).toBe('sales@tsuzumi.test');
     expect(decrypted.input.replyTo).toBe('budi@example.com');
+    expect(decrypted.input.subject).toContain('[SURABAYA]');
     expect(decrypted.input.subject).toContain('Tsuzumi TDG 30000S Silent');
+    expect(decrypted.input.text).toContain('Location: surabaya');
     expect(decrypted.input.text).toContain('Budi Santoso');
     expect(decrypted.input.text).toContain('+6281234567890');
     expect(decrypted.input.text).toContain('TSZ-TDG30000S');
 
-    // 4. Optional Idempotency-Key supports replay and 409 conflict on payload mismatch
+    // 4. Optional Idempotency-Key supports replay and 409 conflict on payload/location mismatch
     const idempPayload = {
       productId,
       quantity: 2,
       name: 'Siti Aminah',
       email: 'siti@example.com',
       phone: '+628551112223',
+      location: 'bekasi' as const,
       message: 'Mohon kirim penawaran resmi untuk 2 unit genset 30 kVA.',
     };
     const idempHeaders = {

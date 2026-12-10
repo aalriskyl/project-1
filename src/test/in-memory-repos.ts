@@ -1703,13 +1703,29 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(
         ids.flatMap((id) => {
           const r = productsById.get(id);
-          return r !== undefined && isRecordActive(r) ? [r] : [];
+          if (r === undefined || !isRecordActive(r)) return [];
+          const cat = categoriesById.get(r.categoryId);
+          if (cat === undefined || !isRecordActive(cat)) return [];
+          if (cat.parentId !== null) {
+            const parent = categoriesById.get(cat.parentId);
+            if (parent === undefined || !isRecordActive(parent)) return [];
+          }
+          return [r];
         }),
       );
     },
 
     findActiveBySlugs(slugs): Promise<readonly ProductRow[]> {
-      const active = [...productsById.values()].filter((r) => isRecordActive(r));
+      const active = [...productsById.values()].filter((r) => {
+        if (!isRecordActive(r)) return false;
+        const cat = categoriesById.get(r.categoryId);
+        if (cat === undefined || !isRecordActive(cat)) return false;
+        if (cat.parentId !== null) {
+          const parent = categoriesById.get(cat.parentId);
+          if (parent === undefined || !isRecordActive(parent)) return false;
+        }
+        return true;
+      });
       return Promise.resolve(active.filter((r) => slugs.includes(r.slug)));
     },
 

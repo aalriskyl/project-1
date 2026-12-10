@@ -43,6 +43,7 @@ export const inquiries = pgTable(
     name: varchar('name', { length: 120 }).notNull(),
     email: varchar('email', { length: 254 }).notNull(),
     phone: varchar('phone', { length: 40 }),
+    location: varchar('location', { length: 32 }),
     message: text('message').notNull(),
     status: varchar('status', { length: 16 }).notNull().default('new'),
     idempotencyKey: varchar('idempotency_key', { length: 128 }).notNull(),
@@ -57,8 +58,17 @@ export const inquiries = pgTable(
   (table) => [
     uniqueIndex('inquiries_idempotency_key_uidx').on(table.idempotencyKey),
     check('inquiries_status_chk', sql`${table.status} in ('new', 'contacted', 'closed')`),
+    check(
+      'inquiries_location_chk',
+      sql`${table.location} is null or ${table.location} in ('tangerang', 'jakarta', 'makassar', 'surabaya', 'bekasi')`,
+    ),
     index('inquiries_status_created_id_idx').on(
       table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index('inquiries_location_created_id_idx').on(
+      table.location,
       table.createdAt.desc(),
       table.id.desc(),
     ),

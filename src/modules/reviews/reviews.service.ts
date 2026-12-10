@@ -92,15 +92,20 @@ export function createReviewsService(
   productsRepo: ProductsRepository,
   revalidator: RevalidateNotifier = revalidateNotifier,
 ): ReviewsService {
+  async function requirePublicActiveProduct(productId: string) {
+    const [product] = await productsRepo.findActiveByIds([productId]);
+    if (product === undefined) {
+      throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+    }
+    return product;
+  }
+
   return {
     async listProductReviews(
       productId: string,
       query: ListProductReviewsQuery,
     ): Promise<CursorPage<PublicProductReview>> {
-      const product = await productsRepo.findById(productId);
-      if (product === null || !isRecordActive(product)) {
-        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
-      }
+      await requirePublicActiveProduct(productId);
 
       const decodedCursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
       const rows = await reviewsRepo.listPublishedByProductCursor({
@@ -110,21 +115,24 @@ export function createReviewsService(
         ...(query.rating !== undefined ? { rating: query.rating } : {}),
       });
 
-      return buildCursorPage(rows, query.limit, (row) => publicView(serializeReview(row)));
+      return buildCursorPage(rows, query.limit, (row) => ({
+        ...publicView(serializeReview(row)),
+        orderId: null,
+      }));
     },
 
     async getProductReviewById(productId: string, reviewId: string): Promise<PublicProductReview> {
-      const product = await productsRepo.findById(productId);
-      if (product === null || !isRecordActive(product)) {
-        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
-      }
+      await requirePublicActiveProduct(productId);
 
       const found = await reviewsRepo.findPublishedByProductAndId(productId, reviewId);
       if (found === null) {
         throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');
       }
 
-      return publicView(serializeReview(found));
+      return {
+        ...publicView(serializeReview(found)),
+        orderId: null,
+      };
     },
 
     async listAdminReviews(
@@ -174,10 +182,7 @@ export function createReviewsService(
       productId: string,
       body: CreateProductReviewBody,
     ): Promise<PublicProductReview> {
-      const product = await productsRepo.findById(productId);
-      if (product === null || !isRecordActive(product)) {
-        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
-      }
+      const product = await requirePublicActiveProduct(productId);
 
       if (body.orderId !== undefined && body.orderId !== null) {
         const verification = await reviewsRepo.verifyCompletedOrderPurchase({
@@ -223,10 +228,7 @@ export function createReviewsService(
       productId: string,
       body: UpdateOwnReviewBody,
     ): Promise<PublicProductReview> {
-      const product = await productsRepo.findById(productId);
-      if (product === null || !isRecordActive(product)) {
-        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
-      }
+      const product = await requirePublicActiveProduct(productId);
 
       const updated = await reviewsRepo.updateOwnReviewAndSyncRating({
         productId,
@@ -248,10 +250,7 @@ export function createReviewsService(
     },
 
     async deleteOwnProductReview(actor: AuthUser, productId: string): Promise<void> {
-      const product = await productsRepo.findById(productId);
-      if (product === null || !isRecordActive(product)) {
-        throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
-      }
+      const product = await requirePublicActiveProduct(productId);
 
       const deleted = await reviewsRepo.softDeleteOwnReviewAndSyncRating({
         productId,

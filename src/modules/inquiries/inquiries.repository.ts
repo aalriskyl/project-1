@@ -17,6 +17,7 @@ export function createInquiriesRepository(db: Database): InquiriesRepository {
       ...(filter?.createdTo !== undefined ? { createdTo: filter.createdTo } : {}),
     });
     if (filter?.status !== undefined) clauses.push(eq(inquiries.status, filter.status));
+    if (filter?.location !== undefined) clauses.push(eq(inquiries.location, filter.location));
     if (filter?.productId !== undefined) {
       const productFilter = or(
         eq(inquiries.productId, filter.productId),

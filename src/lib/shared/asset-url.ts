@@ -106,7 +106,7 @@ export function isAllowedAssetImageUrl(
 
   if (policy.nodeEnv !== 'production') {
     if (DEV_TEST_ALLOWED_IMAGE_HOSTS.has(parsed.hostname) || parsed.hostname.endsWith('.test')) {
-      return true;
+      return !hasPathTraversal(rawUrl) && !hasPathTraversal(parsed.pathname);
     }
     if (
       parsed.pathname.startsWith(bucketPathPrefix) &&
