@@ -17,6 +17,7 @@ response:
         "message": "Request completed successfully",
         "data": {
           "id": "01936c8e-7f2a-7000-8000-000000000001",
+          "inquiryNumber": "PEN-ANDI-10122026-4821",
           "productId": "01936c8e-7f2a-7000-8000-000000000001",
           "items": [
             {
@@ -40,6 +41,7 @@ response:
           "estimatedTotalIdr": 50000000,
           "status": "new",
           "createdAt": "2026-12-08T08:00:00.000Z",
+          "salesName": "Andi",
           "name": "example",
           "email": "user@tsuzumijapan.com",
           "phone": "+6281234567890",

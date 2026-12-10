@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import postgres from 'postgres';
 import { createApp } from '@/app.ts';
 import type { InquiryRow } from '@/db/schema/inquiries.ts';
 import type { ProductRow } from '@/db/schema/products.ts';
@@ -145,9 +146,12 @@ async function setup() {
     role: 'admin' as UserRole,
   });
   const repo = new FakeInquiriesRepository();
+  const usersService = createUsersService(store.usersRepo);
   const inquiryService = createInquiriesService({
     inquiriesRepo: repo,
     productsRepo: store.productsRepo,
+    resolveAdminDisplayName: async (actor) =>
+      (await usersService.getUserById(actor, actor.id)).displayName,
   });
   const token = (await signAccessToken(admin)).token;
   store.seedUser({
@@ -166,7 +170,7 @@ async function setup() {
   ).token;
   const testApp = createApp({
     authService: createAuthService(store.authRepo),
-    usersService: createUsersService(store.usersRepo),
+    usersService,
     inquiryService,
     checkReadiness: () => Promise.resolve(true),
   });
@@ -194,16 +198,18 @@ describe('Inquiries module', () => {
       body: JSON.stringify(body),
     });
     expect(first.status).toBe(201);
-    const firstBody = (await first.json()) as { data: { id: string } };
+    const firstBody = (await first.json()) as { data: { id: string; inquiryNumber: string } };
     expect(firstBody.data.id).toBeDefined();
+    expect(firstBody.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{4}$/);
 
     const retry = await testApp.request('/v1/inquiries', {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
     });
-    const retryBody = (await retry.json()) as { data: { id: string } };
+    const retryBody = (await retry.json()) as { data: { id: string; inquiryNumber: string } };
     expect(retryBody.data.id).toBe(firstBody.data.id);
+    expect(retryBody.data.inquiryNumber).toBe(firstBody.data.inquiryNumber);
     expect(repo.rows.size).toBe(1);
 
     const mismatched = await testApp.request('/v1/inquiries', {
@@ -317,12 +323,14 @@ describe('Inquiries module', () => {
     const seed = (id: string, createdAt: Date) => {
       repo.rows.set(id, {
         id,
+        inquiryNumber: `PEN-15112026-1001`,
         productId: null,
         items: [],
         name: 'Buyer',
         email: 'buyer@example.com',
         phone: null,
         location: null,
+        salesName: null,
         message: 'Inquiry message body',
         status: 'new',
         idempotencyKey: `key-${id}`,
@@ -826,6 +834,7 @@ describe('Inquiries module', () => {
     const createdJson = (await createdRes.json()) as {
       data: {
         id: string;
+        inquiryNumber: string;
         location: string | null;
         estimatedTotalIdr: number;
         status: string;
@@ -846,6 +855,7 @@ describe('Inquiries module', () => {
       };
     };
     expect(createdJson.data.status).toBe('new');
+    expect(createdJson.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{4}$/);
     expect(createdJson.data.location).toBe('surabaya');
     expect(createdJson.data.estimatedTotalIdr).toBe(85_000_000);
     expect(createdJson.data.product).toEqual({
@@ -869,6 +879,7 @@ describe('Inquiries module', () => {
     expect(adminDetailRes.status).toBe(200);
     const adminDetail = (await adminDetailRes.json()) as {
       data: {
+        inquiryNumber: string;
         name: string;
         email: string;
         phone: string | null;
@@ -877,6 +888,7 @@ describe('Inquiries module', () => {
       };
     };
     expect(adminDetail.data).toMatchObject({
+      inquiryNumber: createdJson.data.inquiryNumber,
       name: 'Budi Santoso',
       email: 'budi@example.com',
       phone: '+6281234567890',
@@ -908,7 +920,9 @@ describe('Inquiries module', () => {
     expect(decrypted.input.to).toBe('sales@tsuzumi.test');
     expect(decrypted.input.replyTo).toBe('budi@example.com');
     expect(decrypted.input.subject).toContain('[SURABAYA]');
+    expect(decrypted.input.subject).toContain(createdJson.data.inquiryNumber);
     expect(decrypted.input.subject).toContain('Tsuzumi TDG 30000S Silent');
+    expect(decrypted.input.text).toContain(`Inquiry Number: ${createdJson.data.inquiryNumber}`);
     expect(decrypted.input.text).toContain('Location: surabaya');
     expect(decrypted.input.text).toContain('Budi Santoso');
     expect(decrypted.input.text).toContain('+6281234567890');
@@ -936,8 +950,14 @@ describe('Inquiries module', () => {
     });
     expect(firstIdemp.status).toBe(201);
     const firstIdempJson = (await firstIdemp.json()) as {
-      data: { id: string; estimatedTotalIdr: number; product: { quantity: number } };
+      data: {
+        id: string;
+        inquiryNumber: string;
+        estimatedTotalIdr: number;
+        product: { quantity: number };
+      };
     };
+    expect(firstIdempJson.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{4}$/);
     expect(firstIdempJson.data.estimatedTotalIdr).toBe(170_000_000);
     expect(firstIdempJson.data.product.quantity).toBe(2);
 
@@ -947,8 +967,11 @@ describe('Inquiries module', () => {
       body: JSON.stringify(idempPayload),
     });
     expect(replayIdemp.status).toBe(201);
-    const replayIdempJson = (await replayIdemp.json()) as { data: { id: string } };
+    const replayIdempJson = (await replayIdemp.json()) as {
+      data: { id: string; inquiryNumber: string };
+    };
     expect(replayIdempJson.data.id).toBe(firstIdempJson.data.id);
+    expect(replayIdempJson.data.inquiryNumber).toBe(firstIdempJson.data.inquiryNumber);
 
     const conflictIdemp = await testApp.request('/v1/inquiries/sales', {
       method: 'POST',
@@ -956,5 +979,197 @@ describe('Inquiries module', () => {
       body: JSON.stringify({ ...idempPayload, quantity: 3 }),
     });
     expect(conflictIdemp.status).toBe(409);
+  });
+
+  test('POST /v1/admin/inquiries creates inquiry with PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER], supports fallback displayName, RBAC, and collision retry', async () => {
+    const { testApp, store, repo, token, userToken } = await setup();
+
+    // Seed an active category + product
+    const catId = '01936c8e-7f2a-7000-8000-000000000105';
+    const prodId = '01936c8e-7f2a-7000-8000-000000000305';
+    const now = new Date();
+    await store.catalogRepo.create({
+      id: catId,
+      parentId: null,
+      name: 'Genset Admin Inquiry',
+      slug: 'genset-admin-inquiry',
+      description: null,
+      imageUrl: null,
+      bannerImageUrl: null,
+      sortOrder: 0,
+      isActive: true,
+      metaTitle: null,
+      metaDescription: null,
+      focusKeyword: null,
+      canonicalUrl: null,
+      noIndex: false,
+      ogImageUrl: null,
+      specSchema: [],
+    });
+    await store.productsRepo.create({
+      id: prodId,
+      categoryId: catId,
+      brandId: null,
+      brandSlug: null,
+      name: 'Tsuzumi TDG 50000S',
+      slug: 'tsuzumi-tdg-50000s',
+      sku: 'TSZ-TDG50000S',
+      productType: 'equipment',
+      descriptionMd: null,
+      metaTitle: null,
+      metaDescription: null,
+      focusKeyword: null,
+      canonicalUrl: null,
+      noIndex: false,
+      ogImageUrl: null,
+      priceIdr: 120_000_000,
+      requiresQuote: true,
+      stock: 3,
+      isFeatured: false,
+      isActive: true,
+      primaryImageUrl: null,
+      media: [],
+      specs: {},
+      customSpecs: [],
+      lengthCm: null,
+      widthCm: null,
+      heightCm: null,
+      weightKg: null,
+    });
+
+    const payload = {
+      items: [{ productId: prodId, quantity: 2 }],
+      name: 'PT Konstruksi Jaya',
+      email: 'procurement@konstruksi.co.id',
+      phone: '+628119988776',
+      location: 'tangerang' as const,
+      salesName: 'Andi',
+      message: 'Penawaran resmi genset 50 kVA dibuat langsung oleh tim sales.',
+    };
+
+    // 1. Auth & RBAC enforcement
+    expect(
+      (
+        await testApp.request('/v1/admin/inquiries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      ).status,
+    ).toBe(401);
+
+    expect(
+      (
+        await testApp.request('/v1/admin/inquiries', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${userToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        })
+      ).status,
+    ).toBe(403);
+
+    // 2. Admin creates with explicit salesName -> PEN-ANDI-DDMMYYYY-4DIGITS
+    const createdRes = await testApp.request('/v1/admin/inquiries', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'admin-pen-001',
+      },
+      body: JSON.stringify(payload),
+    });
+    expect(createdRes.status).toBe(201);
+    const createdJson = (await createdRes.json()) as {
+      data: {
+        id: string;
+        inquiryNumber: string;
+        salesName: string | null;
+        location: string | null;
+        estimatedTotalIdr: number;
+      };
+    };
+    expect(createdJson.data.salesName).toBe('Andi');
+    expect(createdJson.data.location).toBe('tangerang');
+    expect(createdJson.data.estimatedTotalIdr).toBe(240_000_000);
+    expect(createdJson.data.inquiryNumber).toMatch(/^PEN-ANDI-\d{8}-\d{4}$/);
+
+    // No internal email alert queued for admin-created inquiry
+    expect(repo.deliveries).toHaveLength(0);
+
+    // Replay returns identical inquiryNumber & id; payload change -> 409
+    const replayRes = await testApp.request('/v1/admin/inquiries', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'admin-pen-001',
+      },
+      body: JSON.stringify(payload),
+    });
+    expect(replayRes.status).toBe(201);
+    expect(
+      ((await replayRes.json()) as { data: { inquiryNumber: string } }).data.inquiryNumber,
+    ).toBe(createdJson.data.inquiryNumber);
+
+    const conflictRes = await testApp.request('/v1/admin/inquiries', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'admin-pen-001',
+      },
+      body: JSON.stringify({ ...payload, salesName: 'Budi' }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    // 3. Omitting salesName falls back to logged-in admin displayName ('Admin' -> ADMIN)
+    const { salesName: _omitted, ...withoutSales } = payload;
+    const fallbackRes = await testApp.request('/v1/admin/inquiries', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(withoutSales),
+    });
+    expect(fallbackRes.status).toBe(201);
+    const fallbackJson = (await fallbackRes.json()) as {
+      data: { inquiryNumber: string; salesName: string | null };
+    };
+    expect(fallbackJson.data.salesName).toBe('Admin');
+    expect(fallbackJson.data.inquiryNumber).toMatch(/^PEN-ADMIN-\d{8}-\d{4}$/);
+
+    // 4. Retries cleanly if inquiry_number collides once on Postgres unique constraint (23505)
+    let collideOnce = true;
+    const origCreate = repo.createWithDelivery.bind(repo);
+    repo.createWithDelivery = (input, delivery) => {
+      if (collideOnce) {
+        collideOnce = false;
+        const pgErr = Object.assign(new postgres.PostgresError('duplicate key value'), {
+          code: '23505',
+          constraint_name: 'inquiries_inquiry_number_uidx',
+        });
+        return Promise.reject(pgErr);
+      }
+      return origCreate(input, delivery);
+    };
+    const retriedRes = await testApp.request('/v1/admin/inquiries', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ...payload, salesName: 'Budi Wijaya' }),
+    });
+    expect(retriedRes.status).toBe(201);
+    const retriedJson = (await retriedRes.json()) as {
+      data: { inquiryNumber: string; salesName: string | null };
+    };
+    expect(retriedJson.data.salesName).toBe('Budi Wijaya');
+    expect(retriedJson.data.inquiryNumber).toMatch(/^PEN-BUDIWIJAYA-\d{8}-\d{4}$/);
+    expect(now).toBeInstanceOf(Date);
   });
 });

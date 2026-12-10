@@ -217,6 +217,8 @@ export function createApp(deps: AppDependencies = {}) {
     createInquiriesService({
       inquiriesRepo: createInquiriesRepository(db),
       productsRepo,
+      resolveAdminDisplayName: async (actor) =>
+        (await usersService.getUserById(actor, actor.id)).displayName,
       ...(env.INQUIRY_NOTIFICATION_EMAIL !== undefined
         ? { notificationEmail: env.INQUIRY_NOTIFICATION_EMAIL }
         : {}),

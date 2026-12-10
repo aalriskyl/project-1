@@ -91,6 +91,38 @@ export const InquiryItemSchema = z
 
 export type InquiryItem = z.infer<typeof InquiryItemSchema>;
 
+function validateInquiryItems(
+  data: {
+    readonly productId?: string | null | undefined;
+    readonly items?: readonly CreateInquiryItem[] | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const hasItems = data.items !== undefined && data.items.length > 0;
+  if (data.productId !== undefined && data.productId !== null && hasItems) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['items'],
+      message: 'Provide either items or legacy productId, not both',
+    });
+  }
+  if (data.items !== undefined) {
+    const seen = new Set<string>();
+    for (let i = 0; i < data.items.length; i += 1) {
+      const item = data.items[i];
+      if (item === undefined) continue;
+      if (seen.has(item.productId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['items', i, 'productId'],
+          message: 'Duplicate productId in items; combine quantities instead',
+        });
+      }
+      seen.add(item.productId);
+    }
+  }
+}
+
 export const CreateInquiryBodySchema = z
   .strictObject({
     productId: z.uuid().nullable().optional().openapi({
@@ -123,34 +155,60 @@ export const CreateInquiryBodySchema = z
       .max(5_000)
       .openapi({ example: 'Saya ingin penawaran harga untuk genset 30 kVA.' }),
   })
-  .superRefine((data, ctx) => {
-    const hasItems = data.items !== undefined && data.items.length > 0;
-    if (data.productId !== undefined && data.productId !== null && hasItems) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['items'],
-        message: 'Provide either items or legacy productId, not both',
-      });
-    }
-    if (data.items !== undefined) {
-      const seen = new Set<string>();
-      for (let i = 0; i < data.items.length; i += 1) {
-        const item = data.items[i];
-        if (item === undefined) continue;
-        if (seen.has(item.productId)) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['items', i, 'productId'],
-            message: 'Duplicate productId in items; combine quantities instead',
-          });
-        }
-        seen.add(item.productId);
-      }
-    }
-  })
+  .superRefine(validateInquiryItems)
   .openapi('CreateInquiryBody');
 
 export type CreateInquiryBody = z.infer<typeof CreateInquiryBodySchema>;
+
+export const CreateAdminInquiryBodySchema = z
+  .strictObject({
+    productId: z.uuid().nullable().optional().openapi({
+      description: 'Optional single-product shortcut (quantity defaults to 1).',
+    }),
+    items: z.array(CreateInquiryItemSchema).max(50).optional().openapi({
+      description:
+        'List of requested products and quantities. Product specifications and prices are snapshotted server-side.',
+    }),
+    name: z.string().trim().min(2).max(120).openapi({ example: 'Budi Santoso' }),
+    email: z.email().max(254).openapi({ example: 'budi@company.co.id' }),
+    phone: z
+      .string()
+      .trim()
+      .max(40)
+      .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
+      .nullable()
+      .optional(),
+    location: InquiryLocationSchema.nullable().optional().openapi({
+      description: 'Target branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
+      example: 'jakarta',
+    }),
+    salesName: z
+      .string()
+      .trim()
+      .min(2)
+      .max(64)
+      .regex(/^[A-Za-z0-9 ._-]+$/, 'salesName may only contain letters, digits, spaces, ., _, -')
+      .optional()
+      .openapi({
+        description:
+          'Salesperson name embedded in PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]. Defaults to logged-in admin displayName.',
+        example: 'Andi',
+      }),
+    status: InquiryStatusSchema.optional().openapi({
+      description: 'Initial inquiry status (defaults to "new")',
+      example: 'new',
+    }),
+    message: z
+      .string()
+      .trim()
+      .min(10)
+      .max(5_000)
+      .openapi({ example: 'Permintaan penawaran harga genset 30 kVA dari tim sales.' }),
+  })
+  .superRefine(validateInquiryItems)
+  .openapi('CreateAdminInquiryBody');
+
+export type CreateAdminInquiryBody = z.infer<typeof CreateAdminInquiryBodySchema>;
 
 export const CreateSalesInquiryBodySchema = z
   .strictObject({
@@ -187,6 +245,7 @@ export type CreateSalesInquiryBody = z.infer<typeof CreateSalesInquiryBodySchema
 export const SalesInquiryReceiptSchema = z
   .object({
     id: z.uuid(),
+    inquiryNumber: z.string().openapi({ example: 'PEN-10122026-4821' }),
     product: InquiryItemSchema,
     location: InquiryLocationSchema.nullable(),
     estimatedTotalIdr: z.number().int().nonnegative().openapi({ example: 25_000_000 }),
@@ -208,6 +267,7 @@ export const SalesInquiryEnvelopeSchema = createSuccessEnvelopeSchema(
 export const InquiryReceiptSchema = z
   .object({
     id: z.uuid(),
+    inquiryNumber: z.string().openapi({ example: 'PEN-10122026-4821' }),
     productId: z.uuid().nullable(),
     items: z.array(InquiryItemSchema),
     location: InquiryLocationSchema.nullable(),
@@ -220,6 +280,8 @@ export const InquiryReceiptSchema = z
 export type InquiryReceipt = z.infer<typeof InquiryReceiptSchema>;
 
 export const InquirySchema = InquiryReceiptSchema.extend({
+  inquiryNumber: z.string().openapi({ example: 'PEN-ANDI-10122026-4821' }),
+  salesName: z.string().nullable().openapi({ example: 'Andi' }),
   name: z.string(),
   email: z.email(),
   phone: z.string().nullable(),

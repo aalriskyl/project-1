@@ -1,0 +1,1 @@
+ALTER TABLE "inquiries" ADD COLUMN "sales_name" varchar(64);

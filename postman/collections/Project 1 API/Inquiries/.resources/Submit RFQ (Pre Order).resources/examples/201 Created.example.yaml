@@ -38,6 +38,7 @@ response:
         "message": "Request completed successfully",
         "data": {
           "id": "01936c8e-7f2a-7000-8000-000000000001",
+          "inquiryNumber": "PEN-10122026-4821",
           "productId": "01936c8e-7f2a-7000-8000-000000000001",
           "items": [
             {

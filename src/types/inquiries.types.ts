@@ -5,12 +5,14 @@ import type { InquiryLocation, InquiryStatus } from '@/modules/inquiries/inquiri
 
 export interface CreateInquiryRecord {
   readonly id: string;
+  readonly inquiryNumber: string;
   readonly productId: string | null;
   readonly items: InquiryItemSnapshot[];
   readonly name: string;
   readonly email: string;
   readonly phone: string | null;
   readonly location: InquiryLocation | null;
+  readonly salesName: string | null;
   readonly message: string;
   readonly status: InquiryStatus;
   readonly idempotencyKey: string;

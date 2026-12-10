@@ -1,0 +1,43 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/admin/inquiries'
+order: 1800
+headers:
+  - key: Content-Type
+    value: application/json
+  - key: Idempotency-Key
+    value: '{{$guid}}'
+    description: Optional retry key
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "productId": "{{productId}}",
+          "quantity": 2
+        }
+      ],
+      "name": "PT Konstruksi Jaya",
+      "email": "procurement@konstruksi.co.id",
+      "phone": "+6281234567890",
+      "location": "jakarta",
+      "salesName": "Andi",
+      "message": "Penawaran resmi genset 30 kVA dibuat langsung oleh tim sales."
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 201', () => {
+        pm.response.to.have.status(201);
+      });
+      pm.test('Returns admin-created inquiry with PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]', () => {
+        const json = pm.response.json();
+        pm.expect(json.data.id).to.be.a('string');
+        pm.expect(json.data.salesName).to.be.a('string');
+        pm.expect(json.data.inquiryNumber).to.match(/^PEN-[A-Z0-9]+-\d{8}-\d{4}$/);
+        pm.environment.set('inquiryId', json.data.id);
+        pm.environment.set('inquiryNumber', json.data.inquiryNumber);
+      });
+examples: './.resources/Admin Create Inquiry.resources/examples'

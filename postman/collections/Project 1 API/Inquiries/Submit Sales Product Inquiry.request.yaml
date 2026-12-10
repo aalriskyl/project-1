@@ -33,8 +33,10 @@ scripts:
         const json = pm.response.json();
         pm.expect(json.data.status).to.eql('new');
         pm.expect(json.data.id).to.be.a('string');
+        pm.expect(json.data.inquiryNumber).to.match(/^PEN-\d{8}-\d{4}$/);
         pm.expect(json.data.product).to.be.an('object');
         pm.expect(json.data.product.productId).to.be.a('string');
         pm.environment.set('inquiryId', json.data.id);
+        pm.environment.set('inquiryNumber', json.data.inquiryNumber);
       });
 examples: './.resources/Submit Sales Product Inquiry.resources/examples'

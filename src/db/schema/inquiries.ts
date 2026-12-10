@@ -38,12 +38,14 @@ export const inquiries = pgTable(
   'inquiries',
   {
     id: uuid('id').primaryKey(),
+    inquiryNumber: varchar('inquiry_number', { length: 40 }).notNull(),
     productId: uuid('product_id').references(() => products.id, { onDelete: 'set null' }),
     items: jsonb('items').$type<InquiryItemSnapshot[]>().notNull().default([]),
     name: varchar('name', { length: 120 }).notNull(),
     email: varchar('email', { length: 254 }).notNull(),
     phone: varchar('phone', { length: 40 }),
     location: varchar('location', { length: 32 }),
+    salesName: varchar('sales_name', { length: 64 }),
     message: text('message').notNull(),
     status: varchar('status', { length: 16 }).notNull().default('new'),
     idempotencyKey: varchar('idempotency_key', { length: 128 }).notNull(),
@@ -56,6 +58,7 @@ export const inquiries = pgTable(
       .defaultNow(),
   },
   (table) => [
+    uniqueIndex('inquiries_inquiry_number_uidx').on(table.inquiryNumber),
     uniqueIndex('inquiries_idempotency_key_uidx').on(table.idempotencyKey),
     check('inquiries_status_chk', sql`${table.status} in ('new', 'contacted', 'closed')`),
     check(

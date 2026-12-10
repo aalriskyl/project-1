@@ -14,6 +14,7 @@ import { requireAdmin } from '@/middlewares/auth/authorize.ts';
 import type { MiddlewareHandler } from 'hono';
 import {
   BulkUpdateInquiriesBodySchema,
+  CreateAdminInquiryBodySchema,
   CreateInquiryBodySchema,
   CreateInquiryHeadersSchema,
   CreateSalesInquiryBodySchema,
@@ -104,6 +105,53 @@ const createSalesInquiryRoute = createRoute({
     },
     429: {
       description: 'Rate limit exceeded',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+const createAdminInquiryRoute = createRoute({
+  method: 'post',
+  path: '/',
+  tags: ['Admin - Inquiries'],
+  summary: 'Admin: Create Inquiry',
+  description:
+    'Admin creates an inquiry on behalf of sales with `salesName` (defaults to admin displayName), generating `PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]`.',
+  security: [{ BearerAuth: [] }],
+  request: {
+    headers: CreateSalesInquiryHeadersSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: CreateAdminInquiryBodySchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Inquiry created',
+      content: { 'application/json': { schema: InquiryDetailEnvelopeSchema } },
+    },
+    400: {
+      description: 'Malformed request payload',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    401: {
+      description: 'Missing or invalid access token',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Admin role required',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Referenced product is not active',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    409: {
+      description: 'Idempotency-Key reused with a different request body',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    422: {
+      description: 'Validation failed',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -358,6 +406,16 @@ export function createAdminInquiriesRoutes(
 
   // Static segments (/bulk, /bulk-delete) MUST be registered before /{id}.
   return router
+    .openapi(createAdminInquiryRoute, async (c) => {
+      const actor = getRequiredUser(c);
+      const headers = c.req.valid('header');
+      const data = await inquiriesService.createAdmin(
+        actor,
+        c.req.valid('json'),
+        headers['Idempotency-Key'],
+      );
+      return c.json(ok(data, 'Inquiry created successfully'), 201);
+    })
     .openapi(listAdminInquiriesRoute, async (c) => {
       const actor = getRequiredUser(c);
       const page = await inquiriesService.listAdmin(actor, c.req.valid('query'));

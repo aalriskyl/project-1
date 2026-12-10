@@ -281,6 +281,20 @@
       "when": 1796878027785,
       "tag": "0039_add_inquiry_location",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796885405188,
+      "tag": "0040_add_inquiry_number",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796885951704,
+      "tag": "0041_add_inquiry_sales_name",
+      "breakpoints": true
     }
   ]
 }

@@ -11188,6 +11188,147 @@
       }
     },
     "/v1/admin/inquiries": {
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Inquiry created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InquiryDetailEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced product is not active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key reused with a different request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Inquiries"
+        ],
+        "summary": "Admin: Create Inquiry",
+        "description": "Admin creates an inquiry on behalf of sales with `salesName` (defaults to admin displayName), generating `PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]`.",
+        "operationId": "admininquiriesPost",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$",
+              "description": "Optional idempotency key; retries with the same key return the original receipt.",
+              "example": "sales-01936c8e-7f2a-7000-8000-000000000402"
+            },
+            "required": false,
+            "description": "Optional idempotency key; retries with the same key return the original receipt.",
+            "name": "Idempotency-Key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminInquiryBody"
+              }
+            }
+          }
+        }
+      },
       "get": {
         "responses": {
           "200": {
@@ -20669,6 +20810,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "inquiryNumber": {
+            "type": "string",
+            "example": "PEN-10122026-4821"
+          },
           "productId": {
             "type": [
               "string",
@@ -20700,6 +20845,7 @@
         },
         "required": [
           "id",
+          "inquiryNumber",
           "productId",
           "items",
           "location",
@@ -20959,6 +21105,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "inquiryNumber": {
+            "type": "string",
+            "example": "PEN-10122026-4821"
+          },
           "product": {
             "$ref": "#/components/schemas/InquiryItem"
           },
@@ -20980,6 +21130,7 @@
         },
         "required": [
           "id",
+          "inquiryNumber",
           "product",
           "location",
           "estimatedTotalIdr",
@@ -23114,6 +23265,168 @@
         },
         "additionalProperties": false
       },
+      "InquiryDetailEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Inquiry"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "Inquiry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/InquiryReceipt"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "inquiryNumber": {
+                "type": "string",
+                "example": "PEN-ANDI-10122026-4821"
+              },
+              "salesName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Andi"
+              },
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "salesName",
+              "name",
+              "email",
+              "phone",
+              "message",
+              "updatedAt"
+            ]
+          }
+        ]
+      },
+      "CreateAdminInquiryBody": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Optional single-product shortcut (quantity defaults to 1)."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateInquiryItem"
+            },
+            "maxItems": 50,
+            "description": "List of requested products and quantities. Product specifications and prices are snapshotted server-side."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "example": "Budi Santoso"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "example": "budi@company.co.id"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40,
+            "pattern": "^[0-9+()\\- ]+$"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tangerang",
+              "jakarta",
+              "makassar",
+              "surabaya",
+              "bekasi",
+              null
+            ],
+            "description": "Target branch location (tangerang, jakarta, makassar, surabaya, bekasi)",
+            "example": "jakarta"
+          },
+          "salesName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9 ._-]+$",
+            "description": "Salesperson name embedded in PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]. Defaults to logged-in admin displayName.",
+            "example": "Andi"
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InquiryStatus"
+              },
+              {
+                "description": "Initial inquiry status (defaults to \"new\")",
+                "example": "new"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 5000,
+            "example": "Permintaan penawaran harga genset 30 kVA dari tim sales."
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "message"
+        ],
+        "additionalProperties": false
+      },
       "InquiryCursorPage": {
         "type": "object",
         "properties": {
@@ -23186,45 +23499,6 @@
           "meta"
         ]
       },
-      "Inquiry": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/InquiryReceipt"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string"
-              },
-              "email": {
-                "type": "string",
-                "format": "email"
-              },
-              "phone": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "message": {
-                "type": "string"
-              },
-              "updatedAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "name",
-              "email",
-              "phone",
-              "message",
-              "updatedAt"
-            ]
-          }
-        ]
-      },
       "BulkUpdateInquiriesBody": {
         "type": "object",
         "properties": {
@@ -23258,29 +23532,6 @@
           "status"
         ],
         "additionalProperties": false
-      },
-      "InquiryDetailEnvelope": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "enum": [
-              true
-            ]
-          },
-          "message": {
-            "type": "string",
-            "deprecated": true,
-            "description": "Human-readable summary; prefer the HTTP status"
-          },
-          "data": {
-            "$ref": "#/components/schemas/Inquiry"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ]
       },
       "CompletedUploadEnvelope": {
         "type": "object",
