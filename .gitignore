@@ -15,7 +15,7 @@ coverage/
 docs/
 .opencode/
 .agents/
-
+AGENTS.MD
 # OS & editor files
 .DS_Store
 Thumbs.db
