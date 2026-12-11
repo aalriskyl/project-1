@@ -7,6 +7,14 @@ auth:
 queryParams:
   - key: limit
     value: '10'
+  - key: page
+    value: '1'
+    disabled: true
+    description: Optional 1-based page number (mutually exclusive with cursor)
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Opaque cursor from previous page meta.nextCursor
   - key: rating
     value: '5'
     disabled: true

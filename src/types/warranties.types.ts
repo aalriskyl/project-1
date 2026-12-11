@@ -23,6 +23,7 @@ export interface ListWarrantiesFilter {
   readonly q?: string;
   readonly now: Date;
   readonly limit: number;
+  readonly offset?: number;
   readonly cursor?: DecodedCursor;
 }
 
@@ -37,6 +38,9 @@ export interface UpdateWarrantyFields {
 export interface WarrantiesRepository {
   findById(id: string): Promise<WarrantyRecord | null>;
   list(filter: ListWarrantiesFilter): Promise<readonly WarrantyRecord[]>;
+  listOffset(
+    filter: Omit<ListWarrantiesFilter, 'cursor'> & { readonly offset: number },
+  ): Promise<{ readonly items: readonly WarrantyRecord[]; readonly total: number }>;
   create(record: NewWarranty): Promise<WarrantyRecord>;
   update(id: string, patch: UpdateWarrantyFields): Promise<WarrantyRecord | null>;
   userExists(userId: string): Promise<boolean>;

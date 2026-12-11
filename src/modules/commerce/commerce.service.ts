@@ -7,7 +7,9 @@ import type {
 } from '@/db/schema/commerce.ts';
 import type { NewMailDelivery } from '@/db/schema/mail-outbox.ts';
 import {
+  assertCursorOrPage,
   buildCursorPage,
+  buildOffsetPage,
   type CursorPage,
   decodeCursor,
   DEFAULT_PAGE_SIZE,
@@ -742,9 +744,21 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     },
 
     async listOrders(userId, query = {}) {
+      assertCursorOrPage(query);
       const limit = query.limit ?? DEFAULT_PAGE_SIZE;
       const tab = query.tab ?? 'all';
       const statuses = query.status !== undefined ? [query.status] : ORDER_TAB_STATUSES[tab];
+
+      if (query.page !== undefined) {
+        const offset = (query.page - 1) * limit;
+        const { items, total } = await deps.repo.listOrdersForUserOffset(userId, {
+          ...(statuses !== undefined ? { statuses } : {}),
+          limit,
+          offset,
+        });
+        return buildOffsetPage(items.map(serializeOrder), total, query.page, limit);
+      }
+
       const cursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
 
       const entries = await deps.repo.listOrdersForUser(userId, {

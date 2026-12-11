@@ -1796,6 +1796,28 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(filtered.slice(0, limit));
     },
 
+    listSparepartsOffset({ parentProductId, limit, offset, query }) {
+      const links = sparepartsByParent.get(parentProductId) ?? [];
+      const joined: ProductSparepartCardRow[] = [];
+      for (const link of links) {
+        const sp = productsById.get(link.sparepartProductId);
+        if (sp !== undefined && isRecordActive(sp) && categoriesById.has(sp.categoryId)) {
+          if (
+            query !== undefined &&
+            !matchesFuzzyInMemory([sp.name, sp.sku, sp.brandSlug], query)
+          ) {
+            continue;
+          }
+          joined.push({ ...toProductCardRow(sp), note: link.note });
+        }
+      }
+      joined.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      return Promise.resolve({
+        items: joined.slice(offset, offset + limit),
+        total: joined.length,
+      });
+    },
+
     async replaceSpareparts(parentProductId, items): Promise<readonly ProductSparepartCardRow[]> {
       sparepartsByParent.set(
         parentProductId,
@@ -2020,6 +2042,21 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       const filtered = applyDescCursor(published, cursor, (r) => r.createdAt);
 
       return Promise.resolve(toReviewWithAuthorRows(filtered.slice(0, limit)));
+    },
+
+    listPublishedByProductOffset({ productId, limit, offset, rating }) {
+      const published = [...reviewsById.values()]
+        .filter((r) => {
+          if (r.productId !== productId || !r.isPublished || !isRecordActive(r)) return false;
+          if (rating !== undefined && r.rating !== rating) return false;
+          return true;
+        })
+        .sort(compareCreatedAtDesc);
+
+      return Promise.resolve({
+        items: toReviewWithAuthorRows(published.slice(offset, offset + limit)),
+        total: published.length,
+      });
     },
 
     listAdminCursor({

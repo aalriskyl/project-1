@@ -1,6 +1,10 @@
 import { z } from '@hono/zod-openapi';
 import { WARRANTY_STATUSES } from '@/db/schema/warranties.ts';
-import { createCursorPageSchema, CursorPaginationQuerySchema } from '@/lib/api/pagination.ts';
+import {
+  AdminPaginationQuerySchema,
+  createCursorPageSchema,
+  PublicPaginationQuerySchema,
+} from '@/lib/api/pagination.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 
 export const WARRANTY_FILTER_STATUSES = ['all', ...WARRANTY_STATUSES] as const;
@@ -59,7 +63,7 @@ export const WarrantyIdParamSchema = z.object({
   }),
 });
 
-export const ListMyWarrantiesQuerySchema = CursorPaginationQuerySchema.extend({
+export const ListMyWarrantiesQuerySchema = PublicPaginationQuerySchema.extend({
   status: z
     .enum(WARRANTY_FILTER_STATUSES)
     .default('all')
@@ -72,7 +76,15 @@ export const ListMyWarrantiesQuerySchema = CursorPaginationQuerySchema.extend({
 
 export type ListMyWarrantiesQuery = z.infer<typeof ListMyWarrantiesQuerySchema>;
 
-export const ListAdminWarrantiesQuerySchema = ListMyWarrantiesQuerySchema.extend({
+export const ListAdminWarrantiesQuerySchema = AdminPaginationQuerySchema.extend({
+  status: z
+    .enum(WARRANTY_FILTER_STATUSES)
+    .default('all')
+    .openapi({
+      param: { name: 'status', in: 'query' },
+      description: 'Filter warranties by effective status (all, active, expired, voided)',
+      example: 'all',
+    }),
   userId: z
     .uuid()
     .optional()

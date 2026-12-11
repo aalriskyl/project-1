@@ -889,6 +889,7 @@ export function createProductsService(
       productId: string,
       query: ListProductSparepartsQuery,
     ): Promise<CursorPage<ProductSparepartLinkItem>> {
+      assertCursorOrPage(query);
       const existing = await productsRepo.findById(productId);
       if (existing === null || !isRecordActive(existing)) {
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
@@ -896,6 +897,22 @@ export function createProductsService(
       const schemaInfo = await resolveCategoryWithSchema(existing.categoryId);
       if (!schemaInfo.isHierarchyActive) {
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
+      }
+
+      if (query.page !== undefined) {
+        const offset = (query.page - 1) * query.limit;
+        const { items, total } = await productsRepo.listSparepartsOffset({
+          parentProductId: productId,
+          limit: query.limit,
+          offset,
+          ...(query.q !== undefined ? { query: query.q } : {}),
+        });
+        return buildOffsetPage(
+          items.map((row) => publicView(serializeSparepartItem(row))),
+          total,
+          query.page,
+          query.limit,
+        );
       }
 
       const decodedCursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;

@@ -4,7 +4,7 @@ import {
   CreatedFromQuerySchema,
   CreatedToQuerySchema,
   createCursorPageSchema,
-  CursorPaginationQuerySchema,
+  PublicPaginationQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
@@ -252,7 +252,7 @@ export type PublicOrder = z.infer<typeof OrderSchema>;
 
 export const OrderEnvelopeSchema = createSuccessEnvelopeSchema(OrderSchema, 'OrderEnvelope');
 
-export const ListOrdersQuerySchema = CursorPaginationQuerySchema.extend({
+export const ListOrdersQuerySchema = PublicPaginationQuerySchema.extend({
   tab: z
     .enum(ORDER_TABS)
     .default('all')

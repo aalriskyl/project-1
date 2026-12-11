@@ -964,6 +964,30 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
     ).data;
     expect(byQuery.map((o) => o.id)).toEqual([sp.id]);
 
+    // Spareparts endpoint supports ?page= offset pagination and rejects cursor+page together
+    const linkRes = await testApp.request(`/v1/admin/products/${eq.id}/spareparts`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({ items: [{ sparepartProductId: sp.id, note: 'Filter oli' }] }),
+    });
+    expect(linkRes.status).toBe(200);
+
+    const spPage1 = await testApp.request(`/v1/products/${eq.id}/spareparts?page=1&limit=1`);
+    expect(spPage1.status).toBe(200);
+    const spPage1Json = (await spPage1.json()) as {
+      data: { id: string }[];
+      meta: { mode: string; page: number; total: number; totalPages: number; hasMore: boolean };
+    };
+    expect(spPage1Json.data.map((item) => item.id)).toEqual([sp.id]);
+    expect(spPage1Json.meta.mode).toBe('offset');
+    expect(spPage1Json.meta.page).toBe(1);
+    expect(spPage1Json.meta.total).toBe(1);
+    expect(spPage1Json.meta.totalPages).toBe(1);
+    expect(spPage1Json.meta.hasMore).toBe(false);
+
+    const spBoth = await testApp.request(`/v1/products/${eq.id}/spareparts?page=1&cursor=abc`);
+    expect(spBoth.status).toBe(422);
+
     // Spareparts endpoint must hide parent product when its category is deactivated
     const spBefore = await testApp.request(`/v1/products/${eq.id}/spareparts`);
     expect(spBefore.status).toBe(200);

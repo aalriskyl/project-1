@@ -4,7 +4,9 @@ import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
 import {
+  assertCursorOrPage,
   buildCursorPage,
+  buildOffsetPage,
   type CursorPage,
   decodeCursor,
   paginateAdminList,
@@ -105,7 +107,24 @@ export function createReviewsService(
       productId: string,
       query: ListProductReviewsQuery,
     ): Promise<CursorPage<PublicProductReview>> {
+      assertCursorOrPage(query);
       await requirePublicActiveProduct(productId);
+
+      const serializePublicReview = (row: ProductReviewWithAuthorRow): PublicProductReview => ({
+        ...publicView(serializeReview(row)),
+        orderId: null,
+      });
+
+      if (query.page !== undefined) {
+        const offset = (query.page - 1) * query.limit;
+        const { items, total } = await reviewsRepo.listPublishedByProductOffset({
+          productId,
+          limit: query.limit,
+          offset,
+          ...(query.rating !== undefined ? { rating: query.rating } : {}),
+        });
+        return buildOffsetPage(items.map(serializePublicReview), total, query.page, query.limit);
+      }
 
       const decodedCursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
       const rows = await reviewsRepo.listPublishedByProductCursor({
@@ -115,10 +134,7 @@ export function createReviewsService(
         ...(query.rating !== undefined ? { rating: query.rating } : {}),
       });
 
-      return buildCursorPage(rows, query.limit, (row) => ({
-        ...publicView(serializeReview(row)),
-        orderId: null,
-      }));
+      return buildCursorPage(rows, query.limit, serializePublicReview);
     },
 
     async getProductReviewById(productId: string, reviewId: string): Promise<PublicProductReview> {

@@ -138,6 +138,38 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
         .limit(limit);
     },
 
+    async listPublishedByProductOffset({ productId, limit, offset, rating }) {
+      const conditions = [
+        eq(productReviews.productId, productId),
+        eq(productReviews.isPublished, true),
+        ...activeRecordConditions(productReviews),
+      ];
+
+      if (rating !== undefined) {
+        conditions.push(eq(productReviews.rating, rating));
+      }
+
+      const whereClause = and(...conditions);
+
+      const [items, countRows] = await Promise.all([
+        db
+          .select(selectShape)
+          .from(productReviews)
+          .innerJoin(users, eq(productReviews.userId, users.id))
+          .innerJoin(products, eq(productReviews.productId, products.id))
+          .where(whereClause)
+          .orderBy(desc(productReviews.createdAt), desc(productReviews.id))
+          .limit(limit)
+          .offset(offset),
+        db
+          .select({ total: sql<number>`count(*)::int` })
+          .from(productReviews)
+          .where(whereClause),
+      ]);
+
+      return { items, total: countRows[0]?.total ?? 0 };
+    },
+
     async listAdminCursor({
       limit,
       cursor,

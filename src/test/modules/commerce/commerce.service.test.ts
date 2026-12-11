@@ -1199,4 +1199,40 @@ describe('CommerceService', () => {
     expect(approved.order.discountIdr).toBe(150_000);
     expect(approved.order.totalIdr).toBe(850_000);
   });
+
+  test('listOrders supports numbered page pagination and rejects cursor+page together', async () => {
+    const fixedNow = new Date('2026-12-09T00:00:00.000Z');
+    const state = createInMemoryCommerceState();
+    const item = product({ priceIdr: 500_000, stock: 10 });
+    state.products.set(item.id, item);
+    state.zones.set(zone().id, zone());
+
+    const repo = createInMemoryCommerceRepository(state);
+    const provider = createMockPaymentProvider({
+      webhookToken: WEBHOOK_TOKEN,
+      now: () => fixedNow,
+    });
+    const service = createCommerceService({ repo, paymentProvider: provider, now: () => fixedNow });
+
+    await service.addToCart(USER, item.id, 1);
+    await service.createCheckout(USER, { ...checkoutInput, idempotencyKey: 'page-ord-1' });
+    await service.addToCart(USER, item.id, 1);
+    await service.createCheckout(USER, { ...checkoutInput, idempotencyKey: 'page-ord-2' });
+
+    const page1 = await service.listOrders(USER, { page: 1, limit: 1 });
+    expect(page1.data).toHaveLength(1);
+    expect(page1.meta.mode).toBe('offset');
+    expect(page1.meta.page).toBe(1);
+    expect(page1.meta.total).toBe(2);
+    expect(page1.meta.totalPages).toBe(2);
+    expect(page1.meta.hasMore).toBe(true);
+
+    const page2 = await service.listOrders(USER, { page: 2, limit: 1 });
+    expect(page2.data).toHaveLength(1);
+    expect(page2.meta.hasMore).toBe(false);
+
+    await expect(service.listOrders(USER, { page: 1, cursor: 'abc' })).rejects.toThrow(
+      'Provide either cursor or page, not both',
+    );
+  });
 });

@@ -11,6 +11,10 @@ pathVariables:
 queryParams:
   - key: limit
     value: '20'
+  - key: page
+    value: '1'
+    disabled: true
+    description: Optional 1-based page number (mutually exclusive with cursor)
   - key: q
     value: oil filter
     disabled: true

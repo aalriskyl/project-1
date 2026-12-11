@@ -9,6 +9,14 @@ queryParams:
   - key: limit
     value: '20'
     description: Items per page (1..100, default 20)
+  - key: page
+    value: '1'
+    disabled: true
+    description: Optional 1-based page number (mutually exclusive with cursor)
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Opaque cursor from previous page meta.nextCursor
   - key: userId
     value: ''
     disabled: true

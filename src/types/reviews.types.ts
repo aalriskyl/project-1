@@ -48,6 +48,12 @@ export interface ReviewsRepository {
       readonly rating?: number;
     },
   ): Promise<readonly ProductReviewWithAuthorRow[]>;
+  listPublishedByProductOffset(
+    params: OffsetListParams & {
+      readonly productId: string;
+      readonly rating?: number;
+    },
+  ): Promise<OffsetListResult<ProductReviewWithAuthorRow>>;
   listAdminCursor(
     params: AdminReviewsFilter & CursorListParams,
   ): Promise<readonly ProductReviewWithAuthorRow[]>;

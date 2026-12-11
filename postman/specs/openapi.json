@@ -3279,6 +3279,19 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 200,
+              "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
               "maximum": 5,
               "description": "Filter published reviews by exact star rating (1..5)",
               "example": 5
@@ -4395,6 +4408,19 @@
             "required": false,
             "description": "Items per page (1..100, default 20)",
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
             "in": "query"
           },
           {
@@ -13188,6 +13214,19 @@
           },
           {
             "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "string",
               "enum": [
                 "all",
@@ -15695,6 +15734,19 @@
           },
           {
             "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered storefront pages (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "string",
               "enum": [
                 "all",
@@ -15917,6 +15969,19 @@
           },
           {
             "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "string",
               "enum": [
                 "all",
@@ -15925,11 +15990,11 @@
                 "voided"
               ],
               "default": "all",
-              "description": "Filter customer warranties by effective status (all, active, expired, voided)",
+              "description": "Filter warranties by effective status (all, active, expired, voided)",
               "example": "all"
             },
             "required": false,
-            "description": "Filter customer warranties by effective status (all, active, expired, voided)",
+            "description": "Filter warranties by effective status (all, active, expired, voided)",
             "name": "status",
             "in": "query"
           },

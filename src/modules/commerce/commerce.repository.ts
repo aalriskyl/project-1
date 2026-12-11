@@ -1103,6 +1103,68 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       }));
     },
 
+    async listOrdersForUserOffset(userId, filter) {
+      const conditions = [eq(orders.userId, userId)];
+      if (filter.statuses !== undefined && filter.statuses.length > 0) {
+        conditions.push(inArray(orders.status, [...filter.statuses]));
+      }
+      const whereClause = and(...conditions);
+
+      const [orderRows, countRows] = await Promise.all([
+        db
+          .select()
+          .from(orders)
+          .where(whereClause)
+          .orderBy(desc(orders.createdAt), desc(orders.id))
+          .limit(filter.limit)
+          .offset(filter.offset),
+        db
+          .select({ total: sql<number>`count(*)::int` })
+          .from(orders)
+          .where(whereClause),
+      ]);
+
+      const total = countRows[0]?.total ?? 0;
+      if (orderRows.length === 0) return { items: [], total };
+
+      const orderIds = orderRows.map((row) => row.id);
+      const [allItems, allPayments] = await Promise.all([
+        db
+          .select()
+          .from(orderItems)
+          .where(inArray(orderItems.orderId, orderIds))
+          .orderBy(asc(orderItems.createdAt), asc(orderItems.id)),
+        db
+          .select()
+          .from(paymentTransactions)
+          .where(inArray(paymentTransactions.orderId, orderIds))
+          .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id)),
+      ]);
+
+      const itemsByOrder = new Map<string, (typeof allItems)[number][]>();
+      for (const item of allItems) {
+        const list = itemsByOrder.get(item.orderId) ?? [];
+        list.push(item);
+        itemsByOrder.set(item.orderId, list);
+      }
+
+      const latestPaymentByOrder = new Map<string, (typeof allPayments)[number]>();
+      for (const payment of allPayments) {
+        if (!latestPaymentByOrder.has(payment.orderId)) {
+          latestPaymentByOrder.set(payment.orderId, payment);
+        }
+      }
+
+      return {
+        items: orderRows.map((order) => ({
+          order,
+          items: itemsByOrder.get(order.id) ?? [],
+          payment: latestPaymentByOrder.get(order.id) ?? null,
+        })),
+        total,
+      };
+    },
+
     async findAdminOrderById(orderId): Promise<AdminOrderWithItems | null> {
       const [row] = await db
         .select({

@@ -6,7 +6,6 @@ import {
   CreatedFromQuerySchema,
   CreatedToQuerySchema,
   createCursorPageSchema,
-  CursorPaginationQuerySchema,
   MAX_PAGE_SIZE,
   PublicPaginationQuerySchema,
   QueryBooleanSchema,
@@ -436,7 +435,7 @@ export const ListProductsQuerySchema = PublicPaginationQuerySchema.extend({
 
 export type ListProductsQuery = z.infer<typeof ListProductsQuerySchema>;
 
-export const ListProductSparepartsQuerySchema = CursorPaginationQuerySchema.extend({
+export const ListProductSparepartsQuerySchema = PublicPaginationQuerySchema.extend({
   q: SearchQueryParamSchema,
 });
 

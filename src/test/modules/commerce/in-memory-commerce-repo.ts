@@ -710,6 +710,24 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       }));
     },
 
+    async listOrdersForUserOffset(userId, filter) {
+      let rows = [...state.orders.values()].filter((order) => order.userId === userId);
+      if (filter.statuses !== undefined && filter.statuses.length > 0) {
+        const allowed = new Set(filter.statuses);
+        rows = rows.filter((order) => allowed.has(order.status));
+      }
+      rows.sort(
+        (a, b) =>
+          b.createdAt.getTime() - a.createdAt.getTime() || (b.id > a.id ? 1 : b.id < a.id ? -1 : 0),
+      );
+      const items = rows.slice(filter.offset, filter.offset + filter.limit).map((order) => ({
+        order,
+        items: state.orderItems.get(order.id) ?? [],
+        payment: [...state.payments.values()].reverse().find((p) => p.orderId === order.id) ?? null,
+      }));
+      return { items, total: rows.length };
+    },
+
     async findAdminOrderById(orderId) {
       const order = state.orders.get(orderId);
       if (order === undefined) return null;

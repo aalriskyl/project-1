@@ -606,5 +606,23 @@ describe('Product Reviews & transactional rating rollups (/v1/products/:id/revie
     const verifiedRev = ProductReviewEnvelopeSchema.parse(await verifiedRes.json()).data;
     expect(verifiedRev.orderId).toBe(completedOrderId);
     expect(verifiedRev.verifiedPurchase).toBe(true);
+
+    // Public reviews list supports ?page= offset pagination and redacts orderId
+    const page1Res = await testApp.request(`/v1/products/${prod.id}/reviews?page=1&limit=1`);
+    expect(page1Res.status).toBe(200);
+    const page1Json = (await page1Res.json()) as {
+      data: { id: string; orderId: string | null }[];
+      meta: { mode: string; page: number; total: number; totalPages: number; hasMore: boolean };
+    };
+    expect(page1Json.data).toHaveLength(1);
+    expect(page1Json.data[0]?.orderId).toBeNull();
+    expect(page1Json.meta.mode).toBe('offset');
+    expect(page1Json.meta.page).toBe(1);
+    expect(page1Json.meta.total).toBe(1);
+    expect(page1Json.meta.totalPages).toBe(1);
+    expect(page1Json.meta.hasMore).toBe(false);
+
+    const bothRes = await testApp.request(`/v1/products/${prod.id}/reviews?page=1&cursor=abc`);
+    expect(bothRes.status).toBe(422);
   });
 });

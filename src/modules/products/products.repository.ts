@@ -658,6 +658,65 @@ export function createProductsRepository(db: Database): ProductsRepository {
         .limit(limit);
     },
 
+    async listSparepartsOffset({ parentProductId, limit, offset, query }) {
+      const parentCategory = alias(categories, 'parent_category');
+      const conditions: SQL[] = [
+        eq(productSpareparts.parentProductId, parentProductId),
+        ...activeRecordConditions(products),
+        ...activeRecordConditions(categories),
+      ];
+      const parentActive = or(
+        isNull(categories.parentId),
+        and(eq(parentCategory.isActive, true), isNull(parentCategory.deletedAt)),
+      );
+      if (parentActive !== undefined) conditions.push(parentActive);
+
+      if (query !== undefined) {
+        conditions.push(
+          buildFuzzySearchCondition({
+            targetSql: productSearchTarget,
+            query,
+            searchVector: sql`${products.searchVector}`,
+          }),
+        );
+      }
+
+      const whereClause = and(...conditions);
+
+      const [items, countRows] = await Promise.all([
+        db
+          .select({
+            ...cardColumns,
+            note: productSpareparts.note,
+          })
+          .from(productSpareparts)
+          .innerJoin(products, eq(productSpareparts.sparepartProductId, products.id))
+          .innerJoin(categories, eq(products.categoryId, categories.id))
+          .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
+          .leftJoin(
+            brands,
+            and(
+              eq(products.brandId, brands.id),
+              eq(brands.isActive, true),
+              isNull(brands.deletedAt),
+            ),
+          )
+          .where(whereClause)
+          .orderBy(desc(products.createdAt), desc(products.id))
+          .limit(limit)
+          .offset(offset),
+        db
+          .select({ total: sql<number>`count(*)::int` })
+          .from(productSpareparts)
+          .innerJoin(products, eq(productSpareparts.sparepartProductId, products.id))
+          .innerJoin(categories, eq(products.categoryId, categories.id))
+          .leftJoin(parentCategory, eq(categories.parentId, parentCategory.id))
+          .where(whereClause),
+      ]);
+
+      return { items, total: countRows[0]?.total ?? 0 };
+    },
+
     async replaceSpareparts(parentProductId, items): Promise<readonly ProductSparepartCardRow[]> {
       await db.transaction(async (tx) => {
         // Serialize concurrent replacements for the same parent: without a row lock,

@@ -213,6 +213,10 @@ export interface CommerceRepository {
     userId: string,
     filter: ListUserOrdersFilter,
   ): Promise<readonly OrderWithItems[]>;
+  listOrdersForUserOffset(
+    userId: string,
+    filter: Omit<ListUserOrdersFilter, 'cursor'> & { readonly offset: number },
+  ): Promise<OffsetListResult<OrderWithItems>>;
 
   findAdminOrderById(orderId: string): Promise<AdminOrderWithItems | null>;
   listAdminOrdersCursor(

@@ -5,7 +5,7 @@ import {
   CreatedFromQuerySchema,
   CreatedToQuerySchema,
   createCursorPageSchema,
-  CursorPaginationQuerySchema,
+  PublicPaginationQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { AssetImageUrlSchema } from '@/lib/shared/asset-url.ts';
@@ -44,7 +44,7 @@ export const ProductReviewSchema = z
 
 export type PublicProductReview = z.infer<typeof ProductReviewSchema>;
 
-export const ListProductReviewsQuerySchema = CursorPaginationQuerySchema.extend({
+export const ListProductReviewsQuerySchema = PublicPaginationQuerySchema.extend({
   limit: z.coerce
     .number()
     .int()

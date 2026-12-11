@@ -166,6 +166,12 @@ export interface ProductsRepository {
       readonly query?: string;
     },
   ): Promise<readonly ProductSparepartCardRow[]>;
+  listSparepartsOffset(
+    params: OffsetListParams & {
+      readonly parentProductId: string;
+      readonly query?: string;
+    },
+  ): Promise<OffsetListResult<ProductSparepartCardRow>>;
   replaceSpareparts(
     parentProductId: string,
     items: readonly { readonly sparepartProductId: string; readonly note?: string }[],

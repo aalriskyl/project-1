@@ -53,6 +53,35 @@ function createInMemoryWarrantiesRepo(): WarrantiesRepository {
     };
   }
 
+  function filterAndSort(filter: ListWarrantiesFilter): WarrantyRow[] {
+    let list = [...rows.values()];
+    if (filter.userId !== undefined) list = list.filter((w) => w.userId === filter.userId);
+    if (filter.productId !== undefined) list = list.filter((w) => w.productId === filter.productId);
+    if (filter.orderId !== undefined) list = list.filter((w) => w.orderId === filter.orderId);
+    if (filter.status === 'active') {
+      list = list.filter((w) => w.status === 'active' && w.expiresAt > filter.now);
+    } else if (filter.status === 'expired') {
+      list = list.filter(
+        (w) => w.status === 'expired' || (w.status === 'active' && w.expiresAt <= filter.now),
+      );
+    } else if (filter.status === 'voided') {
+      list = list.filter((w) => w.status === 'voided');
+    }
+    if (filter.q !== undefined && filter.q.length > 0) {
+      const needle = filter.q.toLowerCase();
+      list = list.filter(
+        (w) =>
+          w.warrantyCode.toLowerCase().includes(needle) ||
+          (w.serialNumber?.toLowerCase().includes(needle) ?? false),
+      );
+    }
+    list.sort(
+      (a, b) =>
+        b.createdAt.getTime() - a.createdAt.getTime() || (b.id > a.id ? 1 : b.id < a.id ? -1 : 0),
+    );
+    return list;
+  }
+
   return {
     async findById(id) {
       const row = rows.get(id);
@@ -60,32 +89,7 @@ function createInMemoryWarrantiesRepo(): WarrantiesRepository {
     },
 
     async list(filter: ListWarrantiesFilter) {
-      let list = [...rows.values()];
-      if (filter.userId !== undefined) list = list.filter((w) => w.userId === filter.userId);
-      if (filter.productId !== undefined)
-        list = list.filter((w) => w.productId === filter.productId);
-      if (filter.orderId !== undefined) list = list.filter((w) => w.orderId === filter.orderId);
-      if (filter.status === 'active') {
-        list = list.filter((w) => w.status === 'active' && w.expiresAt > filter.now);
-      } else if (filter.status === 'expired') {
-        list = list.filter(
-          (w) => w.status === 'expired' || (w.status === 'active' && w.expiresAt <= filter.now),
-        );
-      } else if (filter.status === 'voided') {
-        list = list.filter((w) => w.status === 'voided');
-      }
-      if (filter.q !== undefined && filter.q.length > 0) {
-        const needle = filter.q.toLowerCase();
-        list = list.filter(
-          (w) =>
-            w.warrantyCode.toLowerCase().includes(needle) ||
-            (w.serialNumber?.toLowerCase().includes(needle) ?? false),
-        );
-      }
-      list.sort(
-        (a, b) =>
-          b.createdAt.getTime() - a.createdAt.getTime() || (b.id > a.id ? 1 : b.id < a.id ? -1 : 0),
-      );
+      let list = filterAndSort(filter);
       if (filter.cursor !== undefined) {
         const curTime = filter.cursor.createdAt.getTime();
         const curId = filter.cursor.id;
@@ -95,6 +99,15 @@ function createInMemoryWarrantiesRepo(): WarrantiesRepository {
         );
       }
       return list.slice(0, filter.limit + 1).map(hydrate);
+    },
+
+    async listOffset(filter: ListWarrantiesFilter) {
+      const list = filterAndSort(filter);
+      const offset = filter.offset ?? 0;
+      return {
+        items: list.slice(offset, offset + filter.limit).map(hydrate),
+        total: list.length,
+      };
     },
 
     async create(record: NewWarranty) {
@@ -302,6 +315,48 @@ describe('Warranties (Garansi) HTTP & service invariants', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(adminDeleteRes.status).toBe(204);
+
+    // Customer A lists warranties with numbered page pagination
+    const page1Customer = await app.request('/v1/warranties?page=1&limit=1', {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(page1Customer.status).toBe(200);
+    const page1CustomerJson = (await page1Customer.json()) as {
+      data: { id: string }[];
+      meta: { mode: string; page: number; total: number; totalPages: number; hasMore: boolean };
+    };
+    expect(page1CustomerJson.data).toHaveLength(1);
+    expect(page1CustomerJson.meta.mode).toBe('offset');
+    expect(page1CustomerJson.meta.page).toBe(1);
+    expect(page1CustomerJson.meta.total).toBe(2);
+    expect(page1CustomerJson.meta.totalPages).toBe(2);
+    expect(page1CustomerJson.meta.hasMore).toBe(true);
+
+    const bothCustomer = await app.request('/v1/warranties?page=1&cursor=abc', {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(bothCustomer.status).toBe(422);
+
+    // Admin lists warranties with numbered page pagination
+    const page1Admin = await app.request('/v1/admin/warranties?page=1&limit=1', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(page1Admin.status).toBe(200);
+    const page1AdminJson = (await page1Admin.json()) as {
+      data: { id: string }[];
+      meta: { mode: string; page: number; total: number; totalPages: number; hasMore: boolean };
+    };
+    expect(page1AdminJson.data).toHaveLength(1);
+    expect(page1AdminJson.meta.mode).toBe('offset');
+    expect(page1AdminJson.meta.page).toBe(1);
+    expect(page1AdminJson.meta.total).toBe(2);
+    expect(page1AdminJson.meta.totalPages).toBe(2);
+    expect(page1AdminJson.meta.hasMore).toBe(true);
+
+    const bothAdmin = await app.request('/v1/admin/warranties?page=1&cursor=abc', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(bothAdmin.status).toBe(422);
 
     // Unknown ID returns 404
     const missing = await app.request(`/v1/warranties/${generateId()}`, {

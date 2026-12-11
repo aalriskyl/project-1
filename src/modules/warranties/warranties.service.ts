@@ -1,6 +1,8 @@
 import { WARRANTY_STATUSES, type WarrantyStatus } from '@/db/schema/warranties.ts';
 import {
+  assertCursorOrPage,
   buildCursorPage,
+  buildOffsetPage,
   type CursorPage,
   decodeCursor,
   DEFAULT_PAGE_SIZE,
@@ -109,8 +111,25 @@ export function createWarrantiesService(
 
   return {
     async listMyWarranties(actor, query = {}) {
+      assertCursorOrPage(query);
       const current = now();
       const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+      if (query.page !== undefined) {
+        const offset = (query.page - 1) * limit;
+        const { items, total } = await repo.listOffset({
+          userId: actor.id,
+          status: query.status ?? 'all',
+          now: current,
+          limit,
+          offset,
+        });
+        return buildOffsetPage(
+          items.map((record) => serializeWarranty(record, current)),
+          total,
+          query.page,
+          limit,
+        );
+      }
       const cursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
       const rows = await repo.list({
         userId: actor.id,
@@ -145,8 +164,28 @@ export function createWarrantiesService(
 
     async listAdminWarranties(actor, query = {}) {
       assertAdminUser(actor);
+      assertCursorOrPage(query);
       const current = now();
       const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+      if (query.page !== undefined) {
+        const offset = (query.page - 1) * limit;
+        const { items, total } = await repo.listOffset({
+          ...(query.userId !== undefined ? { userId: query.userId } : {}),
+          ...(query.productId !== undefined ? { productId: query.productId } : {}),
+          ...(query.orderId !== undefined ? { orderId: query.orderId } : {}),
+          status: query.status ?? 'all',
+          ...(query.q !== undefined ? { q: query.q } : {}),
+          now: current,
+          limit,
+          offset,
+        });
+        return buildOffsetPage(
+          items.map((record) => serializeWarranty(record, current)),
+          total,
+          query.page,
+          limit,
+        );
+      }
       const cursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
       const rows = await repo.list({
         ...(query.userId !== undefined ? { userId: query.userId } : {}),
