@@ -24,6 +24,7 @@ request:
         "stock": 2,
         "isFeatured": true,
         "weightKg": 920.5,
+        "brochureUrl": "https://example.com/brochures/genset-tpg30.pdf",
         "media": [
           {
             "type": "image",
@@ -87,6 +88,7 @@ response:
           "status": "active",
           "deletedAt": null,
           "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+          "brochureUrl": "https://example.com/brochures/genset-tpg30.pdf",
           "ratingAvg": 4.85,
           "reviewCount": 12,
           "createdAt": "2026-12-08T08:00:00.000Z",
@@ -149,6 +151,7 @@ response:
               "status": "active",
               "deletedAt": null,
               "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "brochureUrl": "https://example.com/brochures/genset-tpg30.pdf",
               "ratingAvg": 4.85,
               "reviewCount": 12,
               "createdAt": "2026-12-08T08:00:00.000Z",
@@ -185,6 +188,7 @@ response:
               "status": "active",
               "deletedAt": null,
               "primaryImageUrl": "https://example.supabase.co/storage/v1/object/public/public-assets/sample.webp",
+              "brochureUrl": "https://example.com/brochures/genset-tpg30.pdf",
               "ratingAvg": 4.85,
               "reviewCount": 12,
               "createdAt": "2026-12-08T08:00:00.000Z",

@@ -19,6 +19,7 @@ body:
       "focusKeyword": "genset 30 kva silent perkins",
       "noIndex": false,
       "status": "active",
+      "brochureUrl": "https://example.com/brochures/genset-tpg30-v2.pdf",
       "customSpecs": [
         {
           "label": "Alternator",

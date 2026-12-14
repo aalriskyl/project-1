@@ -1,6 +1,10 @@
 import { z } from '@hono/zod-openapi';
 import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
-import { isAllowedAssetImageUrl, isAllowedAssetVideoUrl } from '@/lib/shared/asset-url.ts';
+import {
+  BrochureUrlSchema,
+  isAllowedAssetImageUrl,
+  isAllowedAssetVideoUrl,
+} from '@/lib/shared/asset-url.ts';
 import {
   AdminPaginationQuerySchema,
   CreatedFromQuerySchema,
@@ -149,6 +153,10 @@ export const ProductCardSchema = z
     status: RecordStatusSchema,
     deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
     primaryImageUrl: z.string().nullable(),
+    brochureUrl: z
+      .string()
+      .nullable()
+      .openapi({ example: 'https://example.com/brochures/genset-tpg30.pdf' }),
     ratingAvg: z.number().min(0).max(5).openapi({ example: 4.85 }),
     reviewCount: z.number().int().nonnegative().openapi({ example: 12 }),
     createdAt: z.iso.datetime(),
@@ -605,6 +613,10 @@ export const CreateProductBodySchema = z
     isActive: z.boolean().optional(),
     status: RecordStatusSchema.optional(),
     media: z.array(ProductMediaItemInputSchema).max(20).default([]),
+    brochureUrl: BrochureUrlSchema.nullable().optional().openapi({
+      description: 'Optional HTTPS link to the product brochure (PDF, Google Drive, CDN, etc.)',
+      example: 'https://example.com/brochures/genset-tpg30.pdf',
+    }),
     specs: ProductSpecsSchema.default({}),
     customSpecs: ProductCustomSpecsSchema.default([]),
     lengthCm: DimensionFieldSchema,
@@ -637,6 +649,10 @@ export const UpdateProductBodySchema = z
     isActive: z.boolean().optional(),
     status: RecordStatusSchema.optional(),
     media: z.array(ProductMediaItemInputSchema).max(20).optional(),
+    brochureUrl: BrochureUrlSchema.nullable().optional().openapi({
+      description: 'Optional HTTPS link to the product brochure (pass `null` to clear)',
+      example: 'https://example.com/brochures/genset-tpg30.pdf',
+    }),
     specs: ProductSpecsSchema.optional(),
     customSpecs: ProductCustomSpecsSchema.optional(),
     lengthCm: DimensionFieldSchema,

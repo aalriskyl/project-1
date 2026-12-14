@@ -19784,6 +19784,13 @@
               "null"
             ]
           },
+          "brochureUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://example.com/brochures/genset-tpg30.pdf"
+          },
           "ratingAvg": {
             "type": "number",
             "minimum": 0,
@@ -19822,6 +19829,7 @@
           "isActive",
           "status",
           "primaryImageUrl",
+          "brochureUrl",
           "ratingAvg",
           "reviewCount",
           "createdAt",
@@ -22375,6 +22383,16 @@
             "maxItems": 20,
             "default": []
           },
+          "brochureUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri",
+            "description": "Optional HTTPS link to the product brochure (PDF, Google Drive, CDN, etc.)",
+            "example": "https://example.com/brochures/genset-tpg30.pdf"
+          },
           "specs": {
             "$ref": "#/components/schemas/ProductSpecs"
           },
@@ -22574,6 +22592,16 @@
               "$ref": "#/components/schemas/ProductMediaItemInput"
             },
             "maxItems": 20
+          },
+          "brochureUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri",
+            "description": "Optional HTTPS link to the product brochure (pass `null` to clear)",
+            "example": "https://example.com/brochures/genset-tpg30.pdf"
           },
           "specs": {
             "$ref": "#/components/schemas/ProductSpecs"

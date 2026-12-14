@@ -225,3 +225,24 @@ export const CanonicalUrlSchema = z
     },
     { message: 'Canonical URL must use https:// without embedded credentials' },
   );
+
+export const BrochureUrlSchema = z
+  .url()
+  .max(2_048)
+  .refine(
+    (raw) => {
+      try {
+        const parsed = new URL(raw);
+        if (parsed.username.length > 0 || parsed.password.length > 0) return false;
+        if (parsed.protocol === 'https:') return true;
+        return (
+          env.NODE_ENV !== 'production' &&
+          parsed.protocol === 'http:' &&
+          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+        );
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Brochure URL must use https:// without embedded credentials' },
+  );

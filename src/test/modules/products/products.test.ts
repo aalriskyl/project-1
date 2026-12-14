@@ -997,4 +997,78 @@ describe('Products HTTP & cross-module integration (/v1/products, /compare, /art
     const spAfter = await testApp.request(`/v1/products/${eq.id}/spareparts`);
     expect(spAfter.status).toBe(404);
   });
+
+  test('supports optional brochureUrl on create, update, clear, and rejects invalid schemes', async () => {
+    const { testApp, adminToken } = await setupApp();
+    const authHeaders = {
+      Authorization: `Bearer ${adminToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const catRes = await testApp.request('/v1/admin/categories', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ name: 'Kompresor Brochure' }),
+    });
+    const cat = CategoryEnvelopeSchema.parse(await catRes.json()).data;
+
+    // 1. Omitting brochureUrl defaults to null
+    const withoutRes = await testApp.request('/v1/admin/products', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        categoryId: cat.id,
+        name: 'Kompresor Tanpa Brosur',
+        priceIdr: 5_000_000,
+      }),
+    });
+    expect(withoutRes.status).toBe(201);
+    const withoutProd = ProductDetailEnvelopeSchema.parse(await withoutRes.json()).data;
+    expect(withoutProd.brochureUrl).toBeNull();
+
+    // 2. Providing valid HTTPS brochureUrl persists and appears in detail & public list
+    const brochureLink = 'https://drive.google.com/file/d/tsuzumi-brochure/view';
+    const withRes = await testApp.request('/v1/admin/products', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        categoryId: cat.id,
+        name: 'Kompresor Dengan Brosur',
+        priceIdr: 8_000_000,
+        brochureUrl: brochureLink,
+      }),
+    });
+    expect(withRes.status).toBe(201);
+    const withProd = ProductDetailEnvelopeSchema.parse(await withRes.json()).data;
+    expect(withProd.brochureUrl).toBe(brochureLink);
+
+    const publicDetailRes = await testApp.request(`/v1/products/${withProd.slug}`);
+    expect(publicDetailRes.status).toBe(200);
+    expect(ProductDetailEnvelopeSchema.parse(await publicDetailRes.json()).data.brochureUrl).toBe(
+      brochureLink,
+    );
+
+    // 3. Clearing brochureUrl via PATCH null works
+    const clearRes = await testApp.request(`/v1/admin/products/${withProd.id}`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ brochureUrl: null }),
+    });
+    expect(clearRes.status).toBe(200);
+    expect(ProductDetailEnvelopeSchema.parse(await clearRes.json()).data.brochureUrl).toBeNull();
+
+    // 4. Rejects non-HTTPS / javascript: / credentialed URLs with 422
+    for (const badUrl of [
+      'javascript:alert(1)',
+      'http://evil.example.com/brochure.pdf',
+      'https://user:pass@example.com/brochure.pdf',
+    ]) {
+      const badRes = await testApp.request(`/v1/admin/products/${withProd.id}`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ brochureUrl: badUrl }),
+      });
+      expect(badRes.status).toBe(422);
+    }
+  });
 });

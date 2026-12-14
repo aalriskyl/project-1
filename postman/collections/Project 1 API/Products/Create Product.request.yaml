@@ -24,6 +24,7 @@ body:
       "stock": 2,
       "isFeatured": true,
       "weightKg": 920.5,
+      "brochureUrl": "https://example.com/brochures/genset-tpg30.pdf",
       "media": [
         {
           "type": "image",

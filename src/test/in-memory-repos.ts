@@ -254,6 +254,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       isActive: row.isActive,
       deletedAt: row.deletedAt,
       primaryImageUrl: row.primaryImageUrl,
+      brochureUrl: row.brochureUrl,
       ratingAvg: row.ratingAvg,
       reviewCount: row.reviewCount,
       createdAt: row.createdAt,
@@ -1863,6 +1864,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         isFeatured: input.isFeatured,
         isActive: input.isActive,
         primaryImageUrl: input.primaryImageUrl,
+        brochureUrl: input.brochureUrl,
         media: [...input.media],
         specs: { ...input.specs },
         customSpecs: input.customSpecs.map((item) => ({ ...item })),
@@ -1928,6 +1930,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
         ...(patch.deletedAt !== undefined ? { deletedAt: patch.deletedAt } : {}),
         ...(patch.primaryImageUrl !== undefined ? { primaryImageUrl: patch.primaryImageUrl } : {}),
+        ...(patch.brochureUrl !== undefined ? { brochureUrl: patch.brochureUrl } : {}),
         ...(patch.media !== undefined ? { media: [...patch.media] } : {}),
         ...(patch.specs !== undefined ? { specs: { ...patch.specs } } : {}),
         ...(patch.customSpecs !== undefined

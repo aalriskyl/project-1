@@ -298,6 +298,7 @@ export function serializeProductCard(row: ProductCardRow): ProductCard {
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
     primaryImageUrl: row.primaryImageUrl,
+    brochureUrl: row.brochureUrl,
     ratingAvg: Number(row.ratingAvg),
     reviewCount: row.reviewCount,
     createdAt: row.createdAt.toISOString(),
@@ -1056,6 +1057,7 @@ export function createProductsService(
         isActive: resolvedActive,
         deletedAt: resolvedActive ? null : new Date(),
         primaryImageUrl,
+        brochureUrl: input.brochureUrl ?? null,
         media,
         specs: input.specs,
         customSpecs: normalizeCustomSpecs(input.customSpecs),
@@ -1169,6 +1171,7 @@ export function createProductsService(
               primaryImageUrl: normalizedMedia.primaryImageUrl,
             }
           : {}),
+        ...(input.brochureUrl !== undefined ? { brochureUrl: input.brochureUrl } : {}),
         ...(input.specs !== undefined ? { specs: input.specs } : {}),
         ...(input.customSpecs !== undefined
           ? { customSpecs: normalizeCustomSpecs(input.customSpecs) }

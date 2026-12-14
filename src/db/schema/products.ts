@@ -76,6 +76,7 @@ export const products = pgTable(
     isFeatured: boolean('is_featured').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     primaryImageUrl: text('primary_image_url'),
+    brochureUrl: text('brochure_url'),
     media: jsonb('media').$type<ProductMediaItemRow[]>().notNull().default([]),
     specs: jsonb('specs').$type<ProductSpecsMap>().notNull().default({}),
     customSpecs: jsonb('custom_specs').$type<ProductCustomSpecRow[]>().notNull().default([]),

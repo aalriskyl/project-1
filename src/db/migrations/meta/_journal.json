@@ -295,6 +295,13 @@
       "when": 1796885951704,
       "tag": "0041_add_inquiry_sales_name",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797233594209,
+      "tag": "0042_add_product_brochure_url",
+      "breakpoints": true
     }
   ]
 }

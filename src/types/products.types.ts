@@ -49,6 +49,7 @@ export interface ProductCardRow extends SoftDeletableEntity {
   readonly stock: number;
   readonly isFeatured: boolean;
   readonly primaryImageUrl: string | null;
+  readonly brochureUrl: string | null;
   readonly ratingAvg: string;
   readonly reviewCount: number;
   /** Present only when `sort=relevance`; used as the continuation value of the cursor. */
@@ -106,6 +107,7 @@ export interface CreateProductRecord extends SeoMetadataRecord {
   readonly isActive: boolean;
   readonly deletedAt?: Date | null;
   readonly primaryImageUrl: string | null;
+  readonly brochureUrl: string | null;
   readonly media: ProductMediaItemRow[];
   readonly specs: ProductSpecsMap;
   readonly customSpecs: ProductCustomSpecRow[];
@@ -129,6 +131,7 @@ export interface UpdateProductRecord extends SeoMetadataPatch, SoftDeletePatch {
   readonly stock?: number;
   readonly isFeatured?: boolean;
   readonly primaryImageUrl?: string | null;
+  readonly brochureUrl?: string | null;
   readonly media?: ProductMediaItemRow[];
   readonly specs?: ProductSpecsMap;
   readonly customSpecs?: ProductCustomSpecRow[];

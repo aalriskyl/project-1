@@ -23,6 +23,7 @@ describe('in-memory repository join fidelity', () => {
       isFeatured: false,
       isActive: true,
       primaryImageUrl: null,
+      brochureUrl: null,
       media: [],
       specs: {},
       customSpecs: [],
