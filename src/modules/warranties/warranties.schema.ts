@@ -5,7 +5,7 @@ import {
   createCursorPageSchema,
   PublicPaginationQuerySchema,
 } from '@/lib/api/pagination.ts';
-import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 
 export const WARRANTY_FILTER_STATUSES = ['all', ...WARRANTY_STATUSES] as const;
 
@@ -39,6 +39,7 @@ export const WarrantySchema = z
     coverageNotes: z.string().nullable(),
     certificateUrl: z.string().nullable(),
     product: WarrantyProductSummarySchema,
+    ...AdminActorResponseFields,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

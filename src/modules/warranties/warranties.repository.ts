@@ -166,6 +166,7 @@ export function createWarrantiesRepository(db: Database): WarrantiesRepository {
           ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
           ...(patch.coverageNotes !== undefined ? { coverageNotes: patch.coverageNotes } : {}),
           ...(patch.certificateUrl !== undefined ? { certificateUrl: patch.certificateUrl } : {}),
+          ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
           updatedAt: new Date(),
         })
         .where(eq(warranties.id, id))

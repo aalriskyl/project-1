@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import type { SpecFieldDefRow } from '@/db/schema/categories.ts';
 import { noopCache, type ResponseCache } from '@/lib/cache/cache.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
@@ -33,6 +34,7 @@ import {
   type UpdateCategoryBody,
 } from '@/modules/catalog/catalog.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 
 const CATEGORIES_CACHE_TTL_SEC = 300;
 const SITEMAP_CACHE_TTL_SEC = 600;
@@ -108,6 +110,8 @@ export function serializeCategory(row: CategoryWithParentRow): PublicCategory {
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -138,6 +142,7 @@ export function createCatalogService(
   revalidator: RevalidateNotifier = revalidateNotifier,
   cache: ResponseCache = noopCache,
   redirectsRepo: RedirectRepository = noopRedirectRepository,
+  auditRecorder: AuditLogRecorder = noopAuditRecorder,
 ): CatalogService {
   async function validateParentAssignment(
     parentId: string | null | undefined,
@@ -452,10 +457,20 @@ export function createCatalogService(
         sortOrder: input.sortOrder,
         isActive: resolvedActive,
         deletedAt: resolvedActive ? null : new Date(),
+        createdBy: actor.id,
+        updatedBy: actor.id,
       });
 
       await redirectsRepo.claimSlug('category', created.slug);
       await revalidator.notify(['categories', `category:${created.slug}`, 'sitemap']);
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'categories',
+        resourceId: created.id,
+        resourceLabel: created.name,
+        metadata: { slug: created.slug, parentId: created.parentId },
+      });
       return serializeCategory({
         ...created,
         parentName: parent?.name ?? null,
@@ -532,6 +547,7 @@ export function createCatalogService(
         ...(input.specSchema !== undefined ? { specSchema: input.specSchema } : {}),
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
         ...activePatch,
+        updatedBy: actor.id,
       });
 
       if (updated === null) {
@@ -547,6 +563,14 @@ export function createCatalogService(
         `category:${updated.slug}`,
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'categories',
+        resourceId: updated.id,
+        resourceLabel: updated.name,
+        changes: computeAuditDiff(existing, updated),
+      });
 
       return serializeCategory({
         ...updated,
@@ -594,8 +618,16 @@ export function createCatalogService(
         );
       }
 
-      await catalogRepo.softDeleteById(id, existing.deletedAt ?? new Date());
+      await catalogRepo.softDeleteById(id, existing.deletedAt ?? new Date(), actor.id);
       await revalidator.notify(['categories', `category:${existing.slug}`, 'sitemap']);
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'categories',
+        resourceId: existing.id,
+        resourceLabel: existing.name,
+        metadata: { slug: existing.slug },
+      });
     },
 
     async bulkUpdateCategories(
@@ -610,6 +642,7 @@ export function createCatalogService(
         {
           ...(input.data.sortOrder !== undefined ? { sortOrder: input.data.sortOrder } : {}),
           ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+          updatedBy: actor.id,
         },
         new Date(),
       );
@@ -619,6 +652,12 @@ export function createCatalogService(
         ...updated.map((row) => `category:${row.slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_update',
+        resource: 'categories',
+        metadata: { count: updated.length, ids: updated.map((row) => row.id), patch: input.data },
+      });
 
       return {
         updatedCount: updated.length,
@@ -629,12 +668,18 @@ export function createCatalogService(
     async bulkDeleteCategories(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
       assertAdminUser(actor);
 
-      const deleted = await catalogRepo.bulkSoftDeleteByIds(input.ids, new Date());
+      const deleted = await catalogRepo.bulkSoftDeleteByIds(input.ids, new Date(), actor.id);
       await revalidator.notify([
         'categories',
         ...deleted.map((row) => `category:${row.slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_delete',
+        resource: 'categories',
+        metadata: { count: deleted.length, ids: deleted.map((row) => row.id) },
+      });
 
       return {
         deletedCount: deleted.length,

@@ -58,6 +58,8 @@ export function createCatalogRepository(db: Database): CatalogRepository {
     createdAt: categories.createdAt,
     updatedAt: categories.updatedAt,
     deletedAt: categories.deletedAt,
+    createdBy: categories.createdBy,
+    updatedBy: categories.updatedBy,
     parentName: parentCategory.name,
     parentSlug: parentCategory.slug,
     parentIsActive: parentCategory.isActive,
@@ -298,6 +300,8 @@ export function createCatalogRepository(db: Database): CatalogRepository {
               sortOrder: input.sortOrder,
               isActive: input.isActive,
               deletedAt: input.deletedAt ?? null,
+              createdBy: input.createdBy ?? null,
+              updatedBy: input.updatedBy ?? input.createdBy ?? null,
             })
             .returning();
 
@@ -377,7 +381,7 @@ export function createCatalogRepository(db: Database): CatalogRepository {
       }
     },
 
-    async softDeleteById(id: string, deletedAt: Date): Promise<boolean> {
+    async softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean> {
       const deleted = await withMediaMutation(db, 'categories', id, async (tx) => {
         const [child] = await tx
           .select({ id: categories.id })
@@ -415,7 +419,12 @@ export function createCatalogRepository(db: Database): CatalogRepository {
         }
         const [row] = await tx
           .update(categories)
-          .set({ isActive: false, deletedAt, updatedAt: new Date() })
+          .set({
+            isActive: false,
+            deletedAt,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(categories.id, id))
           .returning();
         return row ?? null;
@@ -519,6 +528,7 @@ export function createCatalogRepository(db: Database): CatalogRepository {
                       : sql`coalesce(${categories.deletedAt}, ${now})`,
                   }
                 : {}),
+              ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
               updatedAt: now,
             })
             .where(inArray(categories.id, idList))
@@ -535,8 +545,12 @@ export function createCatalogRepository(db: Database): CatalogRepository {
       }
     },
 
-    async bulkSoftDeleteByIds(ids, now) {
-      return this.bulkUpdateByIds(ids, { isActive: false }, now);
+    async bulkSoftDeleteByIds(ids, now, updatedBy) {
+      return this.bulkUpdateByIds(
+        ids,
+        { isActive: false, ...(updatedBy !== undefined ? { updatedBy } : {}) },
+        now,
+      );
     },
 
     async listSitemapIndex() {

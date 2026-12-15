@@ -37,7 +37,13 @@ class InMemoryInquiriesRepo implements InquiriesRepository {
 
   createWithDelivery(input: Parameters<InquiriesRepository['createWithDelivery']>[0]) {
     const now = new Date();
-    const row: InquiryRow = { ...input, createdAt: now, updatedAt: now };
+    const row: InquiryRow = {
+      ...input,
+      createdBy: input.createdBy ?? null,
+      updatedBy: input.updatedBy ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.rows.set(row.id, row);
     return Promise.resolve(row);
   }
@@ -361,6 +367,89 @@ describe('Admin bulk edit & bulk delete endpoints', () => {
     });
     expect(restoreRes.status).toBe(200);
     expect((await testApp.request(`/v1/products/${prod1.slug}`)).status).toBe(200);
+
+    // Bulk edit shared brochureUrl via { ids, data: { brochureUrl } }
+    const sharedBrochureRes = await testApp.request('/v1/admin/products/bulk', {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        ids: [prod1.id, prod2.id],
+        data: { brochureUrl: 'https://example.com/brochures/shared-series.pdf' },
+      }),
+    });
+    expect(sharedBrochureRes.status).toBe(200);
+    expect(
+      ProductDetailEnvelopeSchema.parse(
+        await (await testApp.request(`/v1/products/${prod1.slug}`)).json(),
+      ).data.brochureUrl,
+    ).toBe('https://example.com/brochures/shared-series.pdf');
+
+    // Bulk edit per-product brochureUrl via { items: [{ id, brochureUrl }] } (and clear with null)
+    const perItemRes = await testApp.request('/v1/admin/products/bulk', {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        items: [
+          { id: prod1.id, brochureUrl: 'https://example.com/brochures/prod1.pdf' },
+          { id: prod2.id, brochureUrl: null },
+        ],
+      }),
+    });
+    expect(perItemRes.status).toBe(200);
+    expect(BulkUpdateEnvelopeSchema.parse(await perItemRes.json()).data.updatedCount).toBe(2);
+    expect(
+      ProductDetailEnvelopeSchema.parse(
+        await (await testApp.request(`/v1/products/${prod1.slug}`)).json(),
+      ).data.brochureUrl,
+    ).toBe('https://example.com/brochures/prod1.pdf');
+    expect(
+      ProductDetailEnvelopeSchema.parse(
+        await (await testApp.request(`/v1/products/${prod2.slug}`)).json(),
+      ).data.brochureUrl,
+    ).toBeNull();
+
+    // Per-product bulk brochures rejects duplicate IDs (422), invalid URLs (422), and missing IDs (404)
+    expect(
+      (
+        await testApp.request('/v1/admin/products/bulk', {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            items: [
+              { id: prod1.id, brochureUrl: 'https://example.com/a.pdf' },
+              { id: prod1.id, brochureUrl: 'https://example.com/b.pdf' },
+            ],
+          }),
+        })
+      ).status,
+    ).toBe(422);
+
+    expect(
+      (
+        await testApp.request('/v1/admin/products/bulk', {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            items: [{ id: prod1.id, brochureUrl: 'javascript:alert(1)' }],
+          }),
+        })
+      ).status,
+    ).toBe(422);
+
+    expect(
+      (
+        await testApp.request('/v1/admin/products/bulk', {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            items: [
+              { id: prod1.id, brochureUrl: 'https://example.com/new.pdf' },
+              { id: generateId(), brochureUrl: 'https://example.com/missing.pdf' },
+            ],
+          }),
+        })
+      ).status,
+    ).toBe(404);
   });
 
   test('Categories: bulk edit, guard enforcement (409), and deleting parent + child together', async () => {

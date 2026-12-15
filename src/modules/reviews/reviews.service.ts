@@ -1,4 +1,5 @@
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { generateId } from '@/lib/auth/id.ts';
@@ -26,6 +27,7 @@ import type {
   UpdateOwnReviewBody,
 } from '@/modules/reviews/reviews.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { ProductReviewWithAuthorRow, ReviewsRepository } from '@/types/reviews.types.ts';
 
 export interface ReviewsService {
@@ -84,6 +86,8 @@ function serializeReview(row: ProductReviewWithAuthorRow): PublicProductReview {
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -93,6 +97,7 @@ export function createReviewsService(
   reviewsRepo: ReviewsRepository,
   productsRepo: ProductsRepository,
   revalidator: RevalidateNotifier = revalidateNotifier,
+  auditRecorder: AuditLogRecorder = noopAuditRecorder,
 ): ReviewsService {
   async function requirePublicActiveProduct(productId: string) {
     const [product] = await productsRepo.findActiveByIds([productId]);
@@ -286,10 +291,12 @@ export function createReviewsService(
     ): Promise<PublicProductReview> {
       assertAdminUser(actor);
 
+      const before = await reviewsRepo.findById(reviewId);
       const nextActive = resolveActiveStateInput(body);
       const updated = await reviewsRepo.updatePublishStateAndSyncRating(reviewId, {
         ...(body.isPublished !== undefined ? { isPublished: body.isPublished } : {}),
         ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+        updatedBy: actor.id,
       });
       if (updated === null) {
         throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');
@@ -299,6 +306,14 @@ export function createReviewsService(
       if (product !== null) {
         await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
       }
+      await auditRecorder.record({
+        actor,
+        action: 'moderate',
+        resource: 'reviews',
+        resourceId: updated.id,
+        resourceLabel: `${updated.productName} (${updated.rating}★)`,
+        changes: before !== null ? computeAuditDiff(before, updated) : null,
+      });
 
       return serializeReview(updated);
     },
@@ -315,6 +330,14 @@ export function createReviewsService(
       if (product !== null) {
         await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
       }
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'reviews',
+        resourceId: reviewId,
+        resourceLabel: product?.name ?? null,
+        metadata: { productId: deleted.productId },
+      });
     },
 
     async bulkModerateReviews(
@@ -338,6 +361,12 @@ export function createReviewsService(
         ...result.productSlugs.map((slug) => `product:${slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_update',
+        resource: 'reviews',
+        metadata: { count: result.ids.length, ids: [...result.ids], patch: input.data },
+      });
 
       return {
         updatedCount: result.ids.length,
@@ -354,6 +383,12 @@ export function createReviewsService(
         ...result.productSlugs.map((slug) => `product:${slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_delete',
+        resource: 'reviews',
+        metadata: { count: result.ids.length, ids: [...result.ids] },
+      });
 
       return {
         deletedCount: result.ids.length,

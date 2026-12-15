@@ -126,6 +126,8 @@ function createInMemoryWarrantiesRepo(): WarrantiesRepository {
         certificateUrl: record.certificateUrl ?? null,
         createdAt: record.createdAt ?? now,
         updatedAt: record.updatedAt ?? now,
+        createdBy: record.createdBy ?? null,
+        updatedBy: record.updatedBy ?? null,
       };
       rows.set(row.id, row);
       return hydrate(row);

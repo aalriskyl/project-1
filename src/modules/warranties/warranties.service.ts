@@ -8,8 +8,10 @@ import {
   DEFAULT_PAGE_SIZE,
   encodeCursor,
 } from '@/lib/api/pagination.ts';
+import { publicView } from '@/lib/api/response.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { generateRandomCodeHex } from '@/lib/auth/crypto.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
@@ -20,6 +22,7 @@ import type {
   UpdateAdminWarrantyBody,
 } from '@/modules/warranties/warranties.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { WarrantiesRepository, WarrantyRecord } from '@/types/warranties.types.ts';
 
 function asWarrantyStatus(raw: string): WarrantyStatus {
@@ -76,6 +79,8 @@ function serializeWarranty(record: WarrantyRecord, now: Date): PublicWarranty {
     coverageNotes: record.warranty.coverageNotes,
     certificateUrl: record.warranty.certificateUrl,
     product: record.product,
+    createdBy: record.warranty.createdBy ?? null,
+    updatedBy: record.warranty.updatedBy ?? null,
     createdAt: record.warranty.createdAt.toISOString(),
     updatedAt: record.warranty.updatedAt.toISOString(),
   };
@@ -103,6 +108,7 @@ export interface WarrantiesService {
 export function createWarrantiesService(
   repo: WarrantiesRepository,
   now: () => Date = () => new Date(),
+  auditRecorder: AuditLogRecorder = noopAuditRecorder,
 ): WarrantiesService {
   function generateWarrantyCode(at: Date): string {
     const date = at.toISOString().slice(0, 10).replace(/-/g, '');
@@ -124,7 +130,7 @@ export function createWarrantiesService(
           offset,
         });
         return buildOffsetPage(
-          items.map((record) => serializeWarranty(record, current)),
+          items.map((record) => publicView(serializeWarranty(record, current))),
           total,
           query.page,
           limit,
@@ -146,7 +152,7 @@ export function createWarrantiesService(
           record,
         })),
         limit,
-        (entry) => serializeWarranty(entry.record, current),
+        (entry) => publicView(serializeWarranty(entry.record, current)),
         (entry) => encodeCursor({ id: entry.id, createdAt: entry.createdAt }),
       );
     },
@@ -159,7 +165,8 @@ export function createWarrantiesService(
       if (actor.role !== 'admin' && found.warranty.userId !== actor.id) {
         throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
       }
-      return serializeWarranty(found, now());
+      const serialized = serializeWarranty(found, now());
+      return actor.role === 'admin' ? serialized : publicView(serialized);
     },
 
     async listAdminWarranties(actor, query = {}) {
@@ -248,6 +255,17 @@ export function createWarrantiesService(
         expiresAt,
         coverageNotes: body.coverageNotes ?? null,
         certificateUrl: body.certificateUrl ?? null,
+        createdBy: actor.id,
+        updatedBy: actor.id,
+      });
+
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'warranties',
+        resourceId: created.warranty.id,
+        resourceLabel: created.warranty.warrantyCode,
+        metadata: { userId: created.warranty.userId, productId: created.warranty.productId },
       });
 
       return serializeWarranty(created, current);
@@ -284,19 +302,37 @@ export function createWarrantiesService(
         ...(nextExpiresAt !== undefined ? { expiresAt: nextExpiresAt } : {}),
         ...(body.coverageNotes !== undefined ? { coverageNotes: body.coverageNotes } : {}),
         ...(body.certificateUrl !== undefined ? { certificateUrl: body.certificateUrl } : {}),
+        updatedBy: actor.id,
       });
       if (updated === null) {
         throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
       }
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'warranties',
+        resourceId: updated.warranty.id,
+        resourceLabel: updated.warranty.warrantyCode,
+        changes: computeAuditDiff(existing.warranty, updated.warranty),
+      });
       return serializeWarranty(updated, now());
     },
 
     async voidWarranty(actor, warrantyId) {
       assertAdminUser(actor);
-      const updated = await repo.update(warrantyId, { status: 'voided' });
+      const existing = await repo.findById(warrantyId);
+      const updated = await repo.update(warrantyId, { status: 'voided', updatedBy: actor.id });
       if (updated === null) {
         throw new NotFoundError('Warranty not found', 'WARRANTY_NOT_FOUND');
       }
+      await auditRecorder.record({
+        actor,
+        action: 'void',
+        resource: 'warranties',
+        resourceId: updated.warranty.id,
+        resourceLabel: updated.warranty.warrantyCode,
+        changes: existing !== null ? computeAuditDiff(existing.warranty, updated.warranty) : null,
+      });
     },
   };
 }

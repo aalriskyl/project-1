@@ -26,6 +26,8 @@ export interface CreateVoucherRecord {
   readonly freeShipping: boolean;
   readonly isActive: boolean;
   readonly deletedAt?: Date | null;
+  readonly createdBy?: string | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface UpdateVoucherRecord extends SoftDeletePatch {
@@ -62,5 +64,5 @@ export interface VouchersRepository {
   countCustomerRedemptions(voucherId: string, userId: string): Promise<number>;
   create(input: CreateVoucherRecord): Promise<VoucherRow>;
   updateById(id: string, patch: UpdateVoucherRecord): Promise<VoucherRow | null>;
-  softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean>;
 }

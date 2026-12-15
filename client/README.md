@@ -147,3 +147,23 @@ change — no loading flash and no duplicate request storm.
 - Keep the access token in memory and refresh via `POST /v1/auth/refresh` shortly
   before `expiresIn`; never put it in `localStorage`.
 - Do not retry 401/403/404/422. Do retry 408/429/5xx with the backoff above.
+
+## Bulk product image upload (browser WebP conversion)
+
+Use `uploadImages` from `client/image-uploader.ts` when adding or editing a product. It converts every selected image (JPEG/PNG/AVIF/WebP) to compressed WebP in the browser, uploads up to 20 files in parallel directly to Supabase Storage via the existing signed-URL endpoints, preserves selection order, and isolates per-file failures:
+
+```ts
+import { uploadImages } from './image-uploader';
+
+const { mediaItems, failed } = await uploadImages({
+  apiBaseUrl: BASE,
+  accessToken,
+  files: inputElement.files!, // FileList or File[] (max 20)
+  folder: 'products',
+  concurrency: 4,
+  onProgress: ({ completed, total }) => setProgress(`${completed}/${total}`),
+});
+
+// Create product: pass `media: mediaItems`
+// Edit product: append to existing media: `media: [...existingMedia, ...mediaItems]`
+```

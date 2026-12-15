@@ -17,6 +17,8 @@ export interface CreateInquiryRecord {
   readonly status: InquiryStatus;
   readonly idempotencyKey: string;
   readonly requestFingerprint: string;
+  readonly createdBy?: string | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface UpdateInquiryRecord {
@@ -29,6 +31,7 @@ export interface UpdateInquiryRecord {
   readonly salesName?: string | null | undefined;
   readonly message?: string | undefined;
   readonly status?: InquiryStatus | undefined;
+  readonly updatedBy?: string | null | undefined;
 }
 
 export interface InquiryListFilter {
@@ -59,6 +62,7 @@ export interface InquiriesRepository {
     ids: readonly string[],
     status: InquiryStatus,
     now: Date,
+    updatedBy?: string | null,
   ): Promise<readonly string[]>;
   bulkDeleteByIds(ids: readonly string[]): Promise<readonly string[]>;
 }

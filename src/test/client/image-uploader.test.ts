@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { convertToWebP, uploadImage } from '../../../client/image-uploader.ts';
+import {
+  convertToWebP,
+  uploadImage,
+  uploadImages,
+  type UploadImagesProgress,
+} from '../../../client/image-uploader.ts';
 
 const g = globalThis as unknown as {
   createImageBitmap?: typeof createImageBitmap;
@@ -209,5 +214,101 @@ describe('client/image-uploader', () => {
         fetchImpl: badUrlFetch,
       }),
     ).rejects.toMatchObject({ code: 'SIGNED_URL_FAILED' });
+  });
+
+  test('uploadImages converts and uploads a batch with bounded concurrency, preserves order, and isolates failures', async () => {
+    const state = { bitmapClosed: false, canvasFinalWidth: -1, canvasFinalHeight: -1 };
+    installMockCanvasRuntime({ state });
+
+    // Rejects batches larger than maxFiles (default 20) upfront
+    const tooMany = Array.from(
+      { length: 21 },
+      (_, i) => new File([new Uint8Array(32)], `img-${i}.png`, { type: 'image/png' }),
+    );
+    await expect(
+      uploadImages({
+        apiBaseUrl: 'https://api.example.test',
+        accessToken: 'jwt-token',
+        files: tooMany,
+        folder: 'products',
+      }),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_FILES' });
+
+    // Empty batch returns cleanly without network calls
+    const empty = await uploadImages({
+      apiBaseUrl: 'https://api.example.test',
+      accessToken: 'jwt-token',
+      files: [],
+      folder: 'products',
+    });
+    expect(empty).toEqual({ uploaded: [], failed: [], mediaItems: [] });
+
+    // Mixed batch: 3 valid PNGs + 1 unsupported GIF -> 3 uploaded in original order, 1 isolated failure
+    const f0 = new File([new Uint8Array(64)], 'front.png', { type: 'image/png' });
+    const f1 = new File([new Uint8Array(64)], 'animated.gif', { type: 'image/gif' });
+    const f2 = new File([new Uint8Array(64)], 'side.png', { type: 'image/png' });
+    const f3 = new File([new Uint8Array(64)], 'back.png', { type: 'image/png' });
+
+    let seq = 0;
+    let inFlightPuts = 0;
+    let maxInFlightPuts = 0;
+
+    const mockFetch: typeof fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.endsWith('/upload-url')) {
+          seq += 1;
+          const id = `up-${seq}`;
+          return Response.json({
+            success: true,
+            data: {
+              uploadId: id,
+              uploadUrl: `https://storage.example.test/signed/${id}`,
+              publicUrl: `https://storage.example.test/public/products/${id}.webp`,
+              objectPath: `products/${id}.webp`,
+              requiredHeaders: { 'Content-Type': 'image/webp' },
+            },
+          });
+        }
+        if (url.startsWith('https://storage.example.test/signed/')) {
+          inFlightPuts += 1;
+          maxInFlightPuts = Math.max(maxInFlightPuts, inFlightPuts);
+          // Delay the first upload slightly so later items finish sooner (verifies order preservation)
+          await new Promise((resolve) => setTimeout(resolve, url.endsWith('up-1') ? 25 : 5));
+          inFlightPuts -= 1;
+          return new Response('ok', { status: 200 });
+        }
+        const match = /\/media\/([^/]+)\/complete$/.exec(url);
+        return Response.json({
+          success: true,
+          data: { uploadId: match?.[1] ?? 'unknown', status: 'verified' },
+        });
+      },
+      { preconnect: fetch.preconnect },
+    );
+
+    const progressEvents: UploadImagesProgress[] = [];
+    const batch = await uploadImages({
+      apiBaseUrl: 'https://api.example.test',
+      accessToken: 'jwt-token',
+      files: [f0, f1, f2, f3],
+      folder: 'products',
+      concurrency: 2,
+      onProgress: (ev) => progressEvents.push(ev),
+      fetchImpl: mockFetch,
+    });
+
+    expect(maxInFlightPuts).toBeLessThanOrEqual(2);
+    expect(batch.uploaded.map((u) => u.file.name)).toEqual(['front.png', 'side.png', 'back.png']);
+    expect(batch.uploaded.map((u) => u.index)).toEqual([0, 2, 3]);
+    expect(batch.failed).toHaveLength(1);
+    expect(batch.failed[0]?.index).toBe(1);
+    expect(batch.failed[0]?.error.code).toBe('UNSUPPORTED_TYPE');
+    expect(batch.mediaItems).toEqual(
+      batch.uploaded.map((u) => ({ type: 'image', url: u.publicUrl })),
+    );
+    expect(progressEvents).toHaveLength(4);
+    expect(progressEvents.at(-1)?.completed).toBe(4);
+    expect(progressEvents.at(-1)?.total).toBe(4);
   });
 });

@@ -63,6 +63,8 @@ function zone(overrides: Partial<ShippingZoneRow> = {}): ShippingZoneRow {
     isActive: true,
     createdAt: new Date(),
     updatedAt: new Date(),
+    createdBy: null,
+    updatedBy: null,
     ...overrides,
   };
 }
@@ -571,6 +573,8 @@ describe('CommerceService', () => {
       createdAt: new Date(clockMs),
       updatedAt: new Date(clockMs),
       deletedAt: null,
+      createdBy: null,
+      updatedBy: null,
     });
     const repo = createInMemoryCommerceRepository(state);
     const provider = createMockPaymentProvider({
@@ -947,6 +951,8 @@ describe('CommerceService', () => {
       createdAt: fixedNow,
       updatedAt: fixedNow,
       deletedAt: null,
+      createdBy: null,
+      updatedBy: null,
     });
 
     const repo = createInMemoryCommerceRepository(state);
@@ -1173,6 +1179,8 @@ describe('CommerceService', () => {
       createdAt: fixedNow,
       updatedAt: fixedNow,
       deletedAt: null,
+      createdBy: null,
+      updatedBy: null,
     });
 
     const repo = createInMemoryCommerceRepository(state);

@@ -44,6 +44,8 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
     createdAt: productReviews.createdAt,
     updatedAt: productReviews.updatedAt,
     deletedAt: productReviews.deletedAt,
+    createdBy: productReviews.createdBy,
+    updatedBy: productReviews.updatedBy,
   } satisfies Record<keyof ProductReviewWithAuthorRow, unknown>;
 
   async function recomputeProductRatingTx(
@@ -552,10 +554,12 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             isPublished?: boolean;
             isActive?: boolean;
             deletedAt?: Date | null;
+            updatedBy?: string | null;
             updatedAt: Date;
           } = {
             updatedAt: now,
             ...(patch.isPublished !== undefined ? { isPublished: patch.isPublished } : {}),
+            ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
             ...(patch.isActive !== undefined
               ? {
                   isActive: patch.isActive,

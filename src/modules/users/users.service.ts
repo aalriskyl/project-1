@@ -1,4 +1,5 @@
 import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
 import { hashPassword } from '@/lib/auth/password.ts';
@@ -18,6 +19,7 @@ import type {
   UserSelectOption,
 } from '@/modules/users/users.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 
 const MAX_USER_SELECT_ITEMS = 1_000;
 
@@ -60,12 +62,14 @@ export function serializeUser(entity: UserEntity): PublicUser {
 
 export interface UsersServiceOptions {
   readonly listUserAddresses?: (actor: AuthUser) => Promise<readonly PublicUserAddress[]>;
+  readonly auditRecorder?: AuditLogRecorder;
 }
 
 export function createUsersService(
   usersRepo: UsersRepository,
   options: UsersServiceOptions = {},
 ): UsersService {
+  const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
   return {
     async resolveAuthUser(userId: string): Promise<ActiveSessionUserState | null> {
       const user = await usersRepo.findById(userId);
@@ -227,6 +231,17 @@ export function createUsersService(
         role: input.role,
         isActive: resolvedActive,
         deletedAt: resolvedActive ? null : new Date(),
+        createdBy: actor.id,
+        updatedBy: actor.id,
+      });
+
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'users',
+        resourceId: created.id,
+        resourceLabel: created.email ?? created.displayName,
+        metadata: { role: created.role },
       });
 
       return serializeUser(created);
@@ -268,12 +283,22 @@ export function createUsersService(
                 deletedAt: nextActive ? null : (existing.deletedAt ?? now),
               }
             : {}),
+          updatedBy: actor.id,
         },
         now,
       );
       if (updated === null) {
         throw new NotFoundError('User not found', 'USER_NOT_FOUND');
       }
+
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'users',
+        resourceId: updated.id,
+        resourceLabel: updated.email ?? updated.displayName,
+        changes: computeAuditDiff(existing, updated),
+      });
 
       return serializeUser(updated);
     },
@@ -296,12 +321,20 @@ export function createUsersService(
         {
           isActive: false,
           deletedAt: existing.deletedAt ?? now,
+          updatedBy: actor.id,
         },
         now,
       );
       if (updated === null) {
         throw new NotFoundError('User not found', 'USER_NOT_FOUND');
       }
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'users',
+        resourceId: existing.id,
+        resourceLabel: existing.email ?? existing.displayName,
+      });
     },
   };
 }

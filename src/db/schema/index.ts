@@ -1,4 +1,5 @@
 export * from '@/db/schema/articles.ts';
+export * from '@/db/schema/audit-logs.ts';
 export * from '@/db/schema/brands.ts';
 export * from '@/db/schema/clients.ts';
 export * from '@/db/schema/commerce.ts';

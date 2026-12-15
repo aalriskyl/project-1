@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { createBulkUpdateBodySchema } from '@/lib/api/bulk.ts';
+import { createBulkUpdateBodySchema, MAX_BULK_IDS } from '@/lib/api/bulk.ts';
 import {
   BrochureUrlSchema,
   isAllowedAssetImageUrl,
@@ -15,7 +15,7 @@ import {
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { BrandSummaryRefSchema, CategorySummaryRefSchema } from '@/lib/shared/relations.ts';
-import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { hasControlChar, SearchQueryParamSchema } from '@/lib/api/search.ts';
 import {
   SeoMetadataCreateFields,
@@ -152,6 +152,7 @@ export const ProductCardSchema = z
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
     deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
+    ...AdminActorResponseFields,
     primaryImageUrl: z.string().nullable(),
     brochureUrl: z
       .string()
@@ -762,6 +763,11 @@ export const BulkUpdateProductsDataSchema = z
     productType: ProductTypeSchema.optional(),
     isFeatured: z.boolean().optional(),
     requiresQuote: z.boolean().optional(),
+    brochureUrl: BrochureUrlSchema.nullable().optional().openapi({
+      description:
+        'Optional shared HTTPS brochure link applied to all selected products (pass `null` to clear)',
+      example: 'https://example.com/brochures/genset-series.pdf',
+    }),
     isActive: z.boolean().optional(),
     status: RecordStatusSchema.optional(),
   })
@@ -770,9 +776,35 @@ export const BulkUpdateProductsDataSchema = z
   })
   .openapi('BulkUpdateProductsData');
 
-export const BulkUpdateProductsBodySchema = createBulkUpdateBodySchema(
+export const BulkUpdateProductBrochureItemSchema = z
+  .strictObject({
+    id: z.uuid().openapi({ example: '01936c8e-7f2a-7000-8000-000000000401' }),
+    brochureUrl: BrochureUrlSchema.nullable().openapi({
+      description: 'HTTPS brochure link for this product (pass `null` to clear)',
+      example: 'https://example.com/brochures/genset-tpg30.pdf',
+    }),
+  })
+  .openapi('BulkUpdateProductBrochureItem');
+
+export const BulkUpdateProductBrochuresBodySchema = z
+  .strictObject({
+    items: z
+      .array(BulkUpdateProductBrochureItemSchema)
+      .min(1, 'Provide at least one product brochure item')
+      .max(MAX_BULK_IDS, `At most ${MAX_BULK_IDS} items are allowed per bulk request`)
+      .refine((items) => new Set(items.map((item) => item.id)).size === items.length, {
+        message: 'Duplicate product IDs are not allowed in items',
+      }),
+  })
+  .openapi('BulkUpdateProductBrochuresBody');
+
+const BulkUpdateProductsSharedBodySchema = createBulkUpdateBodySchema(
   BulkUpdateProductsDataSchema,
-  'BulkUpdateProductsBody',
+  'BulkUpdateProductsSharedBody',
 );
+
+export const BulkUpdateProductsBodySchema = z
+  .union([BulkUpdateProductsSharedBodySchema, BulkUpdateProductBrochuresBodySchema])
+  .openapi('BulkUpdateProductsBody');
 
 export type BulkUpdateProductsBody = z.infer<typeof BulkUpdateProductsBodySchema>;

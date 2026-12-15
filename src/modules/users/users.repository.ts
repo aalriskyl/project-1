@@ -138,6 +138,8 @@ export function createUsersRepository(db: Database): UsersRepository {
             isActive: input.isActive,
             emailVerifiedAt: new Date(),
             deletedAt: input.deletedAt,
+            createdBy: input.createdBy ?? null,
+            updatedBy: input.updatedBy ?? input.createdBy ?? null,
           })
           .returning(publicColumns);
 
@@ -308,6 +310,7 @@ export function createUsersRepository(db: Database): UsersRepository {
               ...(patch.role !== undefined ? { role: patch.role } : {}),
               ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
               ...(patch.deletedAt !== undefined ? { deletedAt: patch.deletedAt } : {}),
+              ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
               ...(shouldRevoke ? { tokenVersion: sql`${users.tokenVersion} + 1` } : {}),
               updatedAt: now,
             })

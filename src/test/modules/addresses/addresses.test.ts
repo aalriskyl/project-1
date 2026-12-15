@@ -199,6 +199,8 @@ async function setupFixture() {
     isActive: true,
     createdAt: new Date(),
     updatedAt: new Date(),
+    createdBy: null,
+    updatedBy: null,
   };
   commerceState.zones.set(dkiZone.id, dkiZone);
 

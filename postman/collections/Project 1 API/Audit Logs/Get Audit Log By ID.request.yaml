@@ -1,0 +1,22 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/audit-logs/:id'
+order: 2000
+description: 'Retrieve a single admin CRUD audit log entry by UUID.'
+pathVariables:
+  - key: id
+    value: '{{auditLogId}}'
+    description: Audit log entry UUIDv7 (auto-populated by List Audit Logs)
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns audit log detail', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+      });
+examples: './.resources/Get Audit Log By ID.resources/examples'

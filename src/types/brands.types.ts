@@ -20,6 +20,8 @@ export interface CreateBrandRecord {
   readonly sortOrder: number;
   readonly isActive: boolean;
   readonly deletedAt?: Date | null;
+  readonly createdBy?: string | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface UpdateBrandRecord extends SoftDeletePatch {
@@ -50,7 +52,7 @@ export interface BrandsRepository {
   findActiveBySlug(slug: string): Promise<BrandRow | null>;
   create(input: CreateBrandRecord): Promise<BrandRow>;
   updateById(id: string, patch: UpdateBrandRecord): Promise<BrandRow | null>;
-  softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean>;
   hasLinkedProductWithDifferentType?(
     brandId: string,
     allowedType: 'equipment' | 'sparepart',

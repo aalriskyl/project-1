@@ -149,6 +149,8 @@ export function createBrandsRepository(db: Database): BrandsRepository {
               sortOrder: input.sortOrder,
               isActive: input.isActive,
               deletedAt: input.deletedAt ?? null,
+              createdBy: input.createdBy ?? null,
+              updatedBy: input.updatedBy ?? input.createdBy ?? null,
             })
             .returning();
 
@@ -197,11 +199,16 @@ export function createBrandsRepository(db: Database): BrandsRepository {
       }
     },
 
-    async softDeleteById(id: string, deletedAt: Date): Promise<boolean> {
+    async softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean> {
       const deleted = await withMediaMutation(db, 'brands', id, async (tx) => {
         const [row] = await tx
           .update(brands)
-          .set({ isActive: false, deletedAt, updatedAt: new Date() })
+          .set({
+            isActive: false,
+            deletedAt,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(brands.id, id))
           .returning();
         return row ?? null;

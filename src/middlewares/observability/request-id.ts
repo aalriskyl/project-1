@@ -1,5 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import { generateId } from '@/lib/auth/id.ts';
+import { runWithRequestContext } from '@/lib/logging/request-context.ts';
 import type { AppEnv } from '@/types/app.ts';
 
 const SAFE_REQUEST_ID_PATTERN = /^[a-zA-Z0-9._-]{1,128}$/;
@@ -12,5 +13,8 @@ export const requestIdMiddleware = createMiddleware<AppEnv>(async (c, next) => {
   c.set('requestId', requestId);
   c.header('X-Request-Id', requestId);
 
-  await next();
+  const ipAddress =
+    typeof c.env?.clientIp === 'string' && c.env.clientIp.length > 0 ? c.env.clientIp : null;
+
+  await runWithRequestContext({ requestId, ipAddress }, () => next());
 });

@@ -12,7 +12,7 @@ import {
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { AuthorSummaryRefSchema, CategorySummaryRefSchema } from '@/lib/shared/relations.ts';
-import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { hasControlChar, SearchQueryParamSchema } from '@/lib/api/search.ts';
 import {
   SeoMetadataCreateFields,
@@ -105,6 +105,7 @@ export const ArticleSummarySchema = z
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
     deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
+    ...AdminActorResponseFields,
     publishedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

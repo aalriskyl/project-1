@@ -43,6 +43,8 @@ export const productReviews = pgTable(
       .notNull()
       .defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, precision: 3, mode: 'date' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [
     check('product_reviews_rating_range_chk', sql`${table.rating} >= 1 and ${table.rating} <= 5`),

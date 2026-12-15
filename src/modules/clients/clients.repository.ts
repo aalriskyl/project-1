@@ -108,6 +108,8 @@ export function createClientsRepository(db: Database): ClientsRepository {
             sortOrder: input.sortOrder,
             isActive: input.isActive,
             deletedAt: input.deletedAt ?? null,
+            createdBy: input.createdBy ?? null,
+            updatedBy: input.updatedBy ?? input.createdBy ?? null,
           })
           .returning();
 
@@ -133,11 +135,16 @@ export function createClientsRepository(db: Database): ClientsRepository {
       });
     },
 
-    async softDeleteById(id: string, deletedAt: Date): Promise<boolean> {
+    async softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean> {
       const deleted = await withMediaMutation(db, 'clients', id, async (tx) => {
         const [row] = await tx
           .update(clients)
-          .set({ isActive: false, deletedAt, updatedAt: new Date() })
+          .set({
+            isActive: false,
+            deletedAt,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(clients.id, id))
           .returning();
         return row ?? null;

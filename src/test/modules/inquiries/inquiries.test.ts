@@ -41,6 +41,8 @@ class FakeInquiriesRepository implements InquiriesRepository {
     const now = new Date();
     const row: InquiryRow = {
       ...input,
+      createdBy: input.createdBy ?? null,
+      updatedBy: input.updatedBy ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -269,6 +271,8 @@ describe('Inquiries module', () => {
       return Promise.resolve({
         ...input,
         requestFingerprint: 'a-different-request',
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? null,
         createdAt: now,
         updatedAt: now,
       });
@@ -342,6 +346,8 @@ describe('Inquiries module', () => {
         status: 'new',
         idempotencyKey: `key-${id}`,
         requestFingerprint: `fp-${id}`,
+        createdBy: null,
+        updatedBy: null,
         createdAt,
         updatedAt: createdAt,
       });
@@ -434,6 +440,8 @@ describe('Inquiries module', () => {
           createdAt: now,
           updatedAt: now,
           deletedAt: null,
+          createdBy: null,
+          updatedBy: null,
         },
       ],
       [
@@ -474,6 +482,8 @@ describe('Inquiries module', () => {
           createdAt: now,
           updatedAt: now,
           deletedAt: null,
+          createdBy: null,
+          updatedBy: null,
         },
       ],
     ]);
@@ -743,6 +753,8 @@ describe('Inquiries module', () => {
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
+      createdBy: null,
+      updatedBy: null,
     };
 
     const inquiryService = createInquiriesService({

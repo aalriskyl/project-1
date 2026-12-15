@@ -3,6 +3,7 @@ import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import type { ProductSummaryRef } from '@/lib/shared/relations.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
@@ -16,6 +17,7 @@ import type {
   VoucherValidationResult,
 } from '@/modules/vouchers/vouchers.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type {
   VoucherDiscountType,
   VouchersRepository,
@@ -80,6 +82,8 @@ export function serializeVoucher(
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -123,9 +127,11 @@ export function createVouchersService(
   options: {
     readonly now?: () => Date;
     readonly resolveProducts?: VoucherProductsResolver;
+    readonly auditRecorder?: AuditLogRecorder;
   } = {},
 ): VouchersService {
   const getNow = options.now ?? (() => new Date());
+  const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
   const hasProductsResolver = options.resolveProducts !== undefined;
   const resolveProducts = options.resolveProducts ?? emptyProductsResolver;
 
@@ -277,6 +283,17 @@ export function createVouchersService(
         freeShipping: input.freeShipping,
         isActive: resolvedActive,
         deletedAt: resolvedActive ? null : getNow(),
+        createdBy: actor.id,
+        updatedBy: actor.id,
+      });
+
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'vouchers',
+        resourceId: created.id,
+        resourceLabel: created.code,
+        metadata: { name: created.name, discountType: created.discountType },
       });
 
       return serializeVoucher(created, getNow(), resolvedProducts);
@@ -349,11 +366,20 @@ export function createVouchersService(
         ...(input.maxDiscountIdr !== undefined ? { maxDiscountIdr: input.maxDiscountIdr } : {}),
         ...(input.freeShipping !== undefined ? { freeShipping: input.freeShipping } : {}),
         ...activePatch,
+        updatedBy: actor.id,
       });
 
       if (updated === null) {
         throw new NotFoundError('Voucher not found', 'VOUCHER_NOT_FOUND');
       }
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'vouchers',
+        resourceId: updated.id,
+        resourceLabel: updated.code,
+        changes: computeAuditDiff(existing, updated),
+      });
       return hydrateSingleVoucher(updated, getNow());
     },
 
@@ -365,7 +391,14 @@ export function createVouchersService(
         throw new NotFoundError('Voucher not found', 'VOUCHER_NOT_FOUND');
       }
 
-      await vouchersRepo.softDeleteById(id, existing.deletedAt ?? getNow());
+      await vouchersRepo.softDeleteById(id, existing.deletedAt ?? getNow(), actor.id);
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'vouchers',
+        resourceId: existing.id,
+        resourceLabel: existing.code,
+      });
     },
 
     async validateVoucher(

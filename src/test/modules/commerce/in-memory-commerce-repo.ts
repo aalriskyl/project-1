@@ -262,6 +262,8 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         isActive: record.isActive ?? true,
         createdAt: record.createdAt ?? now,
         updatedAt: record.updatedAt ?? now,
+        createdBy: record.createdBy ?? null,
+        updatedBy: record.updatedBy ?? null,
       };
       state.zones.set(row.id, row);
       return row;

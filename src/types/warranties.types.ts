@@ -33,6 +33,7 @@ export interface UpdateWarrantyFields {
   readonly expiresAt?: Date;
   readonly coverageNotes?: string | null;
   readonly certificateUrl?: string | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface WarrantiesRepository {

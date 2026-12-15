@@ -11,6 +11,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { type ProductCustomSpecRow, type ProductSpecsMap, products } from '@/db/schema/products.ts';
+import { users } from '@/db/schema/users.ts';
 
 /**
  * Authoritative product snapshot captured at inquiry submission time so later
@@ -56,6 +57,8 @@ export const inquiries = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true, precision: 3, mode: 'date' })
       .notNull()
       .defaultNow(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [
     uniqueIndex('inquiries_inquiry_number_uidx').on(table.inquiryNumber),

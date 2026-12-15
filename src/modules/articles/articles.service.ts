@@ -1,6 +1,7 @@
 import { type ResponseCache, noopCache } from '@/lib/cache/cache.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import type { BulkDeleteBody, BulkDeleteResult, BulkUpdateResult } from '@/lib/api/bulk.ts';
@@ -38,6 +39,7 @@ import type {
   UpdateArticleBody,
 } from '@/modules/articles/articles.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 
 const RELATED_ARTICLES_LIMIT = 4;
 const ARTICLE_DETAIL_CACHE_TTL_SEC = 60;
@@ -94,6 +96,8 @@ export function serializeArticleSummary(
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     publishedAt: row.publishedAt !== null ? row.publishedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -107,11 +111,13 @@ export function createArticlesService(
     readonly resolveRelatedProducts?: RelatedProductsResolver;
     readonly redirectsRepo?: RedirectRepository;
     readonly cache?: ResponseCache;
+    readonly auditRecorder?: AuditLogRecorder;
   } = {},
 ): ArticlesService {
   const revalidator = options.revalidator ?? revalidateNotifier;
   const redirectsRepo = options.redirectsRepo ?? noopRedirectRepository;
   const cache = options.cache ?? noopCache;
+  const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
   const hasRelatedProductsResolver = options.resolveRelatedProducts !== undefined;
   const resolveRelatedProducts = options.resolveRelatedProducts ?? emptyRelatedProductsResolver;
 
@@ -355,12 +361,22 @@ export function createArticlesService(
         isActive: resolvedActive,
         deletedAt: resolvedActive ? null : new Date(),
         publishedAt,
+        createdBy: actor.id,
+        updatedBy: actor.id,
       });
 
       await redirectsRepo.claimSlug('article', created.slug);
       if (created.isPublished && isRecordActive(created)) {
         await revalidator.notify(['articles', `article:${created.slug}`, 'sitemap']);
       }
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'articles',
+        resourceId: created.id,
+        resourceLabel: created.title,
+        metadata: { slug: created.slug, isPublished: created.isPublished },
+      });
 
       return serializeArticleDetail(created);
     },
@@ -414,6 +430,7 @@ export function createArticlesService(
           ? { isPublished: input.isPublished, publishedAt: nextPublishedAt }
           : {}),
         ...activePatch,
+        updatedBy: actor.id,
       });
 
       if (updated === null) {
@@ -429,6 +446,14 @@ export function createArticlesService(
         `article:${updated.slug}`,
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'articles',
+        resourceId: updated.id,
+        resourceLabel: updated.title,
+        changes: computeAuditDiff(existing, updated),
+      });
 
       return serializeArticleDetail(updated);
     },
@@ -441,8 +466,16 @@ export function createArticlesService(
         throw new NotFoundError('Article not found', 'ARTICLE_NOT_FOUND');
       }
 
-      await articlesRepo.softDeleteById(id, existing.deletedAt ?? new Date());
+      await articlesRepo.softDeleteById(id, existing.deletedAt ?? new Date(), actor.id);
       await revalidator.notify(['articles', `article:${existing.slug}`, 'sitemap']);
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'articles',
+        resourceId: existing.id,
+        resourceLabel: existing.title,
+        metadata: { slug: existing.slug },
+      });
     },
 
     async bulkUpdateArticles(
@@ -458,6 +491,7 @@ export function createArticlesService(
           ...(input.data.isPublished !== undefined ? { isPublished: input.data.isPublished } : {}),
           ...(input.data.noIndex !== undefined ? { noIndex: input.data.noIndex } : {}),
           ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+          updatedBy: actor.id,
         },
         new Date(),
       );
@@ -467,6 +501,12 @@ export function createArticlesService(
         ...updated.map((row) => `article:${row.slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_update',
+        resource: 'articles',
+        metadata: { count: updated.length, ids: updated.map((row) => row.id), patch: input.data },
+      });
 
       return {
         updatedCount: updated.length,
@@ -477,12 +517,18 @@ export function createArticlesService(
     async bulkDeleteArticles(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
       assertAdminUser(actor);
 
-      const deleted = await articlesRepo.bulkSoftDeleteByIds(input.ids, new Date());
+      const deleted = await articlesRepo.bulkSoftDeleteByIds(input.ids, new Date(), actor.id);
       await revalidator.notify([
         'articles',
         ...deleted.map((row) => `article:${row.slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_delete',
+        resource: 'articles',
+        metadata: { count: deleted.length, ids: deleted.map((row) => row.id) },
+      });
 
       return {
         deletedCount: deleted.length,

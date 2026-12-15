@@ -208,6 +208,8 @@ function createInMemoryVouchersRepo() {
         createdAt: now,
         updatedAt: now,
         deletedAt: input.deletedAt ?? null,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? null,
       };
       rows.set(row.id, row);
       return Promise.resolve(row);

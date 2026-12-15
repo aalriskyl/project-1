@@ -45,6 +45,8 @@ import {
   createInquiriesService,
   type InquiriesService,
 } from '@/modules/inquiries/inquiries.service.ts';
+import { createAuditLogsRepository } from '@/modules/audit/audit.repository.ts';
+import { type AuditService, createAuditService } from '@/modules/audit/audit.service.ts';
 import { createAuthRepository } from '@/modules/auth/auth.repository.ts';
 import { type AuthService, createAuthService } from '@/modules/auth/auth.service.ts';
 import { createBrandsRepository } from '@/modules/brands/brands.repository.ts';
@@ -152,6 +154,7 @@ export interface AppDependencies {
   readonly dashboardService?: DashboardService;
   readonly vouchersService?: VouchersService;
   readonly warrantiesService?: WarrantiesService;
+  readonly auditService?: AuditService;
   readonly authMiddleware?: MiddlewareHandler<AppEnv>;
   readonly checkReadiness?: () => Promise<boolean>;
   readonly responseCache?: ResponseCache;
@@ -169,6 +172,7 @@ export function createApp(deps: AppDependencies = {}) {
   const catalogRepo = createCatalogRepository(db);
   const brandsRepo = createBrandsRepository(db);
   const productsRepo = createProductsRepository(db);
+  const auditService = deps.auditService ?? createAuditService(createAuditLogsRepository(db));
   const activeCache = deps.responseCache ?? responseCache;
   const activeRevalidator = createCompositeRevalidateNotifier([
     createCacheInvalidatingNotifier(activeCache),
@@ -185,12 +189,17 @@ export function createApp(deps: AppDependencies = {}) {
     deps.usersService ??
     createUsersService(createUsersRepository(db), {
       listUserAddresses: (actor) => addressesService.listMyAddresses(actor),
+      auditRecorder: auditService,
     });
   const catalogService =
     deps.catalogService ??
-    createCatalogService(catalogRepo, activeRevalidator, activeCache, redirectsRepo);
+    createCatalogService(catalogRepo, activeRevalidator, activeCache, redirectsRepo, auditService);
   const brandsService =
-    deps.brandsService ?? createBrandsService(brandsRepo, { revalidator: activeRevalidator });
+    deps.brandsService ??
+    createBrandsService(brandsRepo, {
+      revalidator: activeRevalidator,
+      auditRecorder: auditService,
+    });
   const productsService =
     deps.productsService ??
     createProductsService(
@@ -200,10 +209,16 @@ export function createApp(deps: AppDependencies = {}) {
       redirectsRepo,
       activeCache,
       brandsRepo,
+      auditService,
     );
   const reviewsService =
     deps.reviewsService ??
-    createReviewsService(createReviewsRepository(db), productsRepo, activeRevalidator);
+    createReviewsService(
+      createReviewsRepository(db),
+      productsRepo,
+      activeRevalidator,
+      auditService,
+    );
   const articlesService =
     deps.articlesService ??
     createArticlesService(createArticlesRepository(db), {
@@ -211,6 +226,7 @@ export function createApp(deps: AppDependencies = {}) {
       redirectsRepo,
       cache: activeCache,
       resolveRelatedProducts: (ids) => productsService.resolveRelatedProductCards(ids),
+      auditRecorder: auditService,
     });
   const inquiryService =
     deps.inquiryService ??
@@ -219,6 +235,7 @@ export function createApp(deps: AppDependencies = {}) {
       productsRepo,
       resolveAdminDisplayName: async (actor) =>
         (await usersService.getUserById(actor, actor.id)).displayName,
+      auditRecorder: auditService,
       ...(env.INQUIRY_NOTIFICATION_EMAIL !== undefined
         ? { notificationEmail: env.INQUIRY_NOTIFICATION_EMAIL }
         : {}),
@@ -236,6 +253,7 @@ export function createApp(deps: AppDependencies = {}) {
       resolveAddress: (userId, addressId) =>
         addressesService.resolveAddressForCheckout(userId, addressId),
       enqueueMail: (delivery) => notificationsRepo.enqueue(delivery),
+      auditRecorder: auditService,
       ...(env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined
         ? { mailEncryptionKey: env.MAIL_OUTBOX_ENCRYPTION_KEY }
         : {}),
@@ -248,15 +266,20 @@ export function createApp(deps: AppDependencies = {}) {
       cache: activeCache,
     });
   const warrantiesService =
-    deps.warrantiesService ?? createWarrantiesService(createWarrantiesRepository(db));
+    deps.warrantiesService ??
+    createWarrantiesService(createWarrantiesRepository(db), undefined, auditService);
   const vouchersService =
     deps.vouchersService ??
     createVouchersService(createVouchersRepository(db), {
       resolveProducts: (ids) => productsService.resolveRelatedProductCards(ids),
+      auditRecorder: auditService,
     });
   const clientsService =
     deps.clientsService ??
-    createClientsService(createClientsRepository(db), { revalidator: activeRevalidator });
+    createClientsService(createClientsRepository(db), {
+      revalidator: activeRevalidator,
+      auditRecorder: auditService,
+    });
   const seoService =
     deps.seoService ??
     createSeoService({
@@ -418,6 +441,7 @@ export function createApp(deps: AppDependencies = {}) {
     dashboardService,
     vouchersService,
     warrantiesService,
+    auditService,
     globalRateLimiter,
     authRateLimiter,
     inquiryRateLimiter,

@@ -21,6 +21,7 @@ import { generateRandomCodeHex } from '@/lib/auth/crypto.ts';
 import type { OrderLifecycleEventType } from '@/lib/integrations/email-templates.ts';
 import { encryptOrderNotificationMail } from '@/lib/integrations/mail-outbox-crypto.ts';
 import { logger } from '@/lib/logging/logger.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
 import {
   ConflictError,
@@ -47,6 +48,7 @@ import {
   type UpdateShippingZoneBody,
 } from '@/modules/commerce/commerce.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type {
   AdminOrderWithItems,
   CartLine,
@@ -220,6 +222,7 @@ export interface CommerceServiceDependencies {
   readonly appPublicUrl?: string;
   readonly now?: () => Date;
   readonly invoiceTtlMs?: number;
+  readonly auditRecorder?: AuditLogRecorder;
 }
 
 export interface CommerceService {
@@ -279,6 +282,7 @@ function parseWeight(raw: string | null): number {
 export function createCommerceService(deps: CommerceServiceDependencies): CommerceService {
   const now = deps.now ?? (() => new Date());
   const invoiceTtlMs = deps.invoiceTtlMs ?? DEFAULT_INVOICE_TTL_MS;
+  const auditRecorder = deps.auditRecorder ?? noopAuditRecorder;
   const ORDER_MAIL_TTL_MS = 24 * 60 * 60 * 1_000;
   const inflightRetries = new Map<string, Promise<CheckoutResult>>();
 
@@ -862,12 +866,22 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         isActive: input.isActive,
         createdAt: timestamp,
         updatedAt: timestamp,
+        createdBy: actor.id,
+        updatedBy: actor.id,
+      });
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'shipping_zones',
+        resourceId: created.id,
+        resourceLabel: `${created.name} (${created.provinceCode})`,
       });
       return serializeShippingZone(created);
     },
 
     async updateShippingZone(actor, id, input) {
       assertAdminUser(actor);
+      const before = await deps.repo.findShippingZoneById(id);
       const updated = await deps.repo.updateShippingZone(id, {
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.provinceCode !== undefined ? { provinceCode: input.provinceCode } : {}),
@@ -877,19 +891,36 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           ? { maxInstantWeightKg: input.maxInstantWeightKg.toFixed(2) }
           : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        updatedBy: actor.id,
       });
       if (updated === null) {
         throw new NotFoundError('Shipping zone not found', 'SHIPPING_ZONE_NOT_FOUND');
       }
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'shipping_zones',
+        resourceId: updated.id,
+        resourceLabel: `${updated.name} (${updated.provinceCode})`,
+        changes: before !== null ? computeAuditDiff(before, updated) : null,
+      });
       return serializeShippingZone(updated);
     },
 
     async deleteShippingZone(actor, id) {
       assertAdminUser(actor);
+      const before = await deps.repo.findShippingZoneById(id);
       const deleted = await deps.repo.deleteShippingZone(id);
       if (!deleted) {
         throw new NotFoundError('Shipping zone not found', 'SHIPPING_ZONE_NOT_FOUND');
       }
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'shipping_zones',
+        resourceId: id,
+        resourceLabel: before !== null ? `${before.name} (${before.provinceCode})` : null,
+      });
     },
 
     async approveQuote(actor, orderId, input) {
@@ -918,6 +949,15 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         discountIdr: input.discountIdr,
         notes: input.notes ?? null,
         now: now(),
+      });
+
+      await auditRecorder.record({
+        actor,
+        action: 'approve_quote',
+        resource: 'orders',
+        resourceId: approved.order.id,
+        resourceLabel: approved.order.orderNumber,
+        changes: computeAuditDiff(existing, approved.order),
       });
 
       if (approved.order.status === 'paid') {
@@ -1051,6 +1091,14 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           ...(input.notes !== undefined ? { notes: input.notes } : {}),
         });
         const reloaded = await deps.repo.findAdminOrderById(orderId);
+        await auditRecorder.record({
+          actor,
+          action: 'cancel',
+          resource: 'orders',
+          resourceId: cancelled.id,
+          resourceLabel: cancelled.orderNumber,
+          changes: computeAuditDiff(found.order, cancelled),
+        });
         return serializeAdminOrder(
           reloaded ?? {
             order: cancelled,
@@ -1073,6 +1121,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         ...(input.status === 'completed'
           ? { completedAt: found.order.completedAt ?? timestamp }
           : {}),
+        updatedBy: actor.id,
       });
       if (updated === null) {
         throw new ConflictError(
@@ -1080,6 +1129,15 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           'INVALID_ORDER_STATE',
         );
       }
+
+      await auditRecorder.record({
+        actor,
+        action: 'update_status',
+        resource: 'orders',
+        resourceId: updated.id,
+        resourceLabel: updated.orderNumber,
+        changes: computeAuditDiff(found.order, updated),
+      });
 
       if (
         input.status === 'processing' ||

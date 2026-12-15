@@ -77,6 +77,7 @@ export interface UpdateOrderFulfillmentPatch {
   readonly shippedAt?: Date | null;
   readonly completedAt?: Date | null;
   readonly adminQuoteNotes?: string | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface VoucherRedemptionRequest {
@@ -112,6 +113,7 @@ export interface UpdateShippingZonePatch {
   readonly perKgRateIdr?: number;
   readonly maxInstantWeightKg?: string;
   readonly isActive?: boolean;
+  readonly updatedBy?: string | null;
 }
 
 /** Data access only. All business rules live in the service layer. */

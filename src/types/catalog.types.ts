@@ -21,6 +21,8 @@ export interface CreateCategoryRecord extends SeoMetadataRecord {
   readonly sortOrder: number;
   readonly isActive: boolean;
   readonly deletedAt?: Date | null;
+  readonly createdBy?: string | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface UpdateCategoryRecord extends SeoMetadataPatch, SoftDeletePatch {
@@ -83,15 +85,16 @@ export interface CatalogRepository {
   hasNonDeletedProducts(categoryId: string): Promise<boolean>;
   create(input: CreateCategoryRecord): Promise<CategoryRow>;
   updateById(id: string, patch: UpdateCategoryRecord): Promise<CategoryRow | null>;
-  softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean>;
   bulkUpdateByIds(
     ids: readonly string[],
-    patch: Pick<UpdateCategoryRecord, 'sortOrder' | 'isActive'>,
+    patch: Pick<UpdateCategoryRecord, 'sortOrder' | 'isActive' | 'updatedBy'>,
     now: Date,
   ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
   bulkSoftDeleteByIds(
     ids: readonly string[],
     now: Date,
+    updatedBy?: string | null,
   ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
   listSitemapIndex(): Promise<{
     readonly categories: readonly SitemapRow[];

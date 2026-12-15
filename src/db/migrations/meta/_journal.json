@@ -302,6 +302,20 @@
       "when": 1797233594209,
       "tag": "0042_add_product_brochure_url",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797309306335,
+      "tag": "0043_add_audit_logs",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797309375895,
+      "tag": "0044_add_actor_tracking_columns",
+      "breakpoints": true
     }
   ]
 }

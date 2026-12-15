@@ -10,7 +10,7 @@ import {
 } from '@/lib/api/pagination.ts';
 import { AssetImageUrlSchema } from '@/lib/shared/asset-url.ts';
 import { AuthorSummaryRefSchema, ProductSummaryRefSchema } from '@/lib/shared/relations.ts';
-import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 import { RecordStatusSchema, StatusFilterQueryParamSchema } from '@/lib/api/status.ts';
 
@@ -37,6 +37,7 @@ export const ProductReviewSchema = z
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
     deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
+    ...AdminActorResponseFields,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

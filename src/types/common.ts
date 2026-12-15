@@ -11,13 +11,20 @@ export interface SoftDeletableRecord {
   readonly deletedAt: Date | null;
 }
 
-export interface SoftDeletableEntity extends SoftDeletableRecord, TimestampedRecord {
+export interface ActorTrackedRecord {
+  readonly createdBy?: string | null;
+  readonly updatedBy?: string | null;
+}
+
+export interface SoftDeletableEntity
+  extends SoftDeletableRecord, TimestampedRecord, ActorTrackedRecord {
   readonly id: string;
 }
 
 export interface SoftDeletePatch {
   readonly isActive?: boolean;
   readonly deletedAt?: Date | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface SeoMetadataRecord {

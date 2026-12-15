@@ -4,6 +4,7 @@ import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type {
@@ -14,6 +15,7 @@ import type {
   UpdateClientBody,
 } from '@/modules/clients/clients.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { ClientsRepository } from '@/types/clients.types.ts';
 
 export interface ClientsService {
@@ -35,6 +37,8 @@ export function serializeClient(row: ClientRow): Client {
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -44,9 +48,11 @@ export function createClientsService(
   clientsRepo: ClientsRepository,
   options: {
     readonly revalidator?: RevalidateNotifier;
+    readonly auditRecorder?: AuditLogRecorder;
   } = {},
 ): ClientsService {
   const revalidator = options.revalidator ?? revalidateNotifier;
+  const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
 
   return {
     async listPublicClients(query: ListPublicClientsQuery): Promise<Client[]> {
@@ -103,9 +109,18 @@ export function createClientsService(
         sortOrder: input.sortOrder,
         isActive: resolvedActive,
         deletedAt: resolvedActive ? null : new Date(),
+        createdBy: actor.id,
+        updatedBy: actor.id,
       });
 
       await revalidator.notify(['clients']);
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'clients',
+        resourceId: created.id,
+        resourceLabel: created.name,
+      });
       return serializeClient(created);
     },
 
@@ -132,6 +147,7 @@ export function createClientsService(
         ...(input.websiteUrl !== undefined ? { websiteUrl: input.websiteUrl } : {}),
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
         ...activePatch,
+        updatedBy: actor.id,
       });
 
       if (updated === null) {
@@ -139,6 +155,14 @@ export function createClientsService(
       }
 
       await revalidator.notify(['clients']);
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'clients',
+        resourceId: updated.id,
+        resourceLabel: updated.name,
+        changes: computeAuditDiff(existing, updated),
+      });
       return serializeClient(updated);
     },
 
@@ -150,8 +174,15 @@ export function createClientsService(
         throw new NotFoundError('Client not found', 'CLIENT_NOT_FOUND');
       }
 
-      await clientsRepo.softDeleteById(id, existing.deletedAt ?? new Date());
+      await clientsRepo.softDeleteById(id, existing.deletedAt ?? new Date(), actor.id);
       await revalidator.notify(['clients']);
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'clients',
+        resourceId: existing.id,
+        resourceLabel: existing.name,
+      });
     },
   };
 }

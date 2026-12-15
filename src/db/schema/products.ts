@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { brands } from '@/db/schema/brands.ts';
 import { categories } from '@/db/schema/categories.ts';
+import { users } from '@/db/schema/users.ts';
 
 const tsvector = customType<{ data: string }>({
   dataType() {
@@ -97,6 +98,8 @@ export const products = pgTable(
       .notNull()
       .defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, precision: 3, mode: 'date' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [
     check('products_type_chk', sql`${table.productType} in ('equipment', 'sparepart')`),

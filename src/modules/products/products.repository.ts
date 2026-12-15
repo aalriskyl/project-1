@@ -83,6 +83,8 @@ export function createProductsRepository(db: Database): ProductsRepository {
     isFeatured: products.isFeatured,
     isActive: products.isActive,
     deletedAt: products.deletedAt,
+    createdBy: products.createdBy,
+    updatedBy: products.updatedBy,
     primaryImageUrl: products.primaryImageUrl,
     brochureUrl: products.brochureUrl,
     ratingAvg: products.ratingAvg,
@@ -782,6 +784,8 @@ export function createProductsRepository(db: Database): ProductsRepository {
               widthCm: input.widthCm,
               heightCm: input.heightCm,
               weightKg: input.weightKg,
+              createdBy: input.createdBy ?? null,
+              updatedBy: input.updatedBy ?? input.createdBy ?? null,
             })
             .returning();
 
@@ -813,11 +817,16 @@ export function createProductsRepository(db: Database): ProductsRepository {
       }
     },
 
-    async softDeleteById(id: string, deletedAt: Date): Promise<boolean> {
+    async softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean> {
       const deleted = await withMediaMutation(db, 'products', id, async (tx) => {
         const [row] = await tx
           .update(products)
-          .set({ isActive: false, deletedAt, updatedAt: new Date() })
+          .set({
+            isActive: false,
+            deletedAt,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(products.id, id))
           .returning();
         return row ?? null;
@@ -858,12 +867,14 @@ export function createProductsRepository(db: Database): ProductsRepository {
               ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
               ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
               ...(patch.requiresQuote !== undefined ? { requiresQuote: patch.requiresQuote } : {}),
+              ...(patch.brochureUrl !== undefined ? { brochureUrl: patch.brochureUrl } : {}),
               ...(patch.isActive !== undefined
                 ? {
                     isActive: patch.isActive,
                     deletedAt: patch.isActive ? null : sql`coalesce(${products.deletedAt}, ${now})`,
                   }
                 : {}),
+              ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
               updatedAt: now,
             })
             .where(inArray(products.id, [...ids]))
@@ -874,7 +885,38 @@ export function createProductsRepository(db: Database): ProductsRepository {
       }
     },
 
-    async bulkSoftDeleteByIds(ids, now) {
+    async bulkUpdateBrochures(items, now, updatedBy) {
+      if (items.length === 0) {
+        return [];
+      }
+      const ids = items.map((item) => item.id);
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ id: products.id })
+          .from(products)
+          .where(inArray(products.id, ids));
+        if (existing.length !== ids.length) {
+          throw new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND');
+        }
+
+        const cases = items.map(
+          (item) => sql`WHEN ${products.id} = ${item.id} THEN ${item.brochureUrl}`,
+        );
+        const brochureCaseSql = sql<string | null>`CASE ${sql.join(cases, sql` `)} END`;
+
+        return tx
+          .update(products)
+          .set({
+            brochureUrl: brochureCaseSql,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
+            updatedAt: now,
+          })
+          .where(inArray(products.id, ids))
+          .returning({ id: products.id, slug: products.slug });
+      });
+    },
+
+    async bulkSoftDeleteByIds(ids, now, updatedBy) {
       if (ids.length === 0) {
         return [];
       }
@@ -892,6 +934,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
           .set({
             isActive: false,
             deletedAt: sql`coalesce(${products.deletedAt}, ${now})`,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
             updatedAt: now,
           })
           .where(inArray(products.id, [...ids]))

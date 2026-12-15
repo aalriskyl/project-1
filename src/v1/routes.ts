@@ -10,6 +10,8 @@ import {
   createPublicArticlesRoutes,
 } from '@/modules/articles/articles.routes.ts';
 import type { ArticlesService } from '@/modules/articles/articles.service.ts';
+import { createAdminAuditRoutes } from '@/modules/audit/audit.routes.ts';
+import type { AuditService } from '@/modules/audit/audit.service.ts';
 import { createAuthRoutes } from '@/modules/auth/auth.routes.ts';
 import type { AuthService } from '@/modules/auth/auth.service.ts';
 import {
@@ -90,6 +92,7 @@ export interface V1RoutesDependencies {
   readonly paymentProvider?: PaymentProvider;
   readonly vouchersService: VouchersService;
   readonly warrantiesService: WarrantiesService;
+  readonly auditService?: AuditService;
   readonly globalRateLimiter: MiddlewareHandler<AppEnv>;
   readonly authRateLimiter: MiddlewareHandler<AppEnv>;
   readonly inquiryRateLimiter: MiddlewareHandler<AppEnv>;
@@ -155,5 +158,11 @@ export function createV1Routes(deps: V1RoutesDependencies) {
         deps.voucherRateLimiter ?? deps.authRateLimiter,
       ),
     )
-    .route('/admin/vouchers', createAdminVouchersRoutes(deps.vouchersService, authGuard));
+    .route('/admin/vouchers', createAdminVouchersRoutes(deps.vouchersService, authGuard))
+    .route(
+      '/admin/audit-logs',
+      ...(deps.auditService !== undefined
+        ? ([createAdminAuditRoutes(deps.auditService, authGuard)] as const)
+        : ([new OpenAPIHono<AppEnv>()] as const)),
+    );
 }

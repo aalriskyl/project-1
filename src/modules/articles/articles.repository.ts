@@ -46,6 +46,8 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
     createdAt: articles.createdAt,
     updatedAt: articles.updatedAt,
     deletedAt: articles.deletedAt,
+    createdBy: articles.createdBy,
+    updatedBy: articles.updatedBy,
   };
 
   const detailColumns = {
@@ -416,6 +418,8 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
               isActive: input.isActive,
               deletedAt: input.deletedAt ?? null,
               publishedAt: input.publishedAt,
+              createdBy: input.createdBy ?? null,
+              updatedBy: input.updatedBy ?? input.createdBy ?? null,
             })
             .returning();
 
@@ -477,11 +481,16 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       }
     },
 
-    async softDeleteById(id: string, deletedAt: Date): Promise<boolean> {
+    async softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean> {
       const deleted = await withMediaMutation(db, 'articles', id, async (tx) => {
         const [row] = await tx
           .update(articles)
-          .set({ isActive: false, deletedAt, updatedAt: new Date() })
+          .set({
+            isActive: false,
+            deletedAt,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(articles.id, id))
           .returning();
         return row ?? null;
@@ -522,6 +531,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
                     deletedAt: patch.isActive ? null : sql`coalesce(${articles.deletedAt}, ${now})`,
                   }
                 : {}),
+              ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
               updatedAt: now,
             })
             .where(inArray(articles.id, idList))
@@ -538,7 +548,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
       }
     },
 
-    async bulkSoftDeleteByIds(ids, now) {
+    async bulkSoftDeleteByIds(ids, now, updatedBy) {
       if (ids.length === 0) {
         return [];
       }
@@ -557,6 +567,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
           .set({
             isActive: false,
             deletedAt: sql`coalesce(${articles.deletedAt}, ${now})`,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
             updatedAt: now,
           })
           .where(inArray(articles.id, idList))

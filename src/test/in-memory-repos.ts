@@ -255,6 +255,8 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       deletedAt: row.deletedAt,
       primaryImageUrl: row.primaryImageUrl,
       brochureUrl: row.brochureUrl,
+      createdBy: row.createdBy,
+      updatedBy: row.updatedBy,
       ratingAvg: row.ratingAvg,
       reviewCount: row.reviewCount,
       createdAt: row.createdAt,
@@ -1275,6 +1277,8 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         createdAt: now,
         updatedAt: now,
         deletedAt: input.deletedAt ?? null,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? input.createdBy ?? null,
       };
       assertMediaAttachments(created);
       categoriesById.set(created.id, created);
@@ -1878,6 +1882,8 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         createdAt: now,
         updatedAt: now,
         deletedAt: input.deletedAt ?? null,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? input.createdBy ?? null,
       };
       assertMediaAttachments(created);
       productsById.set(created.id, created);
@@ -1986,12 +1992,37 @@ export function createInMemoryDatastore(): InMemoryDatastore {
           ...(patch.productType !== undefined ? { productType: patch.productType } : {}),
           ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
           ...(patch.requiresQuote !== undefined ? { requiresQuote: patch.requiresQuote } : {}),
+          ...(patch.brochureUrl !== undefined ? { brochureUrl: patch.brochureUrl } : {}),
           ...(patch.isActive !== undefined
             ? {
                 isActive: patch.isActive,
                 deletedAt: patch.isActive ? null : (existing.deletedAt ?? now),
               }
             : {}),
+          updatedAt: now,
+        };
+        productsById.set(existing.id, updated);
+        result.push({ id: updated.id, slug: updated.slug });
+      }
+      return Promise.resolve(result);
+    },
+
+    bulkUpdateBrochures(items, now) {
+      const targets: { readonly existing: ProductRow; readonly brochureUrl: string | null }[] = [];
+      for (const item of items) {
+        const found = productsById.get(item.id);
+        if (found === undefined) {
+          return Promise.reject(
+            new NotFoundError('One or more products were not found', 'PRODUCT_NOT_FOUND'),
+          );
+        }
+        targets.push({ existing: found, brochureUrl: item.brochureUrl });
+      }
+      const result: { readonly id: string; readonly slug: string }[] = [];
+      for (const { existing, brochureUrl } of targets) {
+        const updated: ProductRow = {
+          ...existing,
+          brochureUrl,
           updatedAt: now,
         };
         productsById.set(existing.id, updated);
@@ -2201,6 +2232,8 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
+        createdBy: null,
+        updatedBy: null,
       };
       reviewsById.set(created.id, created);
       recomputeProductRating(input.productId);
@@ -2660,6 +2693,8 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         createdAt: now,
         updatedAt: now,
         deletedAt: input.deletedAt ?? null,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? input.createdBy ?? null,
       };
       assertMediaAttachments(created);
       articlesById.set(created.id, created);
@@ -2968,6 +3003,8 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         createdAt: now,
         updatedAt: now,
         deletedAt: input.deletedAt ?? null,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? input.createdBy ?? null,
       };
       assertMediaAttachments(created);
       brandsById.set(created.id, created);
@@ -3080,6 +3117,8 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         orderId: params.orderId ?? null,
         comment: params.comment ?? null,
         imageUrls: params.imageUrls ?? [],
+        createdBy: null,
+        updatedBy: null,
       });
     },
     seedOrderPurchase(params): void {

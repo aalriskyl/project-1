@@ -102,7 +102,7 @@ export function createInquiriesRepository(db: Database): InquiriesRepository {
       return updated ?? null;
     },
 
-    async bulkUpdateStatus(ids, status, now) {
+    async bulkUpdateStatus(ids, status, now, updatedBy) {
       if (ids.length === 0) {
         return [];
       }
@@ -117,7 +117,7 @@ export function createInquiriesRepository(db: Database): InquiriesRepository {
         }
         const updated = await tx
           .update(inquiries)
-          .set({ status, updatedAt: now })
+          .set({ status, ...(updatedBy !== undefined ? { updatedBy } : {}), updatedAt: now })
           .where(inArray(inquiries.id, idList))
           .returning({ id: inquiries.id });
         return updated.map((row) => row.id);

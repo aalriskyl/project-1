@@ -17325,6 +17325,344 @@
           }
         ]
       }
+    },
+    "/v1/admin/audit-logs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Paginated audit log entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogCursorPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Audit Logs"
+        ],
+        "summary": "Admin: List Audit Logs",
+        "description": "List append-only admin CRUD activity logs with actor info, field-level diffs, and filters (supports cursor and page pagination).",
+        "operationId": "adminauditGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Opaque cursor returned from the previous page"
+            },
+            "required": false,
+            "description": "Opaque cursor returned from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "products",
+                "categories",
+                "brands",
+                "articles",
+                "clients",
+                "reviews",
+                "inquiries",
+                "orders",
+                "shipping_zones",
+                "warranties",
+                "vouchers",
+                "users"
+              ],
+              "description": "Filter audit logs by resource module"
+            },
+            "required": false,
+            "description": "Filter audit logs by resource module",
+            "name": "resource",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Filter audit logs by target entity UUID"
+            },
+            "required": false,
+            "description": "Filter audit logs by target entity UUID",
+            "name": "resourceId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "create",
+                "update",
+                "delete",
+                "bulk_update",
+                "bulk_delete",
+                "replace_spareparts",
+                "moderate",
+                "approve_quote",
+                "update_status",
+                "cancel",
+                "void"
+              ],
+              "description": "Filter audit logs by action type"
+            },
+            "required": false,
+            "description": "Filter audit logs by action type",
+            "name": "action",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Filter audit logs by admin actor UUID"
+            },
+            "required": false,
+            "description": "Filter audit logs by admin actor UUID",
+            "name": "actorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdTo",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/admin/audit-logs/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Audit log detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Audit log entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Audit Logs"
+        ],
+        "summary": "Admin: Get Audit Log By ID",
+        "description": "Retrieve a single admin audit log entry by UUID.",
+        "operationId": "adminauditGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
     }
   },
   "openapi": "3.1.0",
@@ -17421,6 +17759,7 @@
               "SHIPPING_ZONE_ALREADY_EXISTS",
               "WARRANTY_NOT_FOUND",
               "WARRANTY_CODE_ALREADY_EXISTS",
+              "AUDIT_LOG_NOT_FOUND",
               "VOUCHER_NOT_FOUND",
               "VOUCHER_CODE_ALREADY_EXISTS",
               "VOUCHER_INELIGIBLE",
@@ -17662,6 +18001,20 @@
             "format": "date-time",
             "example": null,
             "deprecated": true
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdAt": {
             "type": "string",
@@ -18971,6 +19324,20 @@
             "format": "date-time",
             "deprecated": true
           },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -19197,6 +19564,20 @@
             ],
             "format": "date-time",
             "deprecated": true
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdAt": {
             "type": "string",
@@ -19459,6 +19840,20 @@
             ],
             "format": "date-time",
             "deprecated": true
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdAt": {
             "type": "string",
@@ -19777,6 +20172,20 @@
             ],
             "format": "date-time",
             "deprecated": true
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "primaryImageUrl": {
             "type": [
@@ -20527,6 +20936,20 @@
             "format": "date-time",
             "deprecated": true
           },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "publishedAt": {
             "type": [
               "string",
@@ -20729,6 +21152,20 @@
             ],
             "format": "date-time",
             "deprecated": true
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdAt": {
             "type": "string",
@@ -22185,6 +22622,16 @@
         "additionalProperties": false
       },
       "BulkUpdateProductsBody": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/BulkUpdateProductsSharedBody"
+          },
+          {
+            "$ref": "#/components/schemas/BulkUpdateProductBrochuresBody"
+          }
+        ]
+      },
+      "BulkUpdateProductsSharedBody": {
         "type": "object",
         "properties": {
           "ids": {
@@ -22243,6 +22690,16 @@
           "requiresQuote": {
             "type": "boolean"
           },
+          "brochureUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri",
+            "description": "Optional shared HTTPS brochure link applied to all selected products (pass `null` to clear)",
+            "example": "https://example.com/brochures/genset-series.pdf"
+          },
           "isActive": {
             "type": "boolean"
           },
@@ -22250,6 +22707,48 @@
             "$ref": "#/components/schemas/RecordStatus"
           }
         },
+        "additionalProperties": false
+      },
+      "BulkUpdateProductBrochuresBody": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkUpdateProductBrochureItem"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "BulkUpdateProductBrochureItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000401"
+          },
+          "brochureUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri",
+            "description": "HTTPS brochure link for this product (pass `null` to clear)",
+            "example": "https://example.com/brochures/genset-tpg30.pdf"
+          }
+        },
+        "required": [
+          "id",
+          "brochureUrl"
+        ],
         "additionalProperties": false
       },
       "CreateProductBody": {
@@ -23219,6 +23718,20 @@
               },
               "message": {
                 "type": "string"
+              },
+              "createdBy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "updatedBy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
               },
               "updatedAt": {
                 "type": "string",
@@ -25926,6 +26439,20 @@
           "product": {
             "$ref": "#/components/schemas/WarrantyProductSummary"
           },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -26252,6 +26779,20 @@
             ],
             "format": "date-time",
             "deprecated": true
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "createdAt": {
             "type": "string",
@@ -26671,6 +27212,241 @@
           }
         },
         "additionalProperties": false
+      },
+      "AuditLogCursorPage": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditLog"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ]
+      },
+      "AuditLog": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000901"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditLogActor"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "delete",
+              "bulk_update",
+              "bulk_delete",
+              "replace_spareparts",
+              "moderate",
+              "approve_quote",
+              "update_status",
+              "cancel",
+              "void"
+            ],
+            "example": "update"
+          },
+          "resource": {
+            "type": "string",
+            "enum": [
+              "products",
+              "categories",
+              "brands",
+              "articles",
+              "clients",
+              "reviews",
+              "inquiries",
+              "orders",
+              "shipping_zones",
+              "warranties",
+              "vouchers",
+              "users"
+            ],
+            "example": "products"
+          },
+          "resourceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "resourceLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Genset 30 kVA Silent"
+          },
+          "changes": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "from": {},
+                "to": {}
+              }
+            }
+          },
+          "metadata": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "requestId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ipAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "action",
+          "resource",
+          "resourceId",
+          "resourceLabel",
+          "changes",
+          "metadata",
+          "requestId",
+          "ipAddress",
+          "createdAt"
+        ]
+      },
+      "AuditLogActor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name"
+        ]
+      },
+      "AuditLogEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AuditLog"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
       }
     },
     "parameters": {}

@@ -5,7 +5,7 @@ import {
   CreatedToQuerySchema,
   createCursorPageSchema,
 } from '@/lib/api/pagination.ts';
-import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 import { RecordStatusSchema, StatusFilterQueryParamSchema } from '@/lib/api/status.ts';
 import { UserAddressItemSchema } from '@/modules/addresses/addresses.schema.ts';
@@ -45,6 +45,7 @@ export const UserSchema = z
     isActive: z.boolean().openapi({ example: true, deprecated: true }),
     status: RecordStatusSchema.openapi({ example: 'active' }),
     deletedAt: z.iso.datetime().nullable().openapi({ example: null, deprecated: true }),
+    ...AdminActorResponseFields,
     createdAt: z.iso.datetime().openapi({ example: '2026-11-24T06:00:00.000Z' }),
     updatedAt: z.iso.datetime().openapi({ example: '2026-11-24T06:00:00.000Z' }),
   })

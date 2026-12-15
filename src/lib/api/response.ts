@@ -22,13 +22,26 @@ export function createSuccessEnvelopeSchema<T extends z.ZodType>(
 }
 
 /**
- * Removes the soft-delete timestamp from a public-facing object. Admin payloads
- * keep it (alongside `status`) so inactive records remain inspectable.
+ * Optional admin-only actor tracking fields (`createdBy`, `updatedBy`).
+ * Populated on admin responses and stripped automatically by `publicView()` on public routes.
  */
-export function publicView<T extends { readonly deletedAt?: unknown }>(
-  value: T,
-): Omit<T, 'deletedAt'> {
-  const { deletedAt: _deletedAt, ...rest } = value;
+export const AdminActorResponseFields = {
+  createdBy: z.uuid().nullable().optional(),
+  updatedBy: z.uuid().nullable().optional(),
+} as const;
+
+/**
+ * Removes admin-only audit/soft-delete metadata (`deletedAt`, `createdBy`, `updatedBy`)
+ * from a public-facing object. Admin payloads keep them so records remain inspectable.
+ */
+export function publicView<
+  T extends {
+    readonly deletedAt?: unknown;
+    readonly createdBy?: unknown;
+    readonly updatedBy?: unknown;
+  },
+>(value: T): Omit<T, 'deletedAt' | 'createdBy' | 'updatedBy'> {
+  const { deletedAt: _deletedAt, createdBy: _createdBy, updatedBy: _updatedBy, ...rest } = value;
   return rest;
 }
 

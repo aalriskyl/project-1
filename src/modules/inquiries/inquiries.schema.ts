@@ -6,7 +6,7 @@ import {
   CreatedToQuerySchema,
   createCursorPageSchema,
 } from '@/lib/api/pagination.ts';
-import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 
 export const INQUIRY_STATUSES = ['new', 'contacted', 'closed'] as const;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
@@ -264,6 +264,7 @@ export const InquirySchema = InquiryReceiptSchema.extend({
   email: z.email(),
   phone: z.string().nullable(),
   message: z.string(),
+  ...AdminActorResponseFields,
   updatedAt: z.iso.datetime(),
 }).openapi('Inquiry');
 

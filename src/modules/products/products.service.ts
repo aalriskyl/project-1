@@ -8,6 +8,7 @@ import type {
   ProductSpecsMap,
 } from '@/db/schema/products.ts';
 import { type ResponseCache, noopCache } from '@/lib/cache/cache.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
 import { NotFoundError, ValidationError, type ValidationIssueDetail } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
@@ -58,6 +59,7 @@ import type {
   UpdateProductBody,
 } from '@/modules/products/products.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type {
   ProductSortCursor,
   ProductSparepartCardRow,
@@ -297,6 +299,8 @@ export function serializeProductCard(row: ProductCardRow): ProductCard {
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     primaryImageUrl: row.primaryImageUrl,
     brochureUrl: row.brochureUrl,
     ratingAvg: Number(row.ratingAvg),
@@ -393,6 +397,7 @@ export function createProductsService(
   redirectsRepo: RedirectRepository = noopRedirectRepository,
   cache: ResponseCache = noopCache,
   brandsRepo?: BrandsRepository,
+  auditRecorder: AuditLogRecorder = noopAuditRecorder,
 ): ProductsService {
   async function resolveBrandForProduct(params: {
     readonly brandId?: string | null;
@@ -1065,10 +1070,20 @@ export function createProductsService(
         widthCm: formatNumericInput(input.widthCm),
         heightCm: formatNumericInput(input.heightCm),
         weightKg: formatNumericInput(input.weightKg),
+        createdBy: actor.id,
+        updatedBy: actor.id,
       });
 
       await redirectsRepo.claimSlug('product', created.slug);
       await revalidator.notify(['products', `product:${created.slug}`, 'sitemap']);
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'products',
+        resourceId: created.id,
+        resourceLabel: created.name,
+        metadata: { slug: created.slug, sku: created.sku, productType: created.productType },
+      });
       return serializeProductDetail(created, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
         brand: resolvedBrand.brand,
       });
@@ -1180,6 +1195,7 @@ export function createProductsService(
         ...(input.widthCm !== undefined ? { widthCm: formatNumericInput(input.widthCm) } : {}),
         ...(input.heightCm !== undefined ? { heightCm: formatNumericInput(input.heightCm) } : {}),
         ...(input.weightKg !== undefined ? { weightKg: formatNumericInput(input.weightKg) } : {}),
+        updatedBy: actor.id,
       });
 
       if (updated === null) {
@@ -1196,6 +1212,14 @@ export function createProductsService(
         `product:${updated.slug}`,
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'products',
+        resourceId: updated.id,
+        resourceLabel: updated.name,
+        changes: computeAuditDiff(existing, updated),
+      });
 
       return serializeProductDetail(updated, schemaInfo.category, schemaInfo.effectiveSpecSchema, {
         brand: resolvedBrandRow,
@@ -1210,8 +1234,16 @@ export function createProductsService(
         throw new NotFoundError('Product not found', 'PRODUCT_NOT_FOUND');
       }
 
-      await productsRepo.softDeleteById(id, existing.deletedAt ?? new Date());
+      await productsRepo.softDeleteById(id, existing.deletedAt ?? new Date(), actor.id);
       await revalidator.notify(['products', 'articles', `product:${existing.slug}`, 'sitemap']);
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'products',
+        resourceId: existing.id,
+        resourceLabel: existing.name,
+        metadata: { slug: existing.slug },
+      });
     },
 
     async bulkUpdateProducts(
@@ -1219,6 +1251,28 @@ export function createProductsService(
       input: BulkUpdateProductsBody,
     ): Promise<BulkUpdateResult> {
       assertAdminUser(actor);
+
+      if ('items' in input) {
+        const updated = await productsRepo.bulkUpdateBrochures(input.items, new Date(), actor.id);
+        await revalidator.notify([
+          'products',
+          'articles',
+          ...updated.map((u) => `product:${u.slug}`),
+          'sitemap',
+        ]);
+        await auditRecorder.record({
+          actor,
+          action: 'bulk_update',
+          resource: 'products',
+          metadata: {
+            mode: 'brochures',
+            count: updated.length,
+            ids: updated.map((u) => u.id),
+            items: input.items,
+          },
+        });
+        return { updatedCount: updated.length, ids: updated.map((u) => u.id) };
+      }
 
       const nextActive = resolveActiveStateInput(input.data);
       let bulkBrandPatch: { readonly brandId?: string | null; readonly brandSlug?: string | null } =
@@ -1398,7 +1452,9 @@ export function createProductsService(
           ...(input.data.requiresQuote !== undefined
             ? { requiresQuote: input.data.requiresQuote }
             : {}),
+          ...(input.data.brochureUrl !== undefined ? { brochureUrl: input.data.brochureUrl } : {}),
           ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+          updatedBy: actor.id,
         },
         new Date(),
       );
@@ -1409,6 +1465,16 @@ export function createProductsService(
         ...updated.map((row) => `product:${row.slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_update',
+        resource: 'products',
+        metadata: {
+          count: updated.length,
+          ids: updated.map((row) => row.id),
+          patch: input.data,
+        },
+      });
 
       return {
         updatedCount: updated.length,
@@ -1419,13 +1485,22 @@ export function createProductsService(
     async bulkDeleteProducts(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
       assertAdminUser(actor);
 
-      const deleted = await productsRepo.bulkSoftDeleteByIds(input.ids, new Date());
+      const deleted = await productsRepo.bulkSoftDeleteByIds(input.ids, new Date(), actor.id);
       await revalidator.notify([
         'products',
         'articles',
         ...deleted.map((row) => `product:${row.slug}`),
         'sitemap',
       ]);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_delete',
+        resource: 'products',
+        metadata: {
+          count: deleted.length,
+          ids: deleted.map((row) => row.id),
+        },
+      });
 
       return {
         deletedCount: deleted.length,
@@ -1486,6 +1561,17 @@ export function createProductsService(
 
       const linked = await productsRepo.replaceSpareparts(productId, body.items);
       await revalidator.notify(['products', `product:${parent.slug}`]);
+      await auditRecorder.record({
+        actor,
+        action: 'replace_spareparts',
+        resource: 'products',
+        resourceId: parent.id,
+        resourceLabel: parent.name,
+        metadata: {
+          sparepartCount: body.items.length,
+          sparepartProductIds: body.items.map((item) => item.sparepartProductId),
+        },
+      });
       return linked.map(serializeSparepartItem);
     },
   };

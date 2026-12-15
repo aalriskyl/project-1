@@ -115,6 +115,8 @@ export interface CreateProductRecord extends SeoMetadataRecord {
   readonly widthCm: string | null;
   readonly heightCm: string | null;
   readonly weightKg: string | null;
+  readonly createdBy?: string | null;
+  readonly updatedBy?: string | null;
 }
 
 export interface UpdateProductRecord extends SeoMetadataPatch, SoftDeletePatch {
@@ -181,7 +183,7 @@ export interface ProductsRepository {
   ): Promise<readonly ProductSparepartCardRow[]>;
   create(input: CreateProductRecord): Promise<ProductRow>;
   updateById(id: string, patch: UpdateProductRecord): Promise<ProductRow | null>;
-  softDeleteById(id: string, deletedAt: Date): Promise<boolean>;
+  softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean>;
   findByIds(ids: readonly string[]): Promise<readonly ProductRow[]>;
   bulkUpdateByIds(
     ids: readonly string[],
@@ -193,12 +195,20 @@ export interface ProductsRepository {
       | 'productType'
       | 'isFeatured'
       | 'requiresQuote'
+      | 'brochureUrl'
       | 'isActive'
+      | 'updatedBy'
     >,
     now: Date,
+  ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
+  bulkUpdateBrochures(
+    items: readonly { readonly id: string; readonly brochureUrl: string | null }[],
+    now: Date,
+    updatedBy?: string | null,
   ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
   bulkSoftDeleteByIds(
     ids: readonly string[],
     now: Date,
+    updatedBy?: string | null,
   ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
 }

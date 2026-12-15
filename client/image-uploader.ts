@@ -9,6 +9,8 @@
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const WEBP_QUALITY = 0.82;
 export const MAX_DIMENSION = 2400;
+export const MAX_BULK_IMAGES = 20;
+export const DEFAULT_UPLOAD_CONCURRENCY = 4;
 
 export const ALLOWED_INPUT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] as const;
 
@@ -18,6 +20,7 @@ export type MediaFolder = 'products' | 'categories' | 'articles' | 'clients' | '
 export type ImageUploadErrorCode =
   | 'UNSUPPORTED_TYPE'
   | 'FILE_TOO_LARGE'
+  | 'TOO_MANY_FILES'
   | 'DECODE_FAILED'
   | 'ENCODE_FAILED'
   | 'WEBP_TOO_LARGE'
@@ -71,6 +74,58 @@ export interface UploadedImage {
   readonly publicUrl: string;
   readonly originalBytes: number;
   readonly webpBytes: number;
+}
+
+export interface UploadImagesProgress {
+  readonly completed: number;
+  readonly total: number;
+  readonly index: number;
+  readonly file: File;
+  readonly status: 'uploaded' | 'failed';
+}
+
+export interface UploadImagesOptions {
+  readonly apiBaseUrl: string;
+  readonly accessToken: string;
+  readonly files: FileList | readonly File[];
+  readonly folder: MediaFolder;
+  readonly conversion?: ConversionOptions;
+  /** Maximum number of files allowed in a single batch. Defaults to 20 (matches product media limit). */
+  readonly maxFiles?: number;
+  /** Parallel upload workers (1..10). Defaults to 4. */
+  readonly concurrency?: number;
+  /** Optional cancellation signal forwarded to each upload; stops starting new files when aborted. */
+  readonly signal?: AbortSignal;
+  /** Called after each file settles (uploaded or failed). */
+  readonly onProgress?: (progress: UploadImagesProgress) => void;
+  /** Injectable for tests; defaults to global fetch. */
+  readonly fetchImpl?: typeof fetch;
+}
+
+export interface UploadedImageEntry extends UploadedImage {
+  readonly index: number;
+  readonly file: File;
+}
+
+export interface FailedImageEntry {
+  readonly index: number;
+  readonly file: File;
+  readonly error: ImageUploadError;
+}
+
+export interface ProductMediaImageItem {
+  readonly type: 'image';
+  readonly url: string;
+  readonly altText?: string;
+}
+
+export interface BulkUploadResult {
+  /** Successfully uploaded images, preserved in the caller's original selection order. */
+  readonly uploaded: readonly UploadedImageEntry[];
+  /** Files that failed conversion, signing, upload, or verification, in original order. */
+  readonly failed: readonly FailedImageEntry[];
+  /** Ready-to-send `media` items for `POST /v1/admin/products` or `PATCH /v1/admin/products/:id`. */
+  readonly mediaItems: readonly ProductMediaImageItem[];
 }
 
 function isAllowedInputType(type: string): type is AllowedInputType {
@@ -391,4 +446,122 @@ export async function uploadImage(options: UploadImageOptions): Promise<Uploaded
     originalBytes: converted.originalBytes,
     webpBytes: converted.webpBytes,
   };
+}
+
+/**
+ * Converts and uploads multiple images in parallel using the existing signed-URL flow.
+ * Preserves selection order and isolates per-file failures so one bad file does not abort the batch.
+ */
+export async function uploadImages(options: UploadImagesOptions): Promise<BulkUploadResult> {
+  const fileList = Array.from(options.files);
+  const maxFiles = options.maxFiles ?? MAX_BULK_IMAGES;
+  if (!Number.isFinite(maxFiles) || maxFiles < 1) {
+    throw new ImageUploadError('maxFiles must be a positive integer', 'TOO_MANY_FILES');
+  }
+  if (fileList.length > maxFiles) {
+    throw new ImageUploadError(
+      `At most ${maxFiles} images can be uploaded per batch (received ${fileList.length})`,
+      'TOO_MANY_FILES',
+    );
+  }
+  if (fileList.length === 0) {
+    return { uploaded: [], failed: [], mediaItems: [] };
+  }
+
+  const rawConcurrency = options.concurrency ?? DEFAULT_UPLOAD_CONCURRENCY;
+  const workerCount = Math.min(
+    fileList.length,
+    Math.max(1, Math.min(10, Number.isFinite(rawConcurrency) ? Math.floor(rawConcurrency) : 1)),
+  );
+
+  type SlotOutcome =
+    | { readonly ok: true; readonly entry: UploadedImageEntry }
+    | { readonly ok: false; readonly entry: FailedImageEntry };
+
+  const outcomes = new Array<SlotOutcome | undefined>(fileList.length);
+  let nextIndex = 0;
+  let completed = 0;
+
+  async function worker(): Promise<void> {
+    while (true) {
+      const currentIndex = nextIndex;
+      if (currentIndex >= fileList.length) return;
+      nextIndex += 1;
+
+      const file = fileList[currentIndex];
+      if (file === undefined) return;
+
+      if (options.signal?.aborted === true) {
+        const error = new ImageUploadError('Upload cancelled', 'UPLOAD_FAILED');
+        outcomes[currentIndex] = { ok: false, entry: { index: currentIndex, file, error } };
+        completed += 1;
+        options.onProgress?.({
+          completed,
+          total: fileList.length,
+          index: currentIndex,
+          file,
+          status: 'failed',
+        });
+        continue;
+      }
+
+      try {
+        const uploaded = await uploadImage({
+          apiBaseUrl: options.apiBaseUrl,
+          accessToken: options.accessToken,
+          file,
+          folder: options.folder,
+          ...(options.conversion !== undefined ? { conversion: options.conversion } : {}),
+          ...(options.signal !== undefined ? { signal: options.signal } : {}),
+          ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+        });
+        outcomes[currentIndex] = {
+          ok: true,
+          entry: { ...uploaded, index: currentIndex, file },
+        };
+        completed += 1;
+        options.onProgress?.({
+          completed,
+          total: fileList.length,
+          index: currentIndex,
+          file,
+          status: 'uploaded',
+        });
+      } catch (err) {
+        const error =
+          err instanceof ImageUploadError
+            ? err
+            : new ImageUploadError(
+                err instanceof Error ? err.message : 'Unexpected upload error',
+                'UPLOAD_FAILED',
+              );
+        outcomes[currentIndex] = { ok: false, entry: { index: currentIndex, file, error } };
+        completed += 1;
+        options.onProgress?.({
+          completed,
+          total: fileList.length,
+          index: currentIndex,
+          file,
+          status: 'failed',
+        });
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  const uploaded: UploadedImageEntry[] = [];
+  const failed: FailedImageEntry[] = [];
+  for (const outcome of outcomes) {
+    if (outcome === undefined) continue;
+    if (outcome.ok) uploaded.push(outcome.entry);
+    else failed.push(outcome.entry);
+  }
+
+  const mediaItems: ProductMediaImageItem[] = uploaded.map((entry) => ({
+    type: 'image',
+    url: entry.publicUrl,
+  }));
+
+  return { uploaded, failed, mediaItems };
 }

@@ -1,4 +1,5 @@
 import { generateNumericOtp, hashTokenSha256 } from '@/lib/auth/crypto.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { isUniqueViolation } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
 import { generateId } from '@/lib/auth/id.ts';
@@ -28,6 +29,7 @@ import type {
 } from '@/types/inquiries.types.ts';
 
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { ProductsRepository } from '@/types/products.types.ts';
 
 const INQUIRY_MAIL_TTL_MS = 24 * 60 * 60 * 1_000;
@@ -38,6 +40,7 @@ export interface InquiriesServiceDependencies {
   readonly resolveAdminDisplayName?: (actor: AuthUser) => Promise<string | null>;
   readonly notificationEmail?: string;
   readonly mailEncryptionKey?: string;
+  readonly auditRecorder?: AuditLogRecorder;
 }
 
 export interface InquiriesService {
@@ -134,6 +137,8 @@ export function serializeInquiry(row: InquiryRow): Inquiry {
     email: row.email,
     phone: row.phone,
     message: row.message,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -150,6 +155,7 @@ function formatItemSpecsForMail(item: InquiryItemSnapshot): string {
 }
 
 export function createInquiriesService(deps: InquiriesServiceDependencies): InquiriesService {
+  const auditRecorder = deps.auditRecorder ?? noopAuditRecorder;
   async function buildDelivery(record: CreateInquiryRecord) {
     if (
       deps.notificationEmail === undefined ||
@@ -427,6 +433,8 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
           status,
           idempotencyKey: resolvedKey,
           requestFingerprint: fingerprint,
+          createdBy: actor.id,
+          updatedBy: actor.id,
         }),
       });
 
@@ -436,6 +444,18 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
           'CONFLICT',
         );
       }
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'inquiries',
+        resourceId: created.id,
+        resourceLabel: created.inquiryNumber,
+        metadata: {
+          status: created.status,
+          location: created.location,
+          salesName: created.salesName,
+        },
+      });
       return serializeInquiry(created);
     },
 
@@ -468,6 +488,10 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
 
     async updateAdmin(actor, id, input) {
       assertAdminUser(actor);
+      const before = await deps.inquiriesRepo.findById(id);
+      if (before === null) {
+        throw new NotFoundError('Inquiry not found', 'RESOURCE_NOT_FOUND');
+      }
       let itemsPatch:
         { readonly productId: string | null; readonly items: InquiryItemSnapshot[] } | undefined;
       if (input.items !== undefined) {
@@ -493,18 +517,35 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
                 ...(input.pic.location !== undefined ? { location: input.pic.location } : {}),
               }
             : {}),
+        updatedBy: actor.id,
       };
 
       const updated = await deps.inquiriesRepo.updateById(id, patch, new Date());
       if (updated === null) {
         throw new NotFoundError('Inquiry not found', 'RESOURCE_NOT_FOUND');
       }
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'inquiries',
+        resourceId: updated.id,
+        resourceLabel: updated.inquiryNumber,
+        changes: computeAuditDiff(before, updated),
+      });
       return serializeInquiry(updated);
     },
 
     async deleteById(actor, id) {
       assertAdminUser(actor);
+      const before = await deps.inquiriesRepo.findById(id);
       await deps.inquiriesRepo.bulkDeleteByIds([id]);
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'inquiries',
+        resourceId: id,
+        resourceLabel: before?.inquiryNumber ?? null,
+      });
     },
 
     async bulkUpdateStatus(actor, input) {
@@ -513,7 +554,14 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
         input.ids,
         input.data.status,
         new Date(),
+        actor.id,
       );
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_update',
+        resource: 'inquiries',
+        metadata: { count: ids.length, ids: [...ids], status: input.data.status },
+      });
       return {
         updatedCount: ids.length,
         ids: [...ids],
@@ -523,6 +571,12 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
     async bulkDelete(actor, input) {
       assertAdminUser(actor);
       const ids = await deps.inquiriesRepo.bulkDeleteByIds(input.ids);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_delete',
+        resource: 'inquiries',
+        metadata: { count: ids.length, ids: [...ids] },
+      });
       return {
         deletedCount: ids.length,
         ids: [...ids],

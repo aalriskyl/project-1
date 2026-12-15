@@ -4,6 +4,7 @@ import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
+import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { slugify } from '@/lib/shared/slug.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
@@ -16,6 +17,7 @@ import type {
   UpdateBrandBody,
 } from '@/modules/brands/brands.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { BrandScope, BrandsRepository } from '@/types/brands.types.ts';
 
 export interface BrandsService {
@@ -46,6 +48,8 @@ export function serializeBrand(row: BrandRow): Brand {
     isActive: isRecordActive(row),
     status: toRecordStatus(row),
     deletedAt: row.deletedAt !== null ? row.deletedAt.toISOString() : null,
+    createdBy: row.createdBy ?? null,
+    updatedBy: row.updatedBy ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -53,9 +57,13 @@ export function serializeBrand(row: BrandRow): Brand {
 
 export function createBrandsService(
   brandsRepo: BrandsRepository,
-  options: { readonly revalidator?: RevalidateNotifier } = {},
+  options: {
+    readonly revalidator?: RevalidateNotifier;
+    readonly auditRecorder?: AuditLogRecorder;
+  } = {},
 ): BrandsService {
   const revalidator = options.revalidator ?? revalidateNotifier;
+  const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
 
   return {
     async listPublicBrands(query: ListPublicBrandsQuery): Promise<Brand[]> {
@@ -147,9 +155,19 @@ export function createBrandsService(
         sortOrder: input.sortOrder,
         isActive: resolvedActive,
         deletedAt: resolvedActive ? null : new Date(),
+        createdBy: actor.id,
+        updatedBy: actor.id,
       });
 
       await revalidator.notify(['brands', 'products']);
+      await auditRecorder.record({
+        actor,
+        action: 'create',
+        resource: 'brands',
+        resourceId: created.id,
+        resourceLabel: created.name,
+        metadata: { slug: created.slug, scope: created.scope },
+      });
       return serializeBrand(created);
     },
 
@@ -193,6 +211,7 @@ export function createBrandsService(
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
         ...activePatch,
+        updatedBy: actor.id,
       });
 
       if (updated === null) {
@@ -200,6 +219,14 @@ export function createBrandsService(
       }
 
       await revalidator.notify(['brands', 'products']);
+      await auditRecorder.record({
+        actor,
+        action: 'update',
+        resource: 'brands',
+        resourceId: updated.id,
+        resourceLabel: updated.name,
+        changes: computeAuditDiff(existing, updated),
+      });
       return serializeBrand(updated);
     },
 
@@ -211,8 +238,16 @@ export function createBrandsService(
         throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
       }
 
-      await brandsRepo.softDeleteById(id, existing.deletedAt ?? new Date());
+      await brandsRepo.softDeleteById(id, existing.deletedAt ?? new Date(), actor.id);
       await revalidator.notify(['brands', 'products']);
+      await auditRecorder.record({
+        actor,
+        action: 'delete',
+        resource: 'brands',
+        resourceId: existing.id,
+        resourceLabel: existing.name,
+        metadata: { slug: existing.slug },
+      });
     },
   };
 }

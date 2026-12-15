@@ -190,6 +190,8 @@ export function createVouchersRepository(db: Database): VouchersRepository {
             freeShipping: input.freeShipping,
             isActive: input.isActive,
             deletedAt: input.deletedAt ?? null,
+            createdBy: input.createdBy ?? null,
+            updatedBy: input.updatedBy ?? input.createdBy ?? null,
           })
           .returning();
 
@@ -230,10 +232,15 @@ export function createVouchersRepository(db: Database): VouchersRepository {
       }
     },
 
-    async softDeleteById(id: string, deletedAt: Date): Promise<boolean> {
+    async softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean> {
       const [row] = await db
         .update(vouchers)
-        .set({ isActive: false, deletedAt, updatedAt: new Date() })
+        .set({
+          isActive: false,
+          deletedAt,
+          ...(updatedBy !== undefined ? { updatedBy } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(vouchers.id, id))
         .returning({ id: vouchers.id });
       return row !== undefined;

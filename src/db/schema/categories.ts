@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { users } from '@/db/schema/users.ts';
 import {
   boolean,
   foreignKey,
@@ -56,6 +57,8 @@ export const categories = pgTable(
       .notNull()
       .defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, precision: 3, mode: 'date' }),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [
     foreignKey({

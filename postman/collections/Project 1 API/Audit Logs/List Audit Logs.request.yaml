@@ -1,0 +1,53 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/audit-logs?limit=20'
+order: 1000
+description: 'List append-only admin CRUD activity logs with actor info, field-level diffs, and filters (supports cursor and page pagination).'
+queryParams:
+  - key: limit
+    value: '20'
+    description: Items per page (1..100, default 20)
+  - key: page
+    value: '1'
+    disabled: true
+    description: Optional 1-based page number (mutually exclusive with cursor)
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Opaque cursor from previous page meta.nextCursor
+  - key: resource
+    value: products
+    disabled: true
+    description: Filter by resource module (products, categories, brands, articles, clients, reviews, inquiries, orders, shipping_zones, warranties, vouchers, users)
+  - key: resourceId
+    value: '{{productId}}'
+    disabled: true
+    description: Filter by target entity UUID
+  - key: action
+    value: update
+    disabled: true
+    description: Filter by action (create, update, delete, bulk_update, bulk_delete, replace_spareparts, moderate, approve_quote, update_status, cancel, void)
+  - key: actorId
+    value: ''
+    disabled: true
+    description: Filter by admin actor UUID
+  - key: q
+    value: ''
+    disabled: true
+    description: Search across resourceLabel, actorEmail, actorName, and requestId
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns paginated audit logs', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('auditLogId', json.data[0].id);
+        }
+      });
+examples: './.resources/List Audit Logs.resources/examples'

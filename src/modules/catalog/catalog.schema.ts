@@ -6,7 +6,7 @@ import {
   createCursorPageSchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
-import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 import {
   SeoMetadataCreateFields,
@@ -83,6 +83,7 @@ export const CategorySchema = z
     isActive: z.boolean().openapi({ deprecated: true }),
     status: RecordStatusSchema,
     deletedAt: z.iso.datetime().nullable().optional().openapi({ deprecated: true }),
+    ...AdminActorResponseFields,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
