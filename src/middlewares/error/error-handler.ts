@@ -11,18 +11,31 @@ function mapHttpException(err: HTTPException): {
 } {
   switch (err.status) {
     case 400:
-      return { statusCode: 400, code: 'BAD_REQUEST', message: 'Malformed request payload' };
+      return {
+        statusCode: 400,
+        code: 'BAD_REQUEST',
+        message:
+          'Request body is not valid JSON. Check syntax and ensure Content-Type is application/json.',
+      };
     case 401:
-      return { statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication required' };
+      return {
+        statusCode: 401,
+        code: 'UNAUTHORIZED',
+        message: 'Authentication required. Please sign in and include a valid Bearer token.',
+      };
     case 403:
-      return { statusCode: 403, code: 'FORBIDDEN', message: 'Forbidden' };
+      return {
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'You do not have permission to perform this action.',
+      };
     case 404:
-      return { statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Resource not found' };
+      return { statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Resource not found.' };
     case 413:
       return {
         statusCode: 413,
         code: 'PAYLOAD_TOO_LARGE',
-        message: 'Request body exceeds maximum allowed size',
+        message: 'Request body is too large and exceeds the maximum allowed size.',
       };
     // @hono/zod-openapi rejects a JSON route with a non-JSON Content-Type via HTTPException(415).
     // Fold it into the documented 400 contract instead of surfacing it as a server error.
@@ -30,16 +43,21 @@ function mapHttpException(err: HTTPException): {
       return {
         statusCode: 400,
         code: 'BAD_REQUEST',
-        message: 'Unsupported media type; expected application/json',
+        message: 'Unsupported Content-Type header. Expected application/json.',
       };
     case 408:
     case 504:
-      return { statusCode: 503, code: 'REQUEST_TIMEOUT', message: 'Request timed out' };
+      return {
+        statusCode: 503,
+        code: 'REQUEST_TIMEOUT',
+        message: 'The request timed out. Please try again.',
+      };
     default:
       return {
         statusCode: 500,
         code: 'INTERNAL_SERVER_ERROR',
-        message: 'An unexpected error occurred',
+        message:
+          'Something went wrong on our end. Please try again or share the requestId with support.',
       };
   }
 }
@@ -101,7 +119,8 @@ export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
   return c.json(
     {
       success: false as const,
-      message: 'An unexpected error occurred',
+      message:
+        'Something went wrong on our end. Please try again or share the requestId with support.',
       errorCode: 'INTERNAL_SERVER_ERROR',
       requestId,
     },
@@ -153,7 +172,7 @@ export function createNotFoundHandler(routes: readonly RegisteredRoute[]): NotFo
       return c.json(
         {
           success: false as const,
-          message: 'Method not allowed for this endpoint',
+          message: `HTTP ${c.req.method} is not allowed on this endpoint. Allowed methods: ${allowed.join(', ')}.`,
           errorCode: 'METHOD_NOT_ALLOWED',
           requestId,
         },
@@ -164,7 +183,7 @@ export function createNotFoundHandler(routes: readonly RegisteredRoute[]): NotFo
     return c.json(
       {
         success: false as const,
-        message: 'The requested endpoint does not exist',
+        message: `Endpoint ${c.req.method} ${c.req.path} does not exist.`,
         errorCode: 'ROUTE_NOT_FOUND',
         requestId,
       },

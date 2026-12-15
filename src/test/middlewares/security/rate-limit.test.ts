@@ -38,7 +38,7 @@ describe('Rate-limit client identity', () => {
     };
     expect(blockedBody).toMatchObject({
       success: false,
-      message: 'Too many requests',
+      message: `Too many requests. Please wait ${retryAfterHeader} seconds before trying again.`,
       errorCode: 'RATE_LIMIT_EXCEEDED',
       retryAfterSec: retryAfterHeader,
     });
