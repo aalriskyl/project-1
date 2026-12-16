@@ -95,7 +95,7 @@
                 {
                   "key": "resource",
                   "value": "products",
-                  "description": "Filter by resource module (products, categories, brands, articles, clients, reviews, inquiries, orders, shipping_zones, warranties, vouchers, users)",
+                  "description": "Filter by resource module (products, categories, brands, articles, clients, reviews, inquiries, orders, shipping_zones, warranties, vouchers, users, media)",
                   "disabled": true
                 },
                 {
