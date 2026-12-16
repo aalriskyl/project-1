@@ -117,8 +117,9 @@ export class AppError extends Error {
     code: ErrorCode,
     message: string,
     details?: readonly ValidationIssueDetail[],
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = new.target.name;
     this.statusCode = statusCode;
     this.code = code;
@@ -156,8 +157,12 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message: string = 'Resource conflict', code: ErrorCode = 'CONFLICT') {
-    super(409, code, message);
+  constructor(
+    message: string = 'Resource conflict',
+    code: ErrorCode = 'CONFLICT',
+    options?: ErrorOptions,
+  ) {
+    super(409, code, message, undefined, options);
   }
 }
 
@@ -187,8 +192,9 @@ export class ServiceUnavailableError extends AppError {
   constructor(
     message: string = 'Service temporarily unavailable',
     code: ErrorCode = 'SERVICE_UNAVAILABLE',
+    options?: ErrorOptions,
   ) {
-    super(503, code, message);
+    super(503, code, message, undefined, options);
   }
 }
 

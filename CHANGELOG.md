@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Added
 
+- `bun run media:strip-review-metadata` removes EXIF/GPS metadata from review photos published before uploads were sanitized (dry run unless `--yes`).
 - `bun run bench` (`scripts/benchmark-products.ts`) measures cold/avg/p95/min/max latency for storefront and regions read paths via `app.request()`; `BENCH_ITERATIONS` controls sample size.
 - `analyzeTables()` runs `ANALYZE` after the region and Tsuzumi bulk seeders, failing soft with a warning for roles without `MAINTAIN`.
 - Page-mode storefront searches (`?q=`, `specs`, price, rating) are Redis-cached with order-independent spec keys, normalized query text, and the effective sort; cursor pages stay uncached.
@@ -25,6 +26,10 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- Uploaded images are stored with a one-year immutable `Cache-Control`. The upload-URL response lists it in `requiredHeaders`; clients must send it on the `PUT`.
+- Customer review photos are uploaded to a private bucket, re-encoded with `sharp` and published without EXIF/GPS metadata (migration `0046`, new `SUPABASE_REVIEW_UPLOAD_BUCKET`).
+- Restoring a deleted or deactivated review no longer leaves its photos eligible for orphan cleanup; migration `0046` rebuilds missing references. Reviews deleted by their author drop their photos.
+- Unused uploads are deleted hourly when `MEDIA_CLEANUP_ENABLED=true`; images used as warranty certificates are never swept.
 - CI now runs on pushes to `master`, the actual default branch.
 - Database connections can verify the server certificate and hostname through the new `DATABASE_CA_CERT` variable (or `sslmode=verify-full`); production logs a warning when neither is set.
 - Concurrent payment retries on different replicas can no longer create two invoices for one order. A retry that overlaps another attempt returns 409 `PAYMENT_ATTEMPT_IN_PROGRESS` (migration `0045`).

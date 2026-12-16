@@ -12373,7 +12373,7 @@
           "Reviews"
         ],
         "summary": "Create Review Image Upload URL",
-        "description": "Generate a tracked presigned Supabase Storage upload URL in the `reviews/` folder for an authenticated customer review photo.",
+        "description": "Generate a tracked presigned Supabase Storage upload URL for an authenticated customer review photo. The photo is uploaded to a private bucket; `publicUrl` works only after completion, which publishes a copy without metadata.",
         "operationId": "mediaPostReviewsUploadUrl",
         "requestBody": {
           "required": true,
@@ -24157,6 +24157,11 @@
                   "image/webp",
                   "image/avif"
                 ]
+              },
+              "Cache-Control": {
+                "type": "string",
+                "description": "Send this on the upload when present; otherwise Storage serves the image as `no-cache`.",
+                "example": "public, max-age=31536000, immutable"
               }
             },
             "required": [

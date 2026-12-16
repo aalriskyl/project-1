@@ -136,6 +136,8 @@ const EnvSchema = z
     SUPABASE_URL: z.url().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
     SUPABASE_STORAGE_BUCKET: z.string().min(1).max(63).default('public-assets'),
+    // Private bucket holding raw customer photos until they are re-encoded.
+    SUPABASE_REVIEW_UPLOAD_BUCKET: z.string().min(1).max(63).default('review-uploads'),
     MEDIA_CLEANUP_ENABLED: z
       .enum(['true', 'false'])
       .default('false')
@@ -346,6 +348,12 @@ const EnvSchema = z
         }
       }
     }
+    if (value.SUPABASE_REVIEW_UPLOAD_BUCKET === value.SUPABASE_STORAGE_BUCKET)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SUPABASE_REVIEW_UPLOAD_BUCKET'],
+        message: 'SUPABASE_REVIEW_UPLOAD_BUCKET must differ from the public storage bucket',
+      });
     if (value.CLIENT_IP_SOURCE === undefined)
       ctx.addIssue({
         code: 'custom',

@@ -8,6 +8,9 @@ headers:
   - key: Content-Type
     value: '{{uploadContentType}}'
     description: Match the contentType requested in Create Presigned Media Upload URL (image/png, image/jpeg, image/webp, image/avif)
+  - key: Cache-Control
+    value: 'public, max-age=31536000, immutable'
+    description: Stored with the object; without it Storage serves the image as no-cache
 body:
   type: file
   content:

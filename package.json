@@ -27,6 +27,7 @@
     "db:delete-non-admins": "bun run src/db/delete-non-admin-users.ts",
     "db:delete-non-admins:dry": "bun run src/db/delete-non-admin-users.ts -- --dry-run",
     "db:studio": "bun --bun drizzle-kit studio",
+    "media:strip-review-metadata": "bun run scripts/strip-review-photo-metadata.ts",
     "docs:openapi": "bun --preload ./src/test/setup.ts scripts/export-openapi.ts",
     "docs:check": "bun --preload ./src/test/setup.ts scripts/export-openapi.ts --check",
     "docs:postman": "bun run scripts/export-postman-json.ts",
@@ -38,6 +39,7 @@
     "hono": "^4.13.21",
     "pino": "^10.4.0",
     "postgres": "^4.1.1",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {

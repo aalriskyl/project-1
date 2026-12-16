@@ -287,6 +287,7 @@ interface SignedUpload {
   readonly publicUrl: string;
   readonly objectPath: string;
   readonly contentType: string;
+  readonly cacheControl?: string;
 }
 
 function parseSignedUpload(payload: unknown): SignedUpload {
@@ -330,12 +331,17 @@ function parseSignedUpload(payload: unknown): SignedUpload {
       'SIGNED_URL_FAILED',
     );
   }
+  const cacheControl =
+    'Cache-Control' in payload.data.requiredHeaders
+      ? payload.data.requiredHeaders['Cache-Control']
+      : undefined;
   return {
     uploadId: payload.data.uploadId,
     uploadUrl: parsedUrl.toString(),
     publicUrl: payload.data.publicUrl,
     objectPath: payload.data.objectPath,
     contentType,
+    ...(typeof cacheControl === 'string' ? { cacheControl } : {}),
   };
 }
 
@@ -401,7 +407,10 @@ export async function uploadImage(options: UploadImageOptions): Promise<Uploaded
   try {
     uploadResponse = await http(signed.uploadUrl, {
       method: 'PUT',
-      headers: { 'Content-Type': signed.contentType },
+      headers: {
+        'Content-Type': signed.contentType,
+        ...(signed.cacheControl !== undefined ? { 'Cache-Control': signed.cacheControl } : {}),
+      },
       body: converted.blob,
       credentials: 'omit',
       redirect: 'error',

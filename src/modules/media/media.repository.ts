@@ -1,10 +1,45 @@
-import { and, asc, count, eq, gte, inArray, isNull, like, lte, notExists, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lte,
+  notExists,
+  or,
+  type SQL,
+} from 'drizzle-orm';
 import type { Database } from '@/db/client.ts';
 import { mediaReferences, mediaUploads } from '@/db/schema/media-uploads.ts';
+import { warranties } from '@/db/schema/warranties.ts';
 import { lockMediaEntity, lockOrphanSweep } from '@/modules/media/media-attachments.repository.ts';
+import type { MediaTransaction } from '@/types/media-attachments.types.ts';
 import type { MediaRepository } from '@/types/media.types.ts';
 
 const ORPHAN_CLAIM_LEASE_MS = 15 * 60 * 1_000;
+
+function buildUnreferencedCondition(tx: MediaTransaction): SQL | undefined {
+  return and(
+    notExists(
+      tx
+        .select({ id: mediaReferences.uploadId })
+        .from(mediaReferences)
+        .where(eq(mediaReferences.uploadId, mediaUploads.id)),
+    ),
+    // Warranty certificates accept any URL and are not tracked in media_references.
+    notExists(
+      tx
+        .select({ id: warranties.id })
+        .from(warranties)
+        .where(eq(warranties.certificateUrl, mediaUploads.publicUrl)),
+    ),
+  );
+}
 
 export function createMediaRepository(db: Database): MediaRepository {
   return {
@@ -30,12 +65,12 @@ export function createMediaRepository(db: Database): MediaRepository {
         );
       return row?.total ?? 0;
     },
-    async markVerified(id, verifiedAt) {
+    async markVerified(id, verifiedAt, published) {
       return db.transaction(async (tx) => {
         await lockMediaEntity(tx, 'uploads', id);
         const [row] = await tx
           .update(mediaUploads)
-          .set({ verifiedAt })
+          .set({ verifiedAt, ...published })
           .where(
             and(
               eq(mediaUploads.id, id),
@@ -46,6 +81,22 @@ export function createMediaRepository(db: Database): MediaRepository {
           .returning();
         return row ?? null;
       });
+    },
+    async listVerifiedUploads({ objectPathPrefix, afterId, limit }) {
+      return db
+        .select()
+        .from(mediaUploads)
+        .where(
+          and(
+            like(mediaUploads.objectPath, `${objectPathPrefix}%`),
+            isNotNull(mediaUploads.verifiedAt),
+            isNull(mediaUploads.deletedAt),
+            isNull(mediaUploads.deletingAt),
+            afterId !== undefined ? gt(mediaUploads.id, afterId) : undefined,
+          ),
+        )
+        .orderBy(asc(mediaUploads.id))
+        .limit(limit);
     },
     async claimOrphans({ olderThan, limit }) {
       return db.transaction(async (tx) => {
@@ -60,12 +111,7 @@ export function createMediaRepository(db: Database): MediaRepository {
               isNull(mediaUploads.deletedAt),
               or(isNull(mediaUploads.deletingAt), lte(mediaUploads.deletingAt, staleClaimCutoff)),
               lte(mediaUploads.createdAt, olderThan),
-              notExists(
-                tx
-                  .select({ id: mediaReferences.uploadId })
-                  .from(mediaReferences)
-                  .where(eq(mediaReferences.uploadId, mediaUploads.id)),
-              ),
+              buildUnreferencedCondition(tx),
             ),
           )
           .orderBy(asc(mediaUploads.createdAt), asc(mediaUploads.id))
@@ -89,12 +135,7 @@ export function createMediaRepository(db: Database): MediaRepository {
               ),
               isNull(mediaUploads.deletedAt),
               or(isNull(mediaUploads.deletingAt), lte(mediaUploads.deletingAt, staleClaimCutoff)),
-              notExists(
-                tx
-                  .select({ id: mediaReferences.uploadId })
-                  .from(mediaReferences)
-                  .where(eq(mediaReferences.uploadId, mediaUploads.id)),
-              ),
+              buildUnreferencedCondition(tx),
             ),
           );
         const claimableIds = new Set(stillOrphaned.map((row) => row.id));

@@ -115,7 +115,10 @@ describe('client/image-uploader', () => {
                 uploadUrl: 'https://storage.example.test/signed?token=abc',
                 publicUrl: 'https://storage.example.test/public/products/up-1.webp',
                 objectPath: 'products/up-1.webp',
-                requiredHeaders: { 'Content-Type': 'image/webp' },
+                requiredHeaders: {
+                  'Content-Type': 'image/webp',
+                  'Cache-Control': 'public, max-age=31536000, immutable',
+                },
               },
             }),
           );
@@ -147,6 +150,9 @@ describe('client/image-uploader', () => {
     expect(state.bitmapClosed).toBe(true);
     expect(state.canvasFinalWidth).toBe(0);
     expect(state.canvasFinalHeight).toBe(0);
+    expect(new Headers(seenPutInits[0]?.headers).get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    );
     expect(seenPutInits[0]?.credentials).toBe('omit');
     expect(seenPutInits[0]?.redirect).toBe('error');
     expect(seenPutInits[0]?.signal).toBe(controller.signal);

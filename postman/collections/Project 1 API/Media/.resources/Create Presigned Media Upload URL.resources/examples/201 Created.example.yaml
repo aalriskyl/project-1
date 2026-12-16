@@ -35,7 +35,8 @@ response:
           "token": "example",
           "expiresInSec": 7200,
           "requiredHeaders": {
-            "Content-Type": "image/jpeg"
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "public, max-age=31536000, immutable"
           }
         }
       }

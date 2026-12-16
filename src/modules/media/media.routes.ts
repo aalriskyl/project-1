@@ -167,7 +167,7 @@ const createReviewImageUploadUrlRoute = createRoute({
   tags: ['Reviews'],
   summary: 'Create Review Image Upload URL',
   description:
-    'Generate a tracked presigned Supabase Storage upload URL in the `reviews/` folder for an authenticated customer review photo.',
+    'Generate a tracked presigned Supabase Storage upload URL for an authenticated customer review photo. The photo is uploaded to a private bucket; `publicUrl` works only after completion, which publishes a copy without metadata.',
   security: [{ BearerAuth: [] }],
   request: {
     body: {

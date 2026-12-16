@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { reviewStorageStubs } from '@/test/lib/review-storage-stubs.ts';
 import { createApp } from '@/app.ts';
 import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createArticlesService } from '@/modules/articles/articles.service.ts';
@@ -350,6 +351,7 @@ describe('Product Reviews & transactional rating rollups (/v1/products/:id/revie
         });
       },
       verifyImageUpload: () => Promise.resolve(),
+      ...reviewStorageStubs,
       deleteObjects: () => Promise.resolve(),
     };
 

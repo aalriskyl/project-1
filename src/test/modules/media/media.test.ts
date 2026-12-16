@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { reviewStorageStubs } from '@/test/lib/review-storage-stubs.ts';
 import { createApp } from '@/app.ts';
 import { isAllowedAssetImageUrl, isAllowedAssetVideoUrl } from '@/lib/shared/asset-url.ts';
 import { generateId } from '@/lib/auth/id.ts';
@@ -85,6 +86,7 @@ describe('Asset URL policy & Media orphan sweep (/v1/admin/media/*)', () => {
     let uploaded = false;
 
     const mockProvider: StorageProvider = {
+      ...reviewStorageStubs,
       verifyImageUpload() {
         return uploaded
           ? Promise.resolve()
@@ -313,7 +315,10 @@ describe('Asset URL policy & Media orphan sweep (/v1/admin/media/*)', () => {
       articlesService: createArticlesService(store.articlesRepo),
       mediaService: createMediaService(
         store.mediaRepo,
-        createSupabaseStorageProvider({ bucket: 'public-assets' }),
+        createSupabaseStorageProvider({
+          bucket: 'public-assets',
+          quarantineBucket: 'review-uploads',
+        }),
       ),
       checkReadiness: () => Promise.resolve(true),
     });
@@ -364,6 +369,7 @@ describe('Asset URL policy & Media orphan sweep (/v1/admin/media/*)', () => {
         });
       },
       verifyImageUpload: () => Promise.resolve(),
+      ...reviewStorageStubs,
       deleteObjects: () => Promise.resolve(),
     };
 

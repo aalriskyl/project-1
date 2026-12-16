@@ -48,6 +48,11 @@ export const SignedUploadUrlSchema = z
     expiresInSec: z.number().int().positive().openapi({ example: 7200 }),
     requiredHeaders: z.object({
       'Content-Type': z.enum(ALLOWED_IMAGE_MIME_TYPES),
+      'Cache-Control': z.string().optional().openapi({
+        description:
+          'Send this on the upload when present; otherwise Storage serves the image as `no-cache`.',
+        example: 'public, max-age=31536000, immutable',
+      }),
     }),
   })
   .openapi('SignedUploadUrl');

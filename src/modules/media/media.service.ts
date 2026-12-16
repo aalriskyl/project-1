@@ -1,5 +1,7 @@
 import { generateId } from '@/lib/auth/id.ts';
 import { env } from '@/config/env.ts';
+import { sanitizeImage } from '@/lib/integrations/image-sanitizer.ts';
+import { logger } from '@/lib/logging/logger.ts';
 import {
   ConflictError,
   NotFoundError,
@@ -8,11 +10,13 @@ import {
   ValidationError,
 } from '@/lib/shared/errors.ts';
 import {
+  REVIEW_OBJECT_PREFIX,
   type SignedUploadResult,
   type StorageProvider,
   storageProvider,
 } from '@/lib/integrations/storage.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
+import type { MediaUploadRow } from '@/db/schema/media-uploads.ts';
 import type { MediaRepository } from '@/types/media.types.ts';
 import type {
   CleanupOrphansBody,
@@ -40,6 +44,8 @@ export interface MediaService {
     id: string,
   ): Promise<{ uploadId: string; publicUrl: string; status: 'verified' }>;
   cleanupOrphans(actor: AuthUser, input: CleanupOrphansBody): Promise<CleanupOrphansResult>;
+  /** Cleanup for the background worker, which has no acting user. Never expose it over HTTP. */
+  sweepOrphans(input: CleanupOrphansBody): Promise<CleanupOrphansResult>;
 }
 
 const REVIEW_UPLOAD_DAILY_CAP = 30;
@@ -54,8 +60,9 @@ export function createMediaService(
   async function issueTrackedUpload(
     actor: AuthUser,
     input: RequestUploadUrlBody,
+    quarantine = false,
   ): Promise<SignedUploadResult & { uploadId: string }> {
-    const signed = await provider.createSignedImageUpload(input);
+    const signed = await provider.createSignedImageUpload({ ...input, quarantine });
 
     const uploadId = generateId();
     await mediaRepo.recordUpload({
@@ -69,6 +76,28 @@ export function createMediaService(
     });
 
     return { ...signed, uploadId };
+  }
+
+  /**
+   * Phone photos carry GPS coordinates, and review photos are public. Publish a re-encoded copy
+   * and drop the original, whoever completes the upload.
+   */
+  async function publishReviewImage(row: MediaUploadRow): Promise<MediaUploadRow | null> {
+    const original = await provider.downloadImage(row.bucket, row.objectPath);
+    const published = await provider.publishSanitizedImage(
+      row.objectPath,
+      await sanitizeImage(original),
+    );
+    const verified = await mediaRepo.markVerified(row.id, new Date(), published);
+    if (verified !== null && row.bucket !== published.bucket) {
+      try {
+        await provider.deleteObjects(row.bucket, [row.objectPath]);
+      } catch (err) {
+        // The photo is published and the leftover original is private, so do not fail the request.
+        logger.warn({ err, uploadId: row.id }, 'failed to delete original review photo');
+      }
+    }
+    return verified;
   }
 
   async function verifyTrackedUpload(
@@ -97,7 +126,9 @@ export function createMediaService(
       row.contentType,
       row.expectedBytes,
     );
-    const verified = await mediaRepo.markVerified(id, new Date());
+    const verified = row.objectPath.startsWith(REVIEW_OBJECT_PREFIX)
+      ? await publishReviewImage(row)
+      : await mediaRepo.markVerified(id, new Date());
     if (verified === null) {
       throw new ConflictError('Media upload is being deleted', 'MEDIA_DELETING');
     }
@@ -125,7 +156,7 @@ export function createMediaService(
       const since = new Date(Date.now() - REVIEW_UPLOAD_WINDOW_MS);
       const recentCount = await mediaRepo.countUserUploadsSince({
         userId: actor.id,
-        objectPathPrefix: 'reviews/',
+        objectPathPrefix: REVIEW_OBJECT_PREFIX,
         since,
       });
       if (recentCount >= maxDailyReviewUploads) {
@@ -135,17 +166,21 @@ export function createMediaService(
         );
       }
 
-      return issueTrackedUpload(actor, {
-        folder: 'reviews',
-        contentType: input.contentType,
-        contentLengthBytes: input.contentLengthBytes,
-      });
+      return issueTrackedUpload(
+        actor,
+        {
+          folder: 'reviews',
+          contentType: input.contentType,
+          contentLengthBytes: input.contentLengthBytes,
+        },
+        true,
+      );
     },
 
     async completeCustomerReviewUpload(actor, id) {
       return verifyTrackedUpload(id, {
         userId: actor.id,
-        requiredPathPrefix: 'reviews/',
+        requiredPathPrefix: REVIEW_OBJECT_PREFIX,
       });
     },
 
@@ -159,6 +194,10 @@ export function createMediaService(
           'Media cleanup is disabled until reference backfill and rollout are complete',
           'MEDIA_CLEANUP_DISABLED',
         );
+      return this.sweepOrphans(input);
+    },
+
+    async sweepOrphans(input: CleanupOrphansBody): Promise<CleanupOrphansResult> {
       if (input.olderThanHours < 3)
         throw new ValidationError('Cleanup grace window must exceed the signed upload lifetime', [
           { field: 'olderThanHours', message: 'Must be at least 3 hours' },
@@ -188,6 +227,16 @@ export function createMediaService(
         const orphanPaths = items.map((o) => o.objectPath);
         try {
           await provider.deleteObjects(bucket, orphanPaths);
+          // A completion that failed midway may have published a copy without recording it.
+          const unrecordedCopies = items.filter(
+            (o) => o.verifiedAt === null && o.objectPath.startsWith(REVIEW_OBJECT_PREFIX),
+          );
+          if (bucket !== env.SUPABASE_STORAGE_BUCKET && unrecordedCopies.length > 0) {
+            await provider.deleteObjects(
+              env.SUPABASE_STORAGE_BUCKET,
+              unrecordedCopies.map((o) => o.objectPath),
+            );
+          }
         } catch (err) {
           const remainingClaims = candidates
             .filter((c) => !deletedIds.has(c.id))

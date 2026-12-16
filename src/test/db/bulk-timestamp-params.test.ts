@@ -16,15 +16,22 @@ interface RecordedQuery {
   readonly params: readonly unknown[];
 }
 
-function countSelectedColumns(query: string): number {
+/** One row for the query's `select` or `returning` list; nullable dates are null, the rest IDs. */
+function buildRow(query: string): (string | null)[] {
+  const returning = query.search(/ returning /i);
+  const list =
+    returning === -1
+      ? query.slice('select'.length, query.search(/ from /i))
+      : query.slice(returning + ' returning '.length);
   let depth = 0;
-  let columns = 1;
-  for (const char of query.slice('select'.length, query.search(/ from /i))) {
+  const columns = [''];
+  for (const char of list) {
     if (char === '(') depth += 1;
     else if (char === ')') depth -= 1;
-    else if (char === ',' && depth === 0) columns += 1;
+    if (char === ',' && depth === 0) columns.push('');
+    else columns[columns.length - 1] += char;
   }
-  return columns;
+  return columns.map((column) => (column.includes('"deleted_at"') ? null : ID));
 }
 
 /**
@@ -39,9 +46,8 @@ function createRecordingDatabase(recorded: RecordedQuery[]): Database {
       recorded.push({ query, params });
       // Locked/looked-up rows exist; `limit` queries are "is anything blocking this?" probes.
       const isRowLookup = /^select/i.test(query) && !/limit \$\d+\s*$/i.test(query);
-      const rows = isRowLookup
-        ? [Array.from({ length: countSelectedColumns(query) }, () => ID)]
-        : [];
+      const returnsRow = isRowLookup || /^update .* returning /is.test(query);
+      const rows = returnsRow ? [buildRow(query)] : [];
       return Object.assign(Promise.resolve(rows), { values: () => Promise.resolve(rows) });
     },
     begin<T>(run: (tx: unknown) => Promise<T>): Promise<T> {
@@ -96,5 +102,22 @@ describe('bulk admin mutations bind driver-safe timestamp parameters', () => {
         dates: [],
       });
     }
+  });
+});
+
+describe('review media references survive deletes that admins can undo', () => {
+  const recorded: RecordedQuery[] = [];
+  const repo = createReviewsRepository(createRecordingDatabase(recorded));
+
+  test.each([
+    ['admin delete', () => repo.deleteAndSyncRating(ID)],
+    ['bulk deactivate', () => repo.bulkModerateAndSyncRatings([ID], { isActive: false }, NOW)],
+  ] as const)('%s', async (_name, run) => {
+    recorded.length = 0;
+    await run();
+    expect(recorded.some(({ query }) => /^update "product_reviews"/i.test(query))).toBe(true);
+    expect(recorded.filter(({ query }) => /^delete from "media_references"/i.test(query))).toEqual(
+      [],
+    );
   });
 });

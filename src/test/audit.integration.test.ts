@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { reviewStorageStubs } from '@/test/lib/review-storage-stubs.ts';
 import { RedisClient } from 'bun';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -160,6 +161,7 @@ describe.skipIf(!databaseUrl)('Audit regressions against real local PostgreSQL',
           });
         },
         verifyImageUpload: () => Promise.resolve(),
+        ...reviewStorageStubs,
         deleteObjects: () => Promise.resolve(),
       };
       const app = createApp({

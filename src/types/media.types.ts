@@ -17,7 +17,18 @@ export interface MediaRepository {
     readonly objectPathPrefix: string;
     readonly since: Date;
   }): Promise<number>;
-  markVerified(id: string, verifiedAt: Date): Promise<MediaUploadRow | null>;
+  /** `published` records the new location of a file that was re-encoded out of quarantine. */
+  markVerified(
+    id: string,
+    verifiedAt: Date,
+    published?: Pick<MediaUploadRow, 'bucket' | 'contentType' | 'expectedBytes'>,
+  ): Promise<MediaUploadRow | null>;
+  /** Verified, undeleted uploads in ID order; pass the last ID back as `afterId` to continue. */
+  listVerifiedUploads(params: {
+    readonly objectPathPrefix: string;
+    readonly afterId?: string;
+    readonly limit: number;
+  }): Promise<readonly MediaUploadRow[]>;
   claimOrphans(params: {
     readonly olderThan: Date;
     readonly limit: number;

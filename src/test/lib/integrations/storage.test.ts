@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   createSupabaseStorageProvider,
+  IMMUTABLE_CACHE_CONTROL,
   matchesImageSignature,
 } from '@/lib/integrations/storage.ts';
 import { extractReferencedObjectPaths, isAllowedAssetImageUrl } from '@/lib/shared/asset-url.ts';
@@ -15,6 +16,7 @@ function providerWith(handler: (request: Request) => Response | Promise<Response
     supabaseUrl: 'https://example.supabase.co',
     serviceRoleKey: 'test-service-role-key',
     bucket: 'public-assets',
+    quarantineBucket: 'review-uploads',
     fetch: mockFetch,
   });
 }
@@ -44,6 +46,46 @@ describe('Storage boundary validation', () => {
       'https://example.supabase.co/storage/v1/object/upload/sign/public-assets/products/test.png?token=test-token',
     );
     expect(signed.token).toBe('test-token');
+    expect(signed.requiredHeaders['Cache-Control']).toBe(IMMUTABLE_CACHE_CONTROL);
+  });
+  test('quarantined uploads use the private bucket and publish a cacheable clean copy', async () => {
+    const calls: Request[] = [];
+    let quarantineIsPublic = false;
+    const provider = providerWith((req) => {
+      calls.push(req);
+      if (req.url.includes('/bucket/'))
+        return Response.json({
+          public: quarantineIsPublic,
+          file_size_limit: 5242880,
+          allowed_mime_types: ['image/jpeg'],
+        });
+      return Response.json({ url: '/object/upload/sign/review-uploads/x?token=t' });
+    });
+    const input = {
+      folder: 'reviews',
+      contentType: 'image/jpeg',
+      contentLengthBytes: 48,
+      quarantine: true,
+    } as const;
+    const signed = await provider.createSignedImageUpload(input);
+    expect(signed.bucket).toBe('review-uploads');
+    expect(signed.publicUrl).toEndWith(`/object/public/public-assets/${signed.objectPath}`);
+    expect(signed.objectPath).toEndWith('.webp');
+    expect(calls.every((req) => req.url.includes('review-uploads'))).toBe(true);
+
+    // A public quarantine bucket would expose the originals.
+    quarantineIsPublic = true;
+    await expect(provider.createSignedImageUpload(input)).rejects.toMatchObject({
+      code: 'STORAGE_BUCKET_UNSAFE',
+    });
+
+    const published = await provider.publishSanitizedImage(signed.objectPath, new Uint8Array(3));
+    expect(published).toEqual({
+      bucket: 'public-assets',
+      contentType: 'image/webp',
+      expectedBytes: 3,
+    });
+    expect(calls.at(-1)?.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL);
   });
   test('refuses upload URLs larger than 5 MiB', async () => {
     const provider = providerWith(() =>

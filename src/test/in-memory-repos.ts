@@ -2288,6 +2288,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         isActive: false,
         isPublished: false,
         deletedAt: now,
+        imageUrls: [],
         updatedAt: now,
       });
       recomputeProductRating(productId);
@@ -2833,12 +2834,27 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       }
       return Promise.resolve(total);
     },
-    markVerified(id, verifiedAt) {
+    markVerified(id, verifiedAt, published) {
       const row = mediaUploadsById.get(id);
       if (!row || row.deletedAt !== null || row.deletingAt !== null) return Promise.resolve(null);
-      const updated = { ...row, verifiedAt };
+      const updated = { ...row, verifiedAt, ...published };
       mediaUploadsById.set(id, updated);
       return Promise.resolve(updated);
+    },
+    listVerifiedUploads({ objectPathPrefix, afterId, limit }) {
+      return Promise.resolve(
+        [...mediaUploadsById.values()]
+          .filter(
+            (r) =>
+              r.objectPath.startsWith(objectPathPrefix) &&
+              r.verifiedAt !== null &&
+              r.deletedAt === null &&
+              r.deletingAt === null &&
+              (afterId === undefined || r.id > afterId),
+          )
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, limit),
+      );
     },
     claimOrphans({ olderThan, limit }) {
       const referenced = new Set<string>();
@@ -2846,6 +2862,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         ...categoriesById.values(),
         ...productsById.values(),
         ...articlesById.values(),
+        ...reviewsById.values(),
       ]) {
         for (const path of extractReferencedObjectPaths(collectMediaStrings(row)))
           referenced.add(path);

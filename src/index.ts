@@ -11,6 +11,8 @@ import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import { createAuthRepository } from '@/modules/auth/auth.repository.ts';
 import { createCommerceRepository } from '@/modules/commerce/commerce.repository.ts';
 import { createCommerceService } from '@/modules/commerce/commerce.service.ts';
+import { createMediaRepository } from '@/modules/media/media.repository.ts';
+import { createMediaService } from '@/modules/media/media.service.ts';
 import { createNotificationsRepository } from '@/modules/notifications/notifications.repository.ts';
 import { createNotificationsService } from '@/modules/notifications/notifications.service.ts';
 
@@ -81,6 +83,31 @@ const stopOrderExpiryWorker = startMaintenanceWorker(
   logger,
   { intervalMs: ORDER_EXPIRY_SWEEP_INTERVAL_MS },
 );
+
+const mediaService = createMediaService(createMediaRepository(db));
+const MEDIA_ORPHAN_GRACE_HOURS = 24;
+const MEDIA_CLEANUP_BATCH_SIZE = 100;
+
+// Safe on every replica: claims are serialized by a database lock and leased.
+const stopMediaCleanupWorker = env.MEDIA_CLEANUP_ENABLED
+  ? startMaintenanceWorker(async () => {
+      let totalDeleted = 0;
+      for (let i = 0; i < MAX_PRUNE_BATCHES_PER_SWEEP; i += 1) {
+        const { scannedCount, deletedCount } = await mediaService.sweepOrphans({
+          olderThanHours: MEDIA_ORPHAN_GRACE_HOURS,
+          limit: MEDIA_CLEANUP_BATCH_SIZE,
+        });
+        totalDeleted += deletedCount;
+        if (scannedCount < MEDIA_CLEANUP_BATCH_SIZE) break;
+      }
+      if (totalDeleted > 0) {
+        logger.info({ mediaDeleted: totalDeleted }, 'media cleanup deleted unused uploads');
+      }
+    }, logger)
+  : async (): Promise<void> => {};
+if (!env.MEDIA_CLEANUP_ENABLED) {
+  logger.info('media cleanup is disabled; unused uploads are kept (MEDIA_CLEANUP_ENABLED=false)');
+}
 
 const stopMaintenanceWorker = startMaintenanceWorker(async () => {
   const cutoff = new Date(Date.now() - RETENTION_MS);
@@ -193,6 +220,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
     ['drainHttpServer', drainHttpServer],
     ['stopMailWorker', stopMailWorker],
     ['stopOrderExpiryWorker', stopOrderExpiryWorker],
+    ['stopMediaCleanupWorker', stopMediaCleanupWorker],
     ['stopMaintenanceWorker', stopMaintenanceWorker],
   ]);
   const phase2Err = await runShutdownPhase([

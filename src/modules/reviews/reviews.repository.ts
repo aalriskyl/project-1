@@ -504,6 +504,8 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             isPublished: false,
             deletedAt: now,
             updatedAt: now,
+            // The author withdrew their photos: forget them so a later restore has no dead links.
+            imageUrls: [],
           })
           .where(eq(productReviews.id, existingOwn.id))
           .returning({ id: productReviews.id });
@@ -645,11 +647,8 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
           return null;
         }
 
-        await lockMediaEntity(tx, 'reviews', reviewId);
-        await syncMediaReferences(tx, 'reviews', {
-          id: reviewId,
-          deletedAt: target.deletedAt ?? now,
-        });
+        // Admins can restore this review, so keep its media references: without them the orphan
+        // sweep would delete photos that a restored review still shows.
         await recomputeProductRatingTx(tx, softDeleted.productId);
         return softDeleted;
       });
@@ -698,13 +697,6 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             })
             .where(inArray(productReviews.id, idList))
             .returning({ id: productReviews.id });
-
-          if (patch.isActive === false) {
-            for (const row of updated) {
-              await lockMediaEntity(tx, 'reviews', row.id);
-              await syncMediaReferences(tx, 'reviews', { id: row.id, deletedAt: now });
-            }
-          }
 
           // Batched rating rollup across all affected products (avoids N+1 queries inside FOR UPDATE tx).
           const stats = await tx

@@ -34,6 +34,11 @@ const EXTENSION_BY_MIME: Record<AllowedImageMimeType, string> = {
   'image/avif': 'avif',
 };
 
+/** Object paths are unique and never rewritten with different content, so cache them for a year. */
+export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const SANITIZED_IMAGE_TYPE = 'image/webp' satisfies AllowedImageMimeType;
+export const REVIEW_OBJECT_PREFIX = 'reviews/';
+
 const SupabaseSignUploadResponseSchema = z.object({
   url: z.string().min(1),
   token: z.string().optional(),
@@ -43,6 +48,14 @@ export interface CreateSignedUploadInput {
   readonly folder: MediaFolder;
   readonly contentType: AllowedImageMimeType;
   readonly contentLengthBytes: number;
+  /** Upload to the private bucket; the file is only published after `publishSanitizedImage`. */
+  readonly quarantine?: boolean;
+}
+
+export interface PublishedImage {
+  readonly bucket: string;
+  readonly contentType: AllowedImageMimeType;
+  readonly expectedBytes: number;
 }
 
 export interface SignedUploadResult {
@@ -54,6 +67,8 @@ export interface SignedUploadResult {
   readonly expiresInSec: number;
   readonly requiredHeaders: {
     readonly 'Content-Type': AllowedImageMimeType;
+    /** Supabase stores objects as `no-cache` unless the upload itself sends this header. */
+    readonly 'Cache-Control'?: string;
   };
 }
 
@@ -65,6 +80,12 @@ export interface StorageProvider {
     contentType: string,
     expectedBytes: number | null,
   ): Promise<void>;
+  downloadImage(bucket: string, objectPath: string): Promise<Uint8Array>;
+  /** Writes a re-encoded WebP to the public bucket. Safe to repeat for the same path. */
+  publishSanitizedImage(
+    objectPath: string,
+    bytes: Uint8Array<ArrayBuffer>,
+  ): Promise<PublishedImage>;
   deleteObjects(bucket: string, objectPaths: readonly string[]): Promise<void>;
 }
 
@@ -72,6 +93,7 @@ export interface SupabaseStorageConfig {
   readonly supabaseUrl?: string;
   readonly serviceRoleKey?: string;
   readonly bucket: string;
+  readonly quarantineBucket: string;
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
 }
@@ -118,6 +140,10 @@ function buildSafeObjectPath(folder: MediaFolder, contentType: AllowedImageMimeT
   return `${folder}/${year}/${month}/${generateId()}.${ext}`;
 }
 
+function encodeObjectPath(objectPath: string): string {
+  return objectPath.split('/').map(encodeURIComponent).join('/');
+}
+
 export function createSupabaseStorageProvider(
   config: SupabaseStorageConfig = {
     ...(env.SUPABASE_URL !== undefined ? { supabaseUrl: env.SUPABASE_URL } : {}),
@@ -125,6 +151,7 @@ export function createSupabaseStorageProvider(
       ? { serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY }
       : {}),
     bucket: env.SUPABASE_STORAGE_BUCKET,
+    quarantineBucket: env.SUPABASE_REVIEW_UPLOAD_BUCKET,
   },
 ): StorageProvider {
   const request = config.fetch ?? fetch;
@@ -151,9 +178,11 @@ export function createSupabaseStorageProvider(
       }
 
       const { baseUrl, serviceRoleKey } = requireCredentials();
+      const quarantine = input.quarantine === true;
+      const uploadBucket = quarantine ? config.quarantineBucket : config.bucket;
       try {
         const bucketResponse = await request(
-          `${baseUrl}/storage/v1/bucket/${encodeURIComponent(config.bucket)}`,
+          `${baseUrl}/storage/v1/bucket/${encodeURIComponent(uploadBucket)}`,
           {
             headers: { Authorization: `Bearer ${serviceRoleKey}`, apikey: serviceRoleKey },
             signal: AbortSignal.timeout(config.timeoutMs ?? STORAGE_TIMEOUT_MS),
@@ -172,7 +201,7 @@ export function createSupabaseStorageProvider(
           })
           .parse(await bucketResponse.json());
         if (
-          !bucket.public ||
+          bucket.public === quarantine ||
           bucket.file_size_limit > MAX_BUCKET_FILE_SIZE_BYTES ||
           !bucket.allowed_mime_types.every((type) =>
             ALLOWED_IMAGE_MIME_TYPES.some((allowed) => allowed === type),
@@ -182,12 +211,15 @@ export function createSupabaseStorageProvider(
           throw new Error('Unsafe bucket restrictions');
       } catch {
         throw new ServiceUnavailableError(
-          'Storage bucket must be public with a maximum 10 MiB limit and an explicit supported image MIME allowlist',
+          `Storage bucket must be ${quarantine ? 'private' : 'public'} with a maximum 10 MiB limit and an explicit supported image MIME allowlist`,
           'STORAGE_BUCKET_UNSAFE',
         );
       }
-      const objectPath = buildSafeObjectPath(input.folder, input.contentType);
-      const signEndpoint = `${baseUrl}/storage/v1/object/upload/sign/${encodeURIComponent(config.bucket)}/${objectPath}`;
+      const objectPath = buildSafeObjectPath(
+        input.folder,
+        quarantine ? SANITIZED_IMAGE_TYPE : input.contentType,
+      );
+      const signEndpoint = `${baseUrl}/storage/v1/object/upload/sign/${encodeURIComponent(uploadBucket)}/${objectPath}`;
 
       let response: Response;
       try {
@@ -247,7 +279,7 @@ export function createSupabaseStorageProvider(
       const publicUrl = `${baseUrl}/storage/v1/object/public/${encodeURIComponent(config.bucket)}/${objectPath}`;
 
       return {
-        bucket: config.bucket,
+        bucket: uploadBucket,
         objectPath,
         uploadUrl,
         publicUrl,
@@ -255,13 +287,14 @@ export function createSupabaseStorageProvider(
         expiresInSec: SUPABASE_SIGNED_UPLOAD_TTL_SEC,
         requiredHeaders: {
           'Content-Type': input.contentType,
+          ...(quarantine ? {} : { 'Cache-Control': IMMUTABLE_CACHE_CONTROL }),
         },
       };
     },
 
     async verifyImageUpload(bucket, objectPath, contentType, expectedBytes): Promise<void> {
       const { baseUrl, serviceRoleKey } = requireCredentials();
-      const url = `${baseUrl}/storage/v1/object/authenticated/${encodeURIComponent(bucket)}/${objectPath.split('/').map(encodeURIComponent).join('/')}`;
+      const url = `${baseUrl}/storage/v1/object/authenticated/${encodeURIComponent(bucket)}/${encodeObjectPath(objectPath)}`;
       const headers = { Authorization: `Bearer ${serviceRoleKey}`, apikey: serviceRoleKey };
       try {
         const head = await request(url, {
@@ -326,6 +359,71 @@ export function createSupabaseStorageProvider(
         if (err instanceof ConflictError) throw err;
         throw new ServiceUnavailableError('Unable to verify uploaded image', 'STORAGE_UNAVAILABLE');
       }
+    },
+
+    async downloadImage(bucket, objectPath): Promise<Uint8Array> {
+      const { baseUrl, serviceRoleKey } = requireCredentials();
+      try {
+        const response = await request(
+          `${baseUrl}/storage/v1/object/authenticated/${encodeURIComponent(bucket)}/${encodeObjectPath(objectPath)}`,
+          {
+            headers: { Authorization: `Bearer ${serviceRoleKey}`, apikey: serviceRoleKey },
+            signal: AbortSignal.timeout(config.timeoutMs ?? STORAGE_TIMEOUT_MS),
+            redirect: 'error',
+            cache: 'no-store',
+          },
+        );
+        const size = Number(response.headers.get('content-length') ?? 0);
+        if (!response.ok || size > MAX_IMAGE_UPLOAD_BYTES) {
+          await response.body?.cancel();
+          throw new Error(`Storage download failed (status ${response.status}, ${size} bytes)`);
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length > MAX_IMAGE_UPLOAD_BYTES) throw new Error('Stored image is too large');
+        return bytes;
+      } catch (err) {
+        throw new ServiceUnavailableError(
+          'Unable to read the uploaded image',
+          'STORAGE_UNAVAILABLE',
+          { cause: err },
+        );
+      }
+    },
+
+    async publishSanitizedImage(objectPath, bytes): Promise<PublishedImage> {
+      const { baseUrl, serviceRoleKey } = requireCredentials();
+      try {
+        const response = await request(
+          `${baseUrl}/storage/v1/object/${encodeURIComponent(config.bucket)}/${encodeObjectPath(objectPath)}`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${serviceRoleKey}`,
+              apikey: serviceRoleKey,
+              'Content-Type': SANITIZED_IMAGE_TYPE,
+              'Cache-Control': IMMUTABLE_CACHE_CONTROL,
+              // Lets a retried completion replace a copy from an attempt that failed midway.
+              'x-upsert': 'true',
+            },
+            body: bytes,
+            signal: AbortSignal.timeout(config.timeoutMs ?? STORAGE_TIMEOUT_MS),
+            redirect: 'error',
+          },
+        );
+        await response.body?.cancel();
+        if (!response.ok) throw new Error(`Storage upload failed (status ${response.status})`);
+      } catch (err) {
+        throw new ServiceUnavailableError(
+          'Unable to publish the processed image',
+          'STORAGE_UNAVAILABLE',
+          { cause: err },
+        );
+      }
+      return {
+        bucket: config.bucket,
+        contentType: SANITIZED_IMAGE_TYPE,
+        expectedBytes: bytes.length,
+      };
     },
 
     async deleteObjects(bucket: string, objectPaths: readonly string[]): Promise<void> {
