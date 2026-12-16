@@ -1,22 +1,28 @@
+import { z } from '@hono/zod-openapi';
 import type { ClientRow } from '@/db/schema/clients.ts';
 import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { noopCache, type ResponseCache } from '@/lib/cache/cache.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
 import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
-import type {
-  Client,
-  CreateClientBody,
-  ListAdminClientsQuery,
-  ListPublicClientsQuery,
-  UpdateClientBody,
+import {
+  type Client,
+  ClientSchema,
+  type CreateClientBody,
+  type ListAdminClientsQuery,
+  type ListPublicClientsQuery,
+  type UpdateClientBody,
 } from '@/modules/clients/clients.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
 import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { ClientsRepository } from '@/types/clients.types.ts';
+
+const CLIENTS_CACHE_TTL_SEC = 300;
+const CachedClientListSchema = z.array(ClientSchema);
 
 export interface ClientsService {
   listPublicClients(query: ListPublicClientsQuery): Promise<Client[]>;
@@ -48,16 +54,28 @@ export function createClientsService(
   clientsRepo: ClientsRepository,
   options: {
     readonly revalidator?: RevalidateNotifier;
+    readonly cache?: ResponseCache;
     readonly auditRecorder?: AuditLogRecorder;
   } = {},
 ): ClientsService {
   const revalidator = options.revalidator ?? revalidateNotifier;
+  const cache = options.cache ?? noopCache;
   const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
 
   return {
     async listPublicClients(query: ListPublicClientsQuery): Promise<Client[]> {
+      const cacheKey = `clients:public:limit=${query.limit}`;
+      const cached = await cache.getJson(cacheKey, CachedClientListSchema);
+      if (cached !== null) {
+        return cached;
+      }
+      const cacheTags = ['clients'] as const;
+      const tagSnapshot = await cache.snapshotTags(cacheTags);
+
       const rows = await clientsRepo.listPublic(query.limit);
-      return rows.map((row) => publicView(serializeClient(row)));
+      const result = rows.map((row) => publicView(serializeClient(row)));
+      await cache.setJson(cacheKey, result, CLIENTS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      return result;
     },
 
     async listAdminClients(

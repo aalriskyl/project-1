@@ -1,3 +1,4 @@
+import { z } from '@hono/zod-openapi';
 import { type ResponseCache, noopCache } from '@/lib/cache/cache.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { sanitizeMarkdown } from '@/lib/shared/markdown.ts';
@@ -26,7 +27,7 @@ import type {
   ArticlesRepository,
   ArticleSummaryRow,
 } from '@/types/articles.types.ts';
-import { ArticleDetailSchema } from '@/modules/articles/articles.schema.ts';
+import { ArticleDetailSchema, ArticleSummarySchema } from '@/modules/articles/articles.schema.ts';
 import type {
   ArticleDetail,
   ArticleSummary,
@@ -43,6 +44,36 @@ import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts
 
 const RELATED_ARTICLES_LIMIT = 4;
 const ARTICLE_DETAIL_CACHE_TTL_SEC = 60;
+const ARTICLE_LIST_CACHE_TTL_SEC = 60;
+
+const CachedArticleListSchema = z.object({
+  data: z.array(ArticleSummarySchema),
+  meta: z.object({
+    mode: z.enum(['cursor', 'offset']),
+    nextCursor: z.string().nullable(),
+    hasMore: z.boolean(),
+    limit: z.number().int(),
+    page: z.number().int().min(1).optional(),
+    total: z.number().int().nonnegative().optional(),
+    totalPages: z.number().int().nonnegative().optional(),
+  }),
+});
+
+function buildPublicArticlesCacheKey(query: ListArticlesQuery): string | null {
+  if (
+    query.cursor !== undefined ||
+    query.q !== undefined ||
+    query.productId !== undefined ||
+    query.productIds !== undefined ||
+    query.publishedFrom !== undefined ||
+    query.publishedTo !== undefined
+  ) {
+    return null;
+  }
+  const pagePart = query.page !== undefined ? String(query.page) : 'first';
+  const tagPart = query.tag !== undefined ? encodeURIComponent(query.tag) : '';
+  return `articles:public:list:tag=${tagPart}:page=${pagePart}:limit=${query.limit}`;
+}
 
 export type RelatedProductsResolver = (
   productIds: readonly string[],
@@ -196,7 +227,16 @@ export function createArticlesService(
     async listPublishedArticles(query: ListArticlesQuery): Promise<CursorPage<ArticleSummary>> {
       assertCursorOrPage(query);
       assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
-      assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
+
+      const cacheKey = buildPublicArticlesCacheKey(query);
+      if (cacheKey !== null) {
+        const cached = await cache.getJson(cacheKey, CachedArticleListSchema);
+        if (cached !== null) {
+          return cached;
+        }
+      }
+      const cacheTags = ['articles', 'products', 'categories'] as const;
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
 
       const filters = {
         ...(query.tag !== undefined ? { tag: query.tag } : {}),
@@ -217,7 +257,11 @@ export function createArticlesService(
           filterPublicRelatedIds: true,
           stripPublicFields: true,
         });
-        return buildOffsetPage(hydrated, total, query.page, query.limit);
+        const page = buildOffsetPage(hydrated, total, query.page, query.limit);
+        if (cacheKey !== null) {
+          await cache.setJson(cacheKey, page, ARTICLE_LIST_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+        }
+        return page;
       }
 
       const decodedCursor = query.cursor !== undefined ? decodeCursor(query.cursor) : undefined;
@@ -241,7 +285,11 @@ export function createArticlesService(
         filterPublicRelatedIds: true,
         stripPublicFields: true,
       });
-      return { ...rawPage, data: hydrated };
+      const result = { ...rawPage, data: hydrated };
+      if (cacheKey !== null) {
+        await cache.setJson(cacheKey, result, ARTICLE_LIST_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      }
+      return result;
     },
 
     async getPublishedArticleBySlug(slug: string, query: GetArticleQuery): Promise<ArticleDetail> {

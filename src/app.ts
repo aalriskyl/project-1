@@ -182,7 +182,7 @@ export function createApp(deps: AppDependencies = {}) {
 
   const redirectsRepo = deps.redirectsRepo ?? createRedirectRepository();
   const regionsRepo = createRegionsRepository(db);
-  const regionsService = deps.regionsService ?? createRegionsService(regionsRepo);
+  const regionsService = deps.regionsService ?? createRegionsService(regionsRepo, activeCache);
   const addressesService =
     deps.addressesService ?? createAddressesService(createAddressesRepository(db), regionsRepo);
   const authService = deps.authService ?? createAuthService(createAuthRepository(db));
@@ -199,6 +199,7 @@ export function createApp(deps: AppDependencies = {}) {
     deps.brandsService ??
     createBrandsService(brandsRepo, {
       revalidator: activeRevalidator,
+      cache: activeCache,
       auditRecorder: auditService,
     });
   const productsService =
@@ -279,6 +280,7 @@ export function createApp(deps: AppDependencies = {}) {
     deps.clientsService ??
     createClientsService(createClientsRepository(db), {
       revalidator: activeRevalidator,
+      cache: activeCache,
       auditRecorder: auditService,
     });
   const seoService =

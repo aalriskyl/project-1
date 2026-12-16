@@ -1,24 +1,32 @@
+import { z } from '@hono/zod-openapi';
 import type { BrandRow } from '@/db/schema/brands.ts';
 import { type CursorPage, paginateAdminList } from '@/lib/api/pagination.ts';
 import { publicView } from '@/lib/api/response.ts';
 import { isRecordActive, resolveActiveStateInput, toRecordStatus } from '@/lib/api/status.ts';
 import { generateId } from '@/lib/auth/id.ts';
+import { noopCache, type ResponseCache } from '@/lib/cache/cache.ts';
 import { type RevalidateNotifier, revalidateNotifier } from '@/lib/integrations/revalidate.ts';
 import { computeAuditDiff } from '@/lib/shared/audit-diff.ts';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors.ts';
 import { slugify } from '@/lib/shared/slug.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
-import type {
-  Brand,
-  BrandSelectOption,
-  CreateBrandBody,
-  ListAdminBrandsQuery,
-  ListPublicBrandsQuery,
-  UpdateBrandBody,
+import {
+  type Brand,
+  BrandSchema,
+  type BrandSelectOption,
+  BrandSelectOptionSchema,
+  type CreateBrandBody,
+  type ListAdminBrandsQuery,
+  type ListPublicBrandsQuery,
+  type UpdateBrandBody,
 } from '@/modules/brands/brands.schema.ts';
 import type { AuthUser } from '@/types/app.ts';
 import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { BrandScope, BrandsRepository } from '@/types/brands.types.ts';
+
+const BRANDS_CACHE_TTL_SEC = 300;
+const CachedBrandListSchema = z.array(BrandSchema);
+const CachedBrandSelectListSchema = z.array(BrandSelectOptionSchema);
 
 export interface BrandsService {
   listPublicBrands(query: ListPublicBrandsQuery): Promise<Brand[]>;
@@ -59,41 +67,81 @@ export function createBrandsService(
   brandsRepo: BrandsRepository,
   options: {
     readonly revalidator?: RevalidateNotifier;
+    readonly cache?: ResponseCache;
     readonly auditRecorder?: AuditLogRecorder;
   } = {},
 ): BrandsService {
   const revalidator = options.revalidator ?? revalidateNotifier;
+  const cache = options.cache ?? noopCache;
   const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
 
   return {
     async listPublicBrands(query: ListPublicBrandsQuery): Promise<Brand[]> {
+      const cacheKey = query.q === undefined ? `brands:public:${query.scope ?? 'all'}` : null;
+      if (cacheKey !== null) {
+        const cached = await cache.getJson(cacheKey, CachedBrandListSchema);
+        if (cached !== null) {
+          return cached;
+        }
+      }
+      const cacheTags = ['brands'] as const;
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
+
       const rows = await brandsRepo.listPublic({
         ...(query.scope !== undefined ? { scope: query.scope } : {}),
         ...(query.q !== undefined ? { query: query.q } : {}),
       });
-      return rows.map((row) => publicView(serializeBrand(row)));
+      const result = rows.map((row) => publicView(serializeBrand(row)));
+      if (cacheKey !== null) {
+        await cache.setJson(cacheKey, result, BRANDS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      }
+      return result;
     },
 
     async selectPublicBrands(query: ListPublicBrandsQuery): Promise<BrandSelectOption[]> {
+      const cacheKey = query.q === undefined ? `brands:select:${query.scope ?? 'all'}` : null;
+      if (cacheKey !== null) {
+        const cached = await cache.getJson(cacheKey, CachedBrandSelectListSchema);
+        if (cached !== null) {
+          return cached;
+        }
+      }
+      const cacheTags = ['brands'] as const;
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
+
       const rows = await brandsRepo.listPublic({
         ...(query.scope !== undefined ? { scope: query.scope } : {}),
         ...(query.q !== undefined ? { query: query.q } : {}),
       });
-      return rows.map((row) => ({
+      const result = rows.map((row) => ({
         value: row.id,
         label: row.name,
         slug: row.slug,
         scope: normalizeScope(row.scope),
         logoUrl: row.logoUrl,
       }));
+      if (cacheKey !== null) {
+        await cache.setJson(cacheKey, result, BRANDS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      }
+      return result;
     },
 
     async getPublicBrandBySlug(slug: string): Promise<Brand> {
+      const cacheKey = `brand:detail:${slug}`;
+      const cached = await cache.getJson(cacheKey, BrandSchema);
+      if (cached !== null) {
+        return cached;
+      }
+      const cacheTags = ['brands'] as const;
+      const tagSnapshot = await cache.snapshotTags(cacheTags);
+
       const found = await brandsRepo.findActiveBySlug(slug);
       if (found === null) {
         throw new NotFoundError('Brand not found', 'BRAND_NOT_FOUND');
       }
-      return publicView(serializeBrand(found));
+      const result = publicView(serializeBrand(found));
+      await cache.setJson(cacheKey, result, BRANDS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      return result;
     },
 
     async listAdminBrands(

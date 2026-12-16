@@ -1,17 +1,23 @@
+import { z } from '@hono/zod-openapi';
 import type { CursorPage } from '@/lib/api/pagination.ts';
+import { noopCache, type ResponseCache } from '@/lib/cache/cache.ts';
 import { NotFoundError } from '@/lib/shared/errors.ts';
 import type { RegionRow } from '@/db/schema/regions.ts';
-import type {
-  NamedRegionListQuery,
-  Region,
-  RegionDetail,
-  RegionListQuery,
-  RegionSearchQuery,
+import {
+  type NamedRegionListQuery,
+  type Region,
+  type RegionDetail,
+  RegionDetailSchema,
+  type RegionListQuery,
+  RegionSchema,
+  type RegionSearchQuery,
 } from '@/modules/regions/regions.schema.ts';
 import type { RegionsRepository } from '@/types/regions.types.ts';
 
 /** Safety ceiling above the largest Kepmendagri parent (108 villages in one district). */
 const MAX_ALL_REGION_CHILDREN = 500;
+const REGIONS_CACHE_TTL_SEC = 3_600;
+const CachedRegionListSchema = z.array(RegionSchema);
 
 export interface RegionsService {
   listRegions(
@@ -38,7 +44,10 @@ function serializeRegion(row: RegionRow): Region {
   };
 }
 
-export function createRegionsService(repo: RegionsRepository): RegionsService {
+export function createRegionsService(
+  repo: RegionsRepository,
+  cache: ResponseCache = noopCache,
+): RegionsService {
   async function listRegions(
     query: RegionListQuery,
     level: number,
@@ -81,28 +90,67 @@ export function createRegionsService(repo: RegionsRepository): RegionsService {
     },
 
     async listAllProvinces(query = {}) {
+      const cacheKey = query.q === undefined ? 'regions:provinces:all' : null;
+      if (cacheKey !== null) {
+        const cached = await cache.getJson(cacheKey, CachedRegionListSchema);
+        if (cached !== null) {
+          return cached;
+        }
+      }
+      const cacheTags = ['regions'] as const;
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
+
       const rows = await repo.list({
         level: 1,
         ...(query.q !== undefined ? { q: query.q } : {}),
         limit: MAX_ALL_REGION_CHILDREN,
       });
-      return rows.map(serializeRegion);
+      const result = rows.map(serializeRegion);
+      if (cacheKey !== null) {
+        await cache.setJson(cacheKey, result, REGIONS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      }
+      return result;
     },
 
     async listAllChildren(code, query = {}) {
+      const cacheKey = query.q === undefined ? `regions:children:${code}:all` : null;
+      if (cacheKey !== null) {
+        const cached = await cache.getJson(cacheKey, CachedRegionListSchema);
+        if (cached !== null) {
+          return cached;
+        }
+      }
+      const cacheTags = ['regions'] as const;
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : undefined;
+
       const parent = await repo.findByCode(code);
       if (parent === null) throw new NotFoundError('Region not found', 'REGION_NOT_FOUND');
-      if (parent.level >= 4) return [];
-      const rows = await repo.list({
-        level: parent.level + 1,
-        parentCode: code,
-        ...(query.q !== undefined ? { q: query.q } : {}),
-        limit: MAX_ALL_REGION_CHILDREN,
-      });
-      return rows.map(serializeRegion);
+      const result =
+        parent.level >= 4
+          ? []
+          : (
+              await repo.list({
+                level: parent.level + 1,
+                parentCode: code,
+                ...(query.q !== undefined ? { q: query.q } : {}),
+                limit: MAX_ALL_REGION_CHILDREN,
+              })
+            ).map(serializeRegion);
+      if (cacheKey !== null) {
+        await cache.setJson(cacheKey, result, REGIONS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      }
+      return result;
     },
 
     async getRegion(code) {
+      const cacheKey = `regions:detail:${code}`;
+      const cached = await cache.getJson(cacheKey, RegionDetailSchema);
+      if (cached !== null) {
+        return cached;
+      }
+      const cacheTags = ['regions'] as const;
+      const tagSnapshot = await cache.snapshotTags(cacheTags);
+
       const row = await repo.findByCode(code);
       if (row === null) throw new NotFoundError('Region not found', 'REGION_NOT_FOUND');
       const segments = code.split('.');
@@ -112,7 +160,9 @@ export function createRegionsService(repo: RegionsRepository): RegionsService {
       const ancestors = [...(await repo.findByCodes(ancestorCodes))]
         .sort((a, b) => a.code.localeCompare(b.code))
         .map(serializeRegion);
-      return { ...serializeRegion(row), ancestors };
+      const result = { ...serializeRegion(row), ancestors };
+      await cache.setJson(cacheKey, result, REGIONS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      return result;
     },
 
     async searchRegions(query) {
