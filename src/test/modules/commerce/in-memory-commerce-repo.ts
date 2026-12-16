@@ -112,6 +112,23 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
     }
   }
 
+  function hasActiveAttempt(order: OrderRow, now: Date): boolean {
+    return (
+      order.paymentAttemptExpiresAt !== null &&
+      order.paymentAttemptExpiresAt.getTime() > now.getTime()
+    );
+  }
+
+  function isOverdue(order: OrderRow, now: Date, orphanOrderTtlMs: number): boolean {
+    if (order.status !== 'pending_payment') return false;
+    if (hasActiveAttempt(order, now)) return false;
+    const pending = [...state.payments.values()].filter(
+      (p) => p.orderId === order.id && p.status === 'pending',
+    );
+    if (pending.some((p) => p.expiresAt.getTime() > now.getTime())) return false;
+    return pending.length > 0 || order.updatedAt.getTime() <= now.getTime() - orphanOrderTtlMs;
+  }
+
   function releaseStock(orderId: string): void {
     const items = state.orderItems.get(orderId) ?? [];
     for (const item of items) {
@@ -363,6 +380,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         pickupNotes: null,
         shippedAt: null,
         completedAt: null,
+        paymentAttemptExpiresAt: null,
         ...nextOrder,
         createdAt: nextOrder.createdAt ?? now,
         updatedAt: nextOrder.updatedAt ?? now,
@@ -428,6 +446,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         pickupNotes: null,
         shippedAt: null,
         completedAt: null,
+        paymentAttemptExpiresAt: null,
         ...nextOrder,
         createdAt: nextOrder.createdAt ?? now,
         updatedAt: nextOrder.updatedAt ?? now,
@@ -477,7 +496,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       return [...state.payments.values()].reverse().find((p) => p.orderId === orderId) ?? null;
     },
 
-    async preparePaymentRetry(orderId, now) {
+    async preparePaymentRetry(orderId, now, attemptExpiresAt) {
       const order = state.orders.get(orderId);
       if (order === undefined) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
       if (order.status !== 'pending_payment') {
@@ -493,6 +512,10 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       if (activePending !== null) {
         return { activePending, priorCount: existingPayments.length };
       }
+      if (hasActiveAttempt(order, now)) {
+        throw new ConflictError('Payment in progress', 'PAYMENT_ATTEMPT_IN_PROGRESS');
+      }
+      state.orders.set(orderId, { ...order, paymentAttemptExpiresAt: attemptExpiresAt });
       for (const p of existingPayments) {
         if (p.status === 'pending') {
           state.payments.set(p.id, { ...p, status: 'expired', updatedAt: now });
@@ -501,11 +524,18 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       return { activePending: null, priorCount: existingPayments.length };
     },
 
+    async releasePaymentAttempt(orderId, attemptExpiresAt) {
+      const order = state.orders.get(orderId);
+      if (order?.paymentAttemptExpiresAt?.getTime() === attemptExpiresAt.getTime()) {
+        state.orders.set(orderId, { ...order, paymentAttemptExpiresAt: null });
+      }
+    },
+
     async applyPaymentWebhook(params: ApplyPaymentWebhookParams) {
       const payment = [...state.payments.values()].find(
         (p) => p.externalInvoiceId === params.externalInvoiceId,
       );
-      if (payment === undefined) return {};
+      if (payment === undefined) return { unknownInvoice: true };
       if (payment.status === 'paid' || payment.status === params.targetStatus) return {};
 
       state.payments.set(payment.id, {
@@ -589,6 +619,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         status: totalIdr === 0 ? 'paid' : 'pending_payment',
         stockReserved: true,
         adminQuoteNotes: params.notes,
+        paymentAttemptExpiresAt: params.paymentAttemptExpiresAt,
         updatedAt: params.now,
       };
       state.orders.set(existing.id, updated);
@@ -643,22 +674,24 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       return updated;
     },
 
-    async expireOverdueOrders(now, orphanOrderTtlMs, batchLimit = 50) {
-      const orphanCutoffMs = now.getTime() - orphanOrderTtlMs;
+    async listOverdueOrders(now, orphanOrderTtlMs, batchLimit) {
+      return [...state.orders.values()]
+        .filter((order) => isOverdue(order, now, orphanOrderTtlMs))
+        .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime() || (a.id > b.id ? 1 : -1))
+        .slice(0, batchLimit)
+        .map((order) => ({
+          orderId: order.id,
+          invoices: [...state.payments.values()]
+            .filter((p) => p.orderId === order.id && p.status !== 'paid')
+            .map(({ provider, externalInvoiceId }) => ({ provider, externalInvoiceId })),
+        }));
+    },
+
+    async expireOverdueOrders(now, orphanOrderTtlMs, orderIds) {
       let expiredCount = 0;
       for (const order of state.orders.values()) {
-        if (expiredCount >= batchLimit) break;
-        if (order.status !== 'pending_payment') continue;
+        if (!orderIds.includes(order.id) || !isOverdue(order, now, orphanOrderTtlMs)) continue;
         const orderPayments = [...state.payments.values()].filter((p) => p.orderId === order.id);
-        const hasExpiredPending = orderPayments.some(
-          (p) => p.status === 'pending' && p.expiresAt.getTime() <= now.getTime(),
-        );
-        const hasUnexpiredPending = orderPayments.some(
-          (p) => p.status === 'pending' && p.expiresAt.getTime() > now.getTime(),
-        );
-        if (hasUnexpiredPending) continue;
-        const isOrphanExpired = order.updatedAt.getTime() <= orphanCutoffMs;
-        if (!hasExpiredPending && !isOrphanExpired) continue;
 
         if (order.stockReserved) releaseStock(order.id);
         releaseVouchers(order.id, now);

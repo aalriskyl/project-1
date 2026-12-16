@@ -12,6 +12,7 @@ const DEFAULT_IGNORED_KEYS = new Set([
   'tokenVersion',
   'updatedBy',
   'createdBy',
+  'paymentAttemptExpiresAt',
 ]);
 
 const SENSITIVE_KEY_PATTERN = /(password|secret|token|googlesub|apikey|credential|privatekey)/i;

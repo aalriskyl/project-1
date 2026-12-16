@@ -316,6 +316,13 @@
       "when": 1797309375895,
       "tag": "0044_add_actor_tracking_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797391790080,
+      "tag": "0045_add_payment_attempt_lease",
+      "breakpoints": true
     }
   ]
 }

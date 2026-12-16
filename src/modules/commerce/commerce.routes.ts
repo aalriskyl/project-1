@@ -312,6 +312,8 @@ export function createPublicCommerceRoutes(
     path: '/orders/{id}/retry-payment',
     tags: ['Commerce'],
     summary: 'Retry payment for pending order',
+    description:
+      'Returns 409 `PAYMENT_ATTEMPT_IN_PROGRESS` while another request is already creating the invoice; retry after a short delay.',
     security: [{ BearerAuth: [] }],
     request: { params: z.object({ id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }) }) },
     responses: {
@@ -808,6 +810,8 @@ export function createCommerceWebhookRoutes(
     path: '/webhooks/payments',
     tags: ['Commerce'],
     summary: 'Payment webhook',
+    description:
+      'Gateway callback. Paper.id authenticates with the `X-Paper-Webhook-Token` header or a `?token=` query parameter. Returns 503 when the gateway cannot confirm the payment, so the callback should be retried.',
     request: { body: { required: true, content: { 'application/json': { schema: z.unknown() } } } },
     responses: {
       200: { description: 'Acknowledged' },

@@ -7,6 +7,7 @@ import {
   buildDateRangeConditions,
   buildDescCursorCondition,
   buildStatusFilterConditions,
+  coalesceTimestamp,
   isUniqueViolation,
 } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
@@ -521,14 +522,14 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
                 ? {
                     isPublished: patch.isPublished,
                     ...(patch.isPublished
-                      ? { publishedAt: sql`coalesce(${articles.publishedAt}, ${now})` }
+                      ? { publishedAt: coalesceTimestamp(articles.publishedAt, now) }
                       : {}),
                   }
                 : {}),
               ...(patch.isActive !== undefined
                 ? {
                     isActive: patch.isActive,
-                    deletedAt: patch.isActive ? null : sql`coalesce(${articles.deletedAt}, ${now})`,
+                    deletedAt: patch.isActive ? null : coalesceTimestamp(articles.deletedAt, now),
                   }
                 : {}),
               ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
@@ -566,7 +567,7 @@ export function createArticlesRepository(db: Database): ArticlesRepository {
           .update(articles)
           .set({
             isActive: false,
-            deletedAt: sql`coalesce(${articles.deletedAt}, ${now})`,
+            deletedAt: coalesceTimestamp(articles.deletedAt, now),
             ...(updatedBy !== undefined ? { updatedBy } : {}),
             updatedAt: now,
           })

@@ -229,6 +229,7 @@ describe('CommerceService', () => {
         }
         return mock.createInvoice(input);
       },
+      getInvoiceStatus: mock.getInvoiceStatus,
       verifyWebhook: mock.verifyWebhook,
       mapStatus: mock.mapStatus,
     };
@@ -250,6 +251,7 @@ describe('CommerceService', () => {
       createInvoice: async () => {
         throw new Error('unreachable');
       },
+      getInvoiceStatus: async () => null,
       verifyWebhook: async () => null,
       mapStatus: () => 'pending',
     };

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizePem } from '@/db/ssl.ts';
 
 const DEV_DEFAULT_CORS_ORIGIN = 'http://localhost:3000';
 
@@ -84,8 +85,9 @@ const EnvSchema = z
       .refine((v) => /^rediss?:\/\//.test(v))
       .optional(),
     // Explicit choice required in production: 'socket' uses the peer address only,
-    // 'trusted-proxy' reads forwarded headers from the listed proxies.
-    CLIENT_IP_SOURCE: z.enum(['socket', 'trusted-proxy']).optional(),
+    // 'trusted-proxy' reads forwarded headers from the listed proxies, and 'railway'
+    // reads the X-Real-IP header set by Railway's edge (which has no fixed proxy IPs).
+    CLIENT_IP_SOURCE: z.enum(['socket', 'trusted-proxy', 'railway']).optional(),
     TRUSTED_PROXY_IPS: z
       .string()
       .default('')
@@ -99,6 +101,14 @@ const EnvSchema = z
 
     DATABASE_URL: PostgresUrlSchema,
     DIRECT_URL: PostgresUrlSchema.optional(),
+    DATABASE_CA_CERT: z
+      .string()
+      .transform(normalizePem)
+      .refine(
+        (pem) => pem.startsWith('-----BEGIN CERTIFICATE-----'),
+        'DATABASE_CA_CERT must be a PEM certificate',
+      )
+      .optional(),
     DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(3),
     EXPECTED_MAX_REPLICAS: z.coerce.number().int().min(1).max(100).optional(),
     DB_IDLE_TIMEOUT_SEC: z.coerce.number().int().positive().default(20),
@@ -340,7 +350,8 @@ const EnvSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['CLIENT_IP_SOURCE'],
-        message: 'CLIENT_IP_SOURCE must be set explicitly in production (socket or trusted-proxy)',
+        message:
+          'CLIENT_IP_SOURCE must be set explicitly in production (socket, trusted-proxy or railway)',
       });
     if (
       value.EXPECTED_MAX_REPLICAS !== undefined &&
@@ -429,7 +440,9 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): Env {
  * TRUSTED_PROXY_IPS; production must make the choice explicitly.
  */
 export function resolveTrustedProxyIps(environment: Env): readonly string[] {
-  return environment.CLIENT_IP_SOURCE === 'socket' ? [] : environment.TRUSTED_PROXY_IPS;
+  return environment.CLIENT_IP_SOURCE === 'socket' || environment.CLIENT_IP_SOURCE === 'railway'
+    ? []
+    : environment.TRUSTED_PROXY_IPS;
 }
 
 /** Absolute origin of the public website, used for canonical and JSON-LD URLs. */

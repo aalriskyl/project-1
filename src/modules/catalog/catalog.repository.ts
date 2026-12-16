@@ -21,6 +21,7 @@ import {
   activeRecordConditions,
   buildDescCursorCondition,
   buildStatusFilterConditions,
+  coalesceTimestamp,
   isUniqueViolation,
 } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
@@ -523,9 +524,7 @@ export function createCatalogRepository(db: Database): CatalogRepository {
               ...(patch.isActive !== undefined
                 ? {
                     isActive: patch.isActive,
-                    deletedAt: patch.isActive
-                      ? null
-                      : sql`coalesce(${categories.deletedAt}, ${now})`,
+                    deletedAt: patch.isActive ? null : coalesceTimestamp(categories.deletedAt, now),
                   }
                 : {}),
               ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),

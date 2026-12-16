@@ -119,6 +119,12 @@ export const orders = pgTable(
     adminQuoteNotes: text('admin_quote_notes'),
     stockReserved: boolean('stock_reserved').notNull().default(false),
     idempotencyKey: varchar('idempotency_key', { length: 128 }).notNull(),
+    // Cross-replica lease held while a gateway invoice is being created for this order.
+    paymentAttemptExpiresAt: timestamp('payment_attempt_expires_at', {
+      withTimezone: true,
+      precision: 3,
+      mode: 'date',
+    }),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3, mode: 'date' })
       .notNull()
       .defaultNow(),

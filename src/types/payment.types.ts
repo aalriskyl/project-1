@@ -57,7 +57,16 @@ export type PaymentWebhookEvent =
 export interface PaymentProvider {
   readonly name: string;
   createInvoice(input: CreateInvoiceInput): Promise<CreateInvoiceResult>;
-  /** Returns null when the signature/token is invalid, unverified, or the payload is malformed. */
+  /**
+   * Reads the authoritative invoice status from the gateway. Returns null when the gateway
+   * confirms the invoice does not exist; throws `ServiceUnavailableError` when the status
+   * cannot be determined, so callers never mistake an outage for an unpaid invoice.
+   */
+  getInvoiceStatus(externalInvoiceId: string): Promise<PaymentStatus | null>;
+  /**
+   * Returns null when the signature/token is invalid, unverified, or the payload is malformed.
+   * Throws `ServiceUnavailableError` when the gateway is unreachable so the sender retries.
+   */
   verifyWebhook(
     headers: Headers,
     rawBody: string,

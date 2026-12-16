@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
+import { withCertificateVerification } from '@/db/ssl.ts';
 
 function resolveMigrationSsl(databaseUrl: string, nodeEnv: string): 'require' | false {
   try {
@@ -51,7 +52,11 @@ const nodeEnv = process.env['NODE_ENV'] ?? 'development';
 const sql = postgres(connectionUrl, {
   max: 1,
   connect_timeout: 15,
-  ssl: resolveMigrationSsl(connectionUrl, nodeEnv),
+  ssl: withCertificateVerification(
+    resolveMigrationSsl(connectionUrl, nodeEnv),
+    connectionUrl,
+    process.env['DATABASE_CA_CERT'],
+  ),
   onnotice: false,
   connection: {
     lock_timeout: 10_000,

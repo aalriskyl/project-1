@@ -9,6 +9,7 @@ import {
   buildDateRangeConditions,
   buildDescCursorCondition,
   buildStatusFilterConditions,
+  coalesceTimestamp,
   isUniqueViolation,
 } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
@@ -691,7 +692,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
                       : {}),
                     deletedAt: patch.isActive
                       ? null
-                      : sql`coalesce(${productReviews.deletedAt}, ${now})`,
+                      : coalesceTimestamp(productReviews.deletedAt, now),
                   }
                 : {}),
             })
@@ -734,7 +735,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             sql`, `,
           );
           await tx.execute(
-            sql`update ${products} as p set rating_avg = v.rating_avg, review_count = v.review_count, updated_at = ${now} from (values ${valuesSql}) as v(id, rating_avg, review_count) where p.id = v.id`,
+            sql`update ${products} as p set rating_avg = v.rating_avg, review_count = v.review_count, updated_at = ${now.toISOString()}::timestamptz from (values ${valuesSql}) as v(id, rating_avg, review_count) where p.id = v.id`,
           );
 
           return {

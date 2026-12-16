@@ -24,6 +24,7 @@ import {
   buildDateRangeConditions,
   buildDescCursorCondition,
   buildStatusFilterConditions,
+  coalesceTimestamp,
   extractPostgresError,
 } from '@/lib/shared/db-helpers.ts';
 import { ConflictError, NotFoundError } from '@/lib/shared/errors.ts';
@@ -871,7 +872,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
               ...(patch.isActive !== undefined
                 ? {
                     isActive: patch.isActive,
-                    deletedAt: patch.isActive ? null : sql`coalesce(${products.deletedAt}, ${now})`,
+                    deletedAt: patch.isActive ? null : coalesceTimestamp(products.deletedAt, now),
                   }
                 : {}),
               ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
@@ -933,7 +934,7 @@ export function createProductsRepository(db: Database): ProductsRepository {
           .update(products)
           .set({
             isActive: false,
-            deletedAt: sql`coalesce(${products.deletedAt}, ${now})`,
+            deletedAt: coalesceTimestamp(products.deletedAt, now),
             ...(updatedBy !== undefined ? { updatedBy } : {}),
             updatedAt: now,
           })

@@ -17,6 +17,7 @@ import {
   ErrorResponseSchema,
   ServiceUnavailableError,
 } from '@/lib/shared/errors.ts';
+import { createReadinessCheck } from '@/lib/api/readiness.ts';
 import { checkRedisReadiness } from '@/lib/integrations/redis.ts';
 import { createSuccessEnvelopeSchema, ok } from '@/lib/api/response.ts';
 import {
@@ -122,14 +123,14 @@ const readyRoute = createRoute({
   method: 'get',
   path: '/ready',
   tags: ['System'],
-  summary: 'Readiness probe (verifies database and cache connectivity)',
+  summary: 'Readiness probe (verifies database connectivity)',
   responses: {
     200: {
-      description: 'Service, database and cache are ready',
+      description: 'Service and database are ready (a Redis outage only degrades the service)',
       content: { 'application/json': { schema: HealthResponseSchema } },
     },
     503: {
-      description: 'Database or cache is unreachable',
+      description: 'Database is unreachable',
       content: { 'application/json': { schema: ErrorResponseSchema } },
     },
   },
@@ -298,10 +299,10 @@ export function createApp(deps: AppDependencies = {}) {
     });
   const checkReadiness =
     deps.checkReadiness ??
-    (async () => {
-      const [dbOk, redisOk] = await Promise.all([checkDbReadiness(db), checkRedisReadiness()]);
-      return dbOk && redisOk;
-    });
+    createReadinessCheck(
+      () => checkDbReadiness(db),
+      () => checkRedisReadiness(),
+    );
   const windowMs = deps.rateLimitWindowMs ?? env.RATE_LIMIT_WINDOW_MS;
   const rateLimitStore = deps.rateLimitStore ?? redisRateLimitStore;
 
@@ -474,7 +475,7 @@ export function createApp(deps: AppDependencies = {}) {
       const ready = await checkReadiness();
       if (!ready) {
         throw new ServiceUnavailableError(
-          'Service dependency (database or cache) is unreachable',
+          'Service dependency (database) is unreachable',
           'SERVICE_UNAVAILABLE',
         );
       }

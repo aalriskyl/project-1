@@ -36,6 +36,147 @@
   ],
   "item": [
     {
+      "name": "Audit Logs",
+      "item": [
+        {
+          "name": "List Audit Logs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns paginated audit logs', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0 && json.data[0].id) {",
+                  "    pm.environment.set('auditLogId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/audit-logs?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Items per page (1..100, default 20)"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (mutually exclusive with cursor)",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "Opaque cursor from previous page meta.nextCursor",
+                  "disabled": true
+                },
+                {
+                  "key": "resource",
+                  "value": "products",
+                  "description": "Filter by resource module (products, categories, brands, articles, clients, reviews, inquiries, orders, shipping_zones, warranties, vouchers, users)",
+                  "disabled": true
+                },
+                {
+                  "key": "resourceId",
+                  "value": "{{productId}}",
+                  "description": "Filter by target entity UUID",
+                  "disabled": true
+                },
+                {
+                  "key": "action",
+                  "value": "update",
+                  "description": "Filter by action (create, update, delete, bulk_update, bulk_delete, replace_spareparts, moderate, approve_quote, update_status, cancel, void)",
+                  "disabled": true
+                },
+                {
+                  "key": "actorId",
+                  "value": "",
+                  "description": "Filter by admin actor UUID",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Search across resourceLabel, actorEmail, actorName, and requestId",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List append-only admin CRUD activity logs with actor info, field-level diffs, and filters (supports cursor and page pagination)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Audit Log By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns audit log detail', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/audit-logs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "audit-logs",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{auditLogId}}",
+                  "description": "Audit log entry UUIDv7 (auto-populated by List Audit Logs)"
+                }
+              ]
+            },
+            "description": "Retrieve a single admin CRUD audit log entry by UUID."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "System",
       "description": "Liveness, database-and-cache readiness, and OpenAPI specification endpoints.",
       "auth": {
@@ -1068,8 +1209,16 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 204 No Content', () => {",
-                  "  pm.response.to.have.status(204);",
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns fresh session tokens so the current device stays logged in', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.tokens.accessToken).to.be.a('string');",
+                  "  pm.expect(json.data.tokens.refreshToken).to.be.a('string');",
+                  "  pm.environment.set('accessToken', json.data.tokens.accessToken);",
+                  "  pm.environment.set('refreshToken', json.data.tokens.refreshToken);",
                   "});"
                 ]
               }
@@ -3279,6 +3428,12 @@
                   "value": "20"
                 },
                 {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (mutually exclusive with cursor)",
+                  "disabled": true
+                },
+                {
                   "key": "q",
                   "value": "oil filter",
                   "description": "Optional fuzzy search query over compatible spare parts",
@@ -3502,7 +3657,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"categoryId\": \"{{categoryId}}\",\n  \"brandSlug\": \"perkins\",\n  \"name\": \"Genset 30 kVA Silent Diesel Tsuzumi TPG30\",\n  \"sku\": \"TPG30-SILENT\",\n  \"metaTitle\": \"Genset 30 kVA Silent Perkins Tsuzumi TPG30 | Harga & Spesifikasi\",\n  \"focusKeyword\": \"genset 30 kva silent perkins\",\n  \"noIndex\": false,\n  \"ogImageUrl\": \"{{uploadedPublicUrl}}\",\n  \"priceIdr\": 177500000,\n  \"requiresQuote\": true,\n  \"stock\": 2,\n  \"isFeatured\": true,\n  \"weightKg\": 920.5,\n  \"media\": [\n    {\n      \"type\": \"image\",\n      \"url\": \"{{uploadedPublicUrl}}\",\n      \"altText\": \"Genset 30 kVA Silent Tsuzumi TPG30\"\n    }\n  ],\n  \"specs\": {\n    \"rated_power_kva\": 30,\n    \"voltage\": \"220/380V\"\n  },\n  \"customSpecs\": [\n    {\n      \"label\": \"Alternator\",\n      \"value\": \"Stamford UCI224D\"\n    },\n    {\n      \"label\": \"Noise Level\",\n      \"value\": \"68\",\n      \"unit\": \"dB @ 7m\"\n    }\n  ]\n}",
+              "raw": "{\n  \"categoryId\": \"{{categoryId}}\",\n  \"brandSlug\": \"perkins\",\n  \"productType\": \"equipment\",\n  \"name\": \"Genset 30 kVA Silent Diesel Tsuzumi TPG30\",\n  \"sku\": \"TPG30-SILENT\",\n  \"metaTitle\": \"Genset 30 kVA Silent Perkins Tsuzumi TPG30 | Harga & Spesifikasi\",\n  \"focusKeyword\": \"genset 30 kva silent perkins\",\n  \"noIndex\": false,\n  \"ogImageUrl\": \"{{uploadedPublicUrl}}\",\n  \"priceIdr\": 177500000,\n  \"requiresQuote\": true,\n  \"stock\": 2,\n  \"isFeatured\": true,\n  \"weightKg\": 920.5,\n  \"brochureUrl\": \"https://example.com/brochures/genset-tpg30.pdf\",\n  \"media\": [\n    {\n      \"type\": \"image\",\n      \"url\": \"{{uploadedPublicUrl}}\",\n      \"altText\": \"Genset 30 kVA Silent Tsuzumi TPG30\"\n    }\n  ],\n  \"specs\": {\n    \"rated_power_kva\": 30,\n    \"voltage\": \"220/380V\"\n  },\n  \"customSpecs\": [\n    {\n      \"label\": \"Alternator\",\n      \"value\": \"Stamford UCI224D\"\n    },\n    {\n      \"label\": \"Noise Level\",\n      \"value\": \"68\",\n      \"unit\": \"dB @ 7m\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3519,7 +3674,8 @@
                 "admin",
                 "products"
               ]
-            }
+            },
+            "description": "Create a product. Set productType to \"equipment\" (default) or \"sparepart\"."
           },
           "response": []
         },
@@ -3554,7 +3710,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"stock\": 5,\n  \"isFeatured\": true,\n  \"focusKeyword\": \"genset 30 kva silent perkins\",\n  \"noIndex\": false,\n  \"status\": \"active\",\n  \"customSpecs\": [\n    {\n      \"label\": \"Alternator\",\n      \"value\": \"Stamford UCI224D\"\n    },\n    {\n      \"label\": \"Control Panel\",\n      \"value\": \"DeepSea DSE4520\"\n    }\n  ]\n}",
+              "raw": "{\n  \"productType\": \"equipment\",\n  \"stock\": 5,\n  \"isFeatured\": true,\n  \"focusKeyword\": \"genset 30 kva silent perkins\",\n  \"noIndex\": false,\n  \"status\": \"active\",\n  \"brochureUrl\": \"https://example.com/brochures/genset-tpg30-v2.pdf\",\n  \"customSpecs\": [\n    {\n      \"label\": \"Alternator\",\n      \"value\": \"Stamford UCI224D\"\n    },\n    {\n      \"label\": \"Control Panel\",\n      \"value\": \"DeepSea DSE4520\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3716,7 +3872,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"ids\": [\"{{productId}}\"],\n  \"data\": {\n    \"isFeatured\": true\n  }\n}",
+              "raw": "{\n  \"ids\": [\"{{productId}}\"],\n  \"data\": {\n    \"productType\": \"equipment\",\n    \"isFeatured\": true\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3735,7 +3891,7 @@
                 "bulk"
               ]
             },
-            "description": "Atomically update shared fields (status, categoryId, brandSlug, productType, isFeatured, requiresQuote) on up to 100 products."
+            "description": "Atomically update shared fields (status, categoryId, brandSlug, productType, isFeatured, requiresQuote, brochureUrl) via { ids, data }, OR set per-product brochure links via { items: [{ id, brochureUrl }] } on up to 100 products."
           },
           "response": []
         },
@@ -3845,6 +4001,18 @@
                 {
                   "key": "limit",
                   "value": "10"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (mutually exclusive with cursor)",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "Opaque cursor from previous page meta.nextCursor",
+                  "disabled": true
                 },
                 {
                   "key": "rating",
@@ -5524,7 +5692,9 @@
                   "  const json = pm.response.json();",
                   "  pm.expect(json.data.status).to.eql('new');",
                   "  pm.expect(json.data.id).to.be.a('string');",
+                  "  pm.expect(json.data.inquiryNumber).to.match(/^PEN-\\d{8}-\\d{4}$/);",
                   "  pm.environment.set('inquiryId', json.data.id);",
+                  "  pm.environment.set('inquiryNumber', json.data.inquiryNumber);",
                   "});"
                 ]
               }
@@ -5550,7 +5720,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"name\": \"Andi Saputra\",\n  \"email\": \"andi@example.com\",\n  \"phone\": \"+628123456789\",\n  \"message\": \"Saya ingin penawaran harga genset 30 kVA untuk proyek industri.\"\n}",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"name\": \"Andi Saputra\",\n  \"email\": \"andi@example.com\",\n  \"phone\": \"+628123456789\",\n  \"pic\": {\n    \"salesName\": \"Andi\",\n    \"location\": \"jakarta\"\n  },\n  \"message\": \"Saya ingin penawaran harga genset 30 kVA untuk proyek industri.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5564,6 +5734,67 @@
               ],
               "path": [
                 "v1",
+                "inquiries"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Admin Create Inquiry",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Returns admin-created inquiry with PEN-[SALESNAME]-[DDMMYYYY]-[4NUMBER]', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "  pm.expect(json.data.pic.salesName).to.be.a('string');",
+                  "  pm.expect(json.data.inquiryNumber).to.match(/^PEN-[A-Z0-9]+-\\d{8}-\\d{4}$/);",
+                  "  pm.environment.set('inquiryId', json.data.id);",
+                  "  pm.environment.set('inquiryNumber', json.data.inquiryNumber);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text",
+                "description": "Optional retry key"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"name\": \"PT Konstruksi Jaya\",\n  \"email\": \"procurement@konstruksi.co.id\",\n  \"phone\": \"+6281234567890\",\n  \"pic\": {\n    \"salesName\": \"Andi\",\n    \"location\": \"jakarta\"\n  },\n  \"message\": \"Penawaran resmi genset 30 kVA dibuat langsung oleh tim sales.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/inquiries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
                 "inquiries"
               ]
             }
@@ -5622,6 +5853,18 @@
                   "key": "status",
                   "value": "new",
                   "description": "Filter by new, contacted or closed",
+                  "disabled": true
+                },
+                {
+                  "key": "location",
+                  "value": "jakarta",
+                  "description": "Filter by PIC branch location (tangerang, jakarta, makassar, surabaya, bekasi)",
+                  "disabled": true
+                },
+                {
+                  "key": "salesName",
+                  "value": "Andi",
+                  "description": "Filter by PIC salesperson name (case-insensitive substring match)",
                   "disabled": true
                 },
                 {
@@ -5729,7 +5972,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"contacted\"\n}",
+              "raw": "{\n  \"status\": \"contacted\",\n  \"pic\": {\n    \"salesName\": \"Dewi\",\n    \"location\": \"surabaya\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6336,6 +6579,12 @@
                   "key": "limit",
                   "value": "20",
                   "description": "Items per page (1..100, default 20)"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (mutually exclusive with cursor)",
+                  "disabled": true
                 },
                 {
                   "key": "status",
@@ -7547,6 +7796,12 @@
                   "description": "Items per page (1..100, default 20)"
                 },
                 {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (mutually exclusive with cursor)",
+                  "disabled": true
+                },
+                {
                   "key": "cursor",
                   "value": "",
                   "description": "Opaque cursor from previous page meta.nextCursor",
@@ -7732,6 +7987,18 @@
                   "key": "limit",
                   "value": "20",
                   "description": "Items per page (1..100, default 20)"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Optional 1-based page number (mutually exclusive with cursor)",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "Opaque cursor from previous page meta.nextCursor",
+                  "disabled": true
                 },
                 {
                   "key": "userId",
@@ -8633,6 +8900,48 @@
           "response": []
         },
         {
+          "name": "Get Site Structured Data",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns Organization and WebSite JSON-LD graph', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data['@context']).to.eql('https://schema.org');",
+                  "  pm.expect(json.data['@graph']).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/seo/site",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "seo",
+                "site"
+              ]
+            },
+            "description": "Homepage schema.org @graph with Organization and WebSite SearchAction for Google Sitelinks Search Box."
+          },
+          "response": []
+        },
+        {
           "name": "Get Permanent Slug Redirect",
           "event": [
             {
@@ -8679,6 +8988,71 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Check SEO Conflicts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns SEO conflict summary', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.hasConflicts).to.be.a('boolean');",
+                  "  pm.expect(json.data.conflicts).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/admin/seo/conflicts?focusKeyword=genset-30-kva-silent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "admin",
+                "seo",
+                "conflicts"
+              ],
+              "query": [
+                {
+                  "key": "focusKeyword",
+                  "value": "genset-30-kva-silent",
+                  "description": "Optional focus keyword to check (case- and whitespace-insensitive)"
+                },
+                {
+                  "key": "metaTitle",
+                  "value": "Genset 30 kVA Silent Perkins | Tsuzumi Japan",
+                  "description": "Optional meta title to check",
+                  "disabled": true
+                },
+                {
+                  "key": "excludeType",
+                  "value": "product",
+                  "description": "Entity type being edited (product, category, or article)",
+                  "disabled": true
+                },
+                {
+                  "key": "excludeId",
+                  "value": "{{productId}}",
+                  "description": "UUIDv7 of the entity being edited (required when excludeType is set)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Check whether a focusKeyword or metaTitle is already used by an active, indexable product, category, or published article. Pass excludeType and excludeId when editing an existing item so it does not flag itself."
           },
           "response": []
         }

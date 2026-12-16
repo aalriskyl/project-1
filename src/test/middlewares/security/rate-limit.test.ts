@@ -44,6 +44,30 @@ describe('Rate-limit client identity', () => {
     });
     expect((await app.request('/', {}, { clientIp: '203.0.113.2' })).status).toBe(200);
   });
+  test('railway mode limits each X-Real-IP client separately behind one shared proxy', async () => {
+    const app = new Hono<AppEnv>();
+    app.use(
+      '*',
+      createRateLimiter({
+        max: 1,
+        windowMs: 60_000,
+        keyPrefix: 'railway',
+        clientIpSource: 'railway',
+      }),
+    );
+    app.get('/', (c) => c.text('ok'));
+    app.onError(errorHandler);
+    const statusFor = async (headers: Record<string, string>) =>
+      (await app.request('/', { headers }, { clientIp: '100.64.0.2' })).status;
+
+    expect(await statusFor({ 'X-Real-IP': '203.0.113.1' })).toBe(200);
+    expect(await statusFor({ 'X-Real-IP': '203.0.113.2' })).toBe(200);
+    // X-Forwarded-For must not let a client pick a new bucket.
+    expect(await statusFor({ 'X-Real-IP': '203.0.113.1', 'X-Forwarded-For': '9.9.9.9' })).toBe(429);
+    // Missing or malformed values share the proxy's bucket instead of creating new ones.
+    expect(await statusFor({ 'X-Real-IP': 'not-an-ip' })).toBe(200);
+    expect(await statusFor({})).toBe(429);
+  });
   test('ignores X-Real-IP even from a configured proxy', async () => {
     const app = setup(['127.0.0.1']);
     expect(

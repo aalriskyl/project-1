@@ -1,14 +1,16 @@
 import { app } from '@/app.ts';
 import { env, isMailDeliveryConfigured } from '@/config/env.ts';
-import { closeDb, db } from '@/db/client.ts';
+import { closeDb, db, isDbCertificateVerified } from '@/db/client.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import { closeRedis } from '@/lib/integrations/redis.ts';
 import { drainRevalidateRequests } from '@/lib/integrations/revalidate.ts';
 import { startMaintenanceWorker } from '@/lib/integrations/maintenance-worker.ts';
 import { startMailWorker } from '@/lib/integrations/mail-worker.ts';
 import { mailProvider } from '@/lib/integrations/mailer.ts';
+import { paymentProvider } from '@/lib/integrations/payment/index.ts';
 import { createAuthRepository } from '@/modules/auth/auth.repository.ts';
 import { createCommerceRepository } from '@/modules/commerce/commerce.repository.ts';
+import { createCommerceService } from '@/modules/commerce/commerce.service.ts';
 import { createNotificationsRepository } from '@/modules/notifications/notifications.repository.ts';
 import { createNotificationsService } from '@/modules/notifications/notifications.service.ts';
 
@@ -26,9 +28,21 @@ const server = Bun.serve({
   },
 });
 
+if (env.NODE_ENV === 'production' && !isDbCertificateVerified) {
+  logger.warn('database TLS certificate is not verified; set DATABASE_CA_CERT');
+}
+
 const notificationsRepo = createNotificationsRepository(db);
 const authRepo = createAuthRepository(db);
-const commerceRepo = createCommerceRepository(db);
+const commerceService = createCommerceService({
+  repo: createCommerceRepository(db),
+  paymentProvider,
+  enqueueMail: (delivery) => notificationsRepo.enqueue(delivery),
+  ...(env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined
+    ? { mailEncryptionKey: env.MAIL_OUTBOX_ENCRYPTION_KEY }
+    : {}),
+  appPublicUrl: env.APP_PUBLIC_URL,
+});
 
 const stopMailWorker =
   env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined && isMailDeliveryConfigured(env)
@@ -44,7 +58,6 @@ const stopMailWorker =
     : async (): Promise<void> => {};
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
-const ORDER_EXPIRY_TTL_MS = 24 * 60 * 60 * 1_000;
 const ORDER_EXPIRY_SWEEP_INTERVAL_MS = 5 * 60 * 1_000;
 const PRUNE_BATCH_SIZE = 500;
 const ORDER_EXPIRY_BATCH_SIZE = 50;
@@ -54,11 +67,7 @@ const stopOrderExpiryWorker = startMaintenanceWorker(
   async () => {
     let totalExpired = 0;
     for (let i = 0; i < MAX_PRUNE_BATCHES_PER_SWEEP; i += 1) {
-      const expired = await commerceRepo.expireOverdueOrders(
-        new Date(),
-        ORDER_EXPIRY_TTL_MS,
-        ORDER_EXPIRY_BATCH_SIZE,
-      );
+      const expired = await commerceService.expireOverdueOrders(ORDER_EXPIRY_BATCH_SIZE);
       totalExpired += expired;
       if (expired < ORDER_EXPIRY_BATCH_SIZE) break;
     }

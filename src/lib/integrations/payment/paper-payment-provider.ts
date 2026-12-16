@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { logger } from '@/lib/logging/logger.ts';
 import { ServiceUnavailableError } from '@/lib/shared/errors.ts';
 import type {
   CreateInvoiceInput,
@@ -15,6 +16,7 @@ export const PAPER_PRODUCTION_BASE_URL = 'https://open-api.paper.id';
 const DEFAULT_TIMEOUT_MS = 10_000;
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1_000;
 const WEBHOOK_TOKEN_HEADER = 'x-paper-webhook-token';
+const WEBHOOK_TOKEN_QUERY_PARAM = 'token';
 const FALLBACK_CUSTOMER_PHONE = '628000000000';
 
 export type PaperFetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -181,9 +183,16 @@ function mapPaperStatus(raw: string): PaymentStatus {
   return 'pending';
 }
 
-function extractWebhookToken(headers: Headers): string | undefined {
+/**
+ * Prefers the header because URLs are more likely to be recorded by intermediaries. The query
+ * parameter exists because a Paper.id callback is registered as a plain URL.
+ */
+function extractWebhookToken(headers: Headers, requestUrl: string | undefined): string | undefined {
   const fromHeader = headers.get(WEBHOOK_TOKEN_HEADER);
-  return fromHeader !== null && fromHeader.length > 0 ? fromHeader : undefined;
+  if (fromHeader !== null && fromHeader.length > 0) return fromHeader;
+  if (requestUrl === undefined || !URL.canParse(requestUrl)) return undefined;
+  const fromQuery = new URL(requestUrl).searchParams.get(WEBHOOK_TOKEN_QUERY_PARAM);
+  return fromQuery !== null && fromQuery.length > 0 ? fromQuery : undefined;
 }
 
 interface ParsedPaperWebhook {
@@ -258,9 +267,10 @@ function parsePaperWebhookPayload(parsed: unknown, fallbackNow: Date): ParsedPap
  * - Creates Sales Invoices via `POST /api/v1/store-invoice` using `client_id` & `client_secret` headers
  *   and returns the normalized PayPer checkout link (`payper_payment_method_url ?? payper_url`).
  * - Verifies incoming webhooks (both `Invoice Paid` and `Payment In` callback formats) using:
- *   1. Constant-time shared callback secret (`x-paper-webhook-token` header or `?token=` query param) when configured.
+ *   1. Constant-time shared callback secret (`x-paper-webhook-token` header or `?token=` query param).
  *   2. Mandatory server-side status verification via `GET /api/v1/sales-invoices/{id}` because Paper.id
- *      does not sign webhook payloads with an HMAC header.
+ *      does not sign webhook payloads with an HMAC header. When that lookup is inconclusive the
+ *      webhook fails with 503 (not 401) so a genuine payment notification can be redelivered.
  */
 export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): PaymentProvider {
   const baseUrl = (config.baseUrl ?? PAPER_STAGING_BASE_URL).replace(/\/+$/, '');
@@ -287,8 +297,15 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
     invoiceId: string,
     creds: { readonly clientId: string; readonly clientSecret: string },
   ): Promise<PaymentStatus | null> {
+    const unavailable = (details: Readonly<Record<string, unknown>>): ServiceUnavailableError => {
+      logger.warn({ ...details, externalInvoiceId: invoiceId }, 'paper.id invoice lookup failed');
+      return new ServiceUnavailableError('Payment status could not be confirmed; please retry');
+    };
+
+    let response: Response;
+    let body: unknown;
     try {
-      const response = await fetchFn(
+      response = await fetchFn(
         `${baseUrl}/api/v1/sales-invoices/${encodeURIComponent(invoiceId)}`,
         {
           method: 'GET',
@@ -301,22 +318,30 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
           signal: AbortSignal.timeout(timeoutMs),
         },
       );
-      if (!response.ok) return null;
-      const body: unknown = await response.json();
-      const parsed = SalesInvoiceDetailResponseSchema.safeParse(body);
-      if (!parsed.success) return null;
-      const status = mapPaperStatus(parsed.data.data.status.payment_status);
-      if (
-        status === 'paid' &&
-        parsed.data.data.amount_due !== undefined &&
-        parsed.data.data.amount_due > 0
-      ) {
-        return 'pending';
+      if (response.ok) {
+        body = await response.json();
+      } else {
+        await response.body?.cancel();
       }
-      return status;
-    } catch {
-      return null;
+    } catch (err) {
+      throw unavailable({ err });
     }
+
+    if (response.status === 404) return null;
+    if (!response.ok) throw unavailable({ status: response.status });
+
+    const parsed = SalesInvoiceDetailResponseSchema.safeParse(body);
+    if (!parsed.success) throw unavailable({ reason: 'unexpected_response_shape' });
+
+    const status = mapPaperStatus(parsed.data.data.status.payment_status);
+    if (
+      status === 'paid' &&
+      parsed.data.data.amount_due !== undefined &&
+      parsed.data.data.amount_due > 0
+    ) {
+      return 'pending';
+    }
+    return status;
   }
 
   return {
@@ -417,7 +442,15 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
       };
     },
 
-    async verifyWebhook(headers: Headers, rawBody: string): Promise<PaymentWebhookEvent | null> {
+    async getInvoiceStatus(externalInvoiceId: string): Promise<PaymentStatus | null> {
+      return fetchLiveInvoiceStatus(externalInvoiceId, requireCredentials());
+    },
+
+    async verifyWebhook(
+      headers: Headers,
+      rawBody: string,
+      requestUrl?: string,
+    ): Promise<PaymentWebhookEvent | null> {
       if (
         config.clientId === undefined ||
         config.clientId.length === 0 ||
@@ -432,7 +465,7 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
       if (config.webhookSecret === undefined || config.webhookSecret.length === 0) {
         return null;
       }
-      const providedToken = extractWebhookToken(headers);
+      const providedToken = extractWebhookToken(headers, requestUrl);
       if (!tokensMatch(providedToken, config.webhookSecret)) {
         return null;
       }

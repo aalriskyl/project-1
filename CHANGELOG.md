@@ -25,6 +25,16 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ### Fixed
 
+- CI now runs on pushes to `master`, the actual default branch.
+- Database connections can verify the server certificate and hostname through the new `DATABASE_CA_CERT` variable (or `sslmode=verify-full`); production logs a warning when neither is set.
+- Concurrent payment retries on different replicas can no longer create two invoices for one order. A retry that overlaps another attempt returns 409 `PAYMENT_ATTEMPT_IN_PROGRESS` (migration `0045`).
+- `/ready` no longer fails when only Redis is down, matching the app's in-memory fallbacks.
+- `CLIENT_IP_SOURCE=railway` resolves the real client IP behind Railway's edge for rate limits; audit logs now record the resolved client IP instead of the proxy's.
+- Admin bulk delete/deactivate (products, articles, categories, reviews), bulk article publish, and all bulk review moderation no longer fail with a 500: raw `Date` values in `sql` templates are now bound as ISO timestamps.
+- Paper.id webhooks accept the callback secret from the documented `?token=` query parameter as well as the `X-Paper-Webhook-Token` header.
+- Paper.id webhooks return 503 instead of 401 when the invoice status cannot be confirmed, so genuine payment notifications can be redelivered.
+- The order-expiry sweep confirms with the payment gateway before expiring an order: missed payments are applied, and orders the gateway cannot confirm wait for the next sweep.
+- Webhooks that reference an unknown invoice are logged as errors instead of being dropped silently.
 - Product cache keys can no longer be forged with `:`/`=` in `q` or spec values; keys are canonical JSON with a v2 prefix.
 - A latent cache-collision bug where `?q=` without `sort` keyed as `newest` while the query ran `relevance`.
 - `/v1/seo/structured-data` now returns 404 for entities marked `noIndex`, consistent with the sitemap.

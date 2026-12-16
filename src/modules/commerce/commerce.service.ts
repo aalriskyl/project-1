@@ -54,10 +54,17 @@ import type {
   CartLine,
   CommerceRepository,
   OrderWithItems,
+  OverdueOrder,
 } from '@/types/commerce.types.ts';
 import type { PaymentProvider, PaymentStatus, PaymentWebhookEvent } from '@/types/payment.types.ts';
 
 const DEFAULT_INVOICE_TTL_MS = 24 * 60 * 60 * 1_000;
+const DEFAULT_EXPIRY_BATCH_SIZE = 50;
+/** Bounds simultaneous gateway lookups made by one expiry sweep. */
+const EXPIRY_GATEWAY_CONCURRENCY = 5;
+/** Must outlast the gateway timeout (10s) so a lease cannot lapse mid-request. */
+const PAYMENT_ATTEMPT_LEASE_MS = 60_000;
+const MOCK_PROVIDER_NAME = 'mock';
 const DEFAULT_PICKUP_ADDRESS = 'Ambil di Tempat (Gudang Tsuzumi Japan)';
 const DEFAULT_PICKUP_COURIER = 'Ambil di Tempat';
 const CANCELLABLE_STATUSES: ReadonlySet<string> = new Set(['awaiting_quote', 'pending_payment']);
@@ -236,6 +243,10 @@ export interface CommerceService {
   createCheckout(userId: string, input: CheckoutInput): Promise<CheckoutResult>;
   retryPayment(userId: string, orderId: string): Promise<CheckoutResult>;
   processWebhook(event: PaymentWebhookEvent): Promise<void>;
+  /**
+   * Expires overdue unpaid orders after confirming with the gateway that no money was collected.
+   * Orders found paid are marked paid; orders the gateway cannot confirm wait for the next sweep.
+   */
   expireOverdueOrders(batchLimit?: number): Promise<number>;
   listOrders(userId: string, query?: Partial<ListOrdersQuery>): Promise<CursorPage<PublicOrder>>;
   getOrder(userId: string, orderId: string): Promise<PublicOrder>;
@@ -411,8 +422,14 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     return `customer-${stableKey}@no-email.tsuzumijapan.com`;
   }
 
+  function paymentLeaseExpiry(): Date {
+    return new Date(now().getTime() + PAYMENT_ATTEMPT_LEASE_MS);
+  }
+
+  /** Callers must hold the order's payment lease (`attemptExpiresAt`), taken in the DB. */
   async function createInvoiceForOrder(
     order: OrderRow,
+    attemptExpiresAt: Date,
     input: Pick<CheckoutInput, 'customerEmail' | 'customerName'>,
     items: readonly Pick<
       NewOrderItem,
@@ -462,8 +479,80 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       });
     } catch (err) {
       logger.warn({ err, orderId: order.id }, 'payment invoice creation failed (retryable)');
+      try {
+        await deps.repo.releasePaymentAttempt(order.id, attemptExpiresAt);
+      } catch (releaseErr) {
+        // The lease lapses on its own, so the customer can still retry shortly.
+        logger.warn({ err: releaseErr, orderId: order.id }, 'payment lease release failed');
+      }
       return null;
     }
+  }
+
+  async function applyPaymentEvent(event: PaymentWebhookEvent): Promise<void> {
+    const result = await deps.repo.applyPaymentWebhook({
+      externalInvoiceId: event.externalInvoiceId,
+      targetStatus: event.type,
+      paidAt: event.type === 'paid' ? event.paidAt : null,
+      rawPayload: event.raw,
+      now: now(),
+    });
+    if (result.unknownInvoice === true) {
+      logger.error(
+        {
+          externalInvoiceId: event.externalInvoiceId,
+          eventId: event.eventId,
+          paymentStatus: event.type,
+        },
+        'payment webhook references an unknown invoice; manual reconciliation required',
+      );
+    }
+    if (result.paidOrder !== undefined) {
+      await notifyOrderLifecycle({
+        order: result.paidOrder,
+        event: 'payment_confirmed',
+      });
+    }
+    if (result.latePaymentOnClosedOrder !== undefined) {
+      logger.error(
+        {
+          orderId: result.latePaymentOnClosedOrder.orderId,
+          orderStatus: result.latePaymentOnClosedOrder.orderStatus,
+          externalInvoiceId: event.externalInvoiceId,
+        },
+        'received paid webhook for already closed order; manual refund review required',
+      );
+    }
+  }
+
+  /** Returns true only when the gateway confirms that none of the order's invoices were paid. */
+  async function confirmOrderUnpaid(order: OverdueOrder): Promise<boolean> {
+    for (const invoice of order.invoices) {
+      if (invoice.provider === MOCK_PROVIDER_NAME) continue;
+      if (invoice.provider !== deps.paymentProvider.name) {
+        throw new ServiceUnavailableError(
+          `Invoice belongs to payment provider "${invoice.provider}", which is not active`,
+          'PAYMENT_PROVIDER_NOT_CONFIGURED',
+        );
+      }
+      const status = await deps.paymentProvider.getInvoiceStatus(invoice.externalInvoiceId);
+      if (status === 'paid') {
+        logger.warn(
+          { orderId: order.orderId, externalInvoiceId: invoice.externalInvoiceId },
+          'overdue order was already paid at the gateway; applying missed payment',
+        );
+        await applyPaymentEvent({
+          type: 'paid',
+          eventId: `expiry_reconciliation_${invoice.externalInvoiceId}`,
+          externalInvoiceId: invoice.externalInvoiceId,
+          idempotencyReference: invoice.externalInvoiceId,
+          paidAt: now(),
+          raw: { source: 'expiry_reconciliation' },
+        });
+        return false;
+      }
+    }
+    return true;
   }
 
   return {
@@ -613,6 +702,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
 
       const items = buildItems(lines);
       const id = generateId();
+      const attemptExpiresAt = paymentLeaseExpiry();
       const order: NewOrder = {
         id,
         orderNumber: orderNumber(),
@@ -636,6 +726,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         adminQuoteNotes: null,
         stockReserved: !isQuote,
         idempotencyKey: input.idempotencyKey,
+        paymentAttemptExpiresAt: isQuote ? null : attemptExpiresAt,
       };
       const voucherReq =
         input.voucherCode !== undefined
@@ -675,7 +766,12 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         return serializeCheckoutResult(created, false);
       }
 
-      const payment = await createInvoiceForOrder(created.order, input, created.items);
+      const payment = await createInvoiceForOrder(
+        created.order,
+        attemptExpiresAt,
+        input,
+        created.items,
+      );
       return serializeCheckoutResult({ ...created, payment }, payment === null);
     },
 
@@ -694,7 +790,12 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         }
         assertGatewayReady();
 
-        const { activePending, priorCount } = await deps.repo.preparePaymentRetry(orderId, now());
+        const attemptExpiresAt = paymentLeaseExpiry();
+        const { activePending, priorCount } = await deps.repo.preparePaymentRetry(
+          orderId,
+          now(),
+          attemptExpiresAt,
+        );
         if (activePending !== null) {
           return serializeCheckoutResult({ ...found, payment: activePending }, false);
         }
@@ -702,6 +803,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         const attemptRef = priorCount === 0 ? found.order.id : `${found.order.id}:r${priorCount}`;
         const payment = await createInvoiceForOrder(
           found.order,
+          attemptExpiresAt,
           {
             customerName: found.order.shippingRecipient,
           },
@@ -718,33 +820,37 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     },
 
     async processWebhook(event) {
-      const result = await deps.repo.applyPaymentWebhook({
-        externalInvoiceId: event.externalInvoiceId,
-        targetStatus: event.type,
-        paidAt: event.type === 'paid' ? event.paidAt : null,
-        rawPayload: event.raw,
-        now: now(),
-      });
-      if (result.paidOrder !== undefined) {
-        await notifyOrderLifecycle({
-          order: result.paidOrder,
-          event: 'payment_confirmed',
-        });
-      }
-      if (result.latePaymentOnClosedOrder !== undefined) {
-        logger.error(
-          {
-            orderId: result.latePaymentOnClosedOrder.orderId,
-            orderStatus: result.latePaymentOnClosedOrder.orderStatus,
-            externalInvoiceId: event.externalInvoiceId,
-          },
-          'received paid webhook for already closed order; manual refund review required',
-        );
-      }
+      await applyPaymentEvent(event);
     },
 
-    async expireOverdueOrders(batchLimit = 50): Promise<number> {
-      return deps.repo.expireOverdueOrders(now(), invoiceTtlMs, batchLimit);
+    async expireOverdueOrders(batchLimit = DEFAULT_EXPIRY_BATCH_SIZE): Promise<number> {
+      const overdue = await deps.repo.listOverdueOrders(now(), invoiceTtlMs, batchLimit);
+      const unpaidOrderIds: string[] = [];
+      const deferredOrderIds: string[] = [];
+      let lastError: unknown;
+
+      // Gateway calls stay outside the expiry transaction so no row locks are held meanwhile.
+      for (let i = 0; i < overdue.length; i += EXPIRY_GATEWAY_CONCURRENCY) {
+        const chunk = overdue.slice(i, i + EXPIRY_GATEWAY_CONCURRENCY);
+        await Promise.all(
+          chunk.map(async (order) => {
+            try {
+              if (await confirmOrderUnpaid(order)) unpaidOrderIds.push(order.orderId);
+            } catch (err) {
+              lastError = err;
+              deferredOrderIds.push(order.orderId);
+            }
+          }),
+        );
+      }
+
+      if (deferredOrderIds.length > 0) {
+        logger.error(
+          { err: lastError, orderIds: deferredOrderIds },
+          'order expiry deferred: payment status could not be confirmed with the gateway',
+        );
+      }
+      return deps.repo.expireOverdueOrders(now(), invoiceTtlMs, unpaidOrderIds);
     },
 
     async listOrders(userId, query = {}) {
@@ -943,12 +1049,14 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       }
       if (projectedTotal > 0) assertGatewayReady();
 
+      const attemptExpiresAt = paymentLeaseExpiry();
       const approved = await deps.repo.approveQuoteOrder({
         orderId,
         shippingIdr: input.shippingIdr,
         discountIdr: input.discountIdr,
         notes: input.notes ?? null,
         now: now(),
+        paymentAttemptExpiresAt: attemptExpiresAt,
       });
 
       await auditRecorder.record({
@@ -971,6 +1079,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
 
       const payment = await createInvoiceForOrder(
         approved.order,
+        attemptExpiresAt,
         {
           customerName: approved.order.shippingRecipient,
         },

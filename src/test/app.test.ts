@@ -172,6 +172,10 @@ describe('Application core invariants', () => {
     expect(() => parseEnv({ ...production, CLIENT_IP_SOURCE: undefined })).toThrow(
       /CLIENT_IP_SOURCE/,
     );
+    expect(() => parseEnv({ ...production, CLIENT_IP_SOURCE: 'railway' })).not.toThrow();
+    expect(() => parseEnv({ ...production, DATABASE_CA_CERT: 'not a pem' })).toThrow(
+      /DATABASE_CA_CERT/,
+    );
     expect(() => parseEnv({ ...production, CLIENT_IP_SOURCE: 'trusted-proxy' })).toThrow(
       /TRUSTED_PROXY_IPS/,
     );

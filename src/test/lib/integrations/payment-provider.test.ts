@@ -188,13 +188,20 @@ describe('PaperPaymentProvider', () => {
       },
     });
 
-    // Query-string tokens must be rejected so secrets are never accepted in proxy-logged URLs.
-    const fromQuery = await provider.verifyWebhook(
-      new Headers({ 'Content-Type': 'application/json' }),
-      body,
-      `https://api.example.com/v1/webhooks/payments?token=${PAPER_WEBHOOK_SECRET}`,
-    );
-    expect(fromQuery).toBeNull();
+    // A wrong or missing callback token is rejected before any outbound Paper.id call.
+    const callbackUrl = 'https://api.example.com/v1/webhooks/payments';
+    const noHeaders = new Headers({ 'Content-Type': 'application/json' });
+    expect(await provider.verifyWebhook(noHeaders, body, callbackUrl)).toBeNull();
+    expect(await provider.verifyWebhook(noHeaders, body, `${callbackUrl}?token=`)).toBeNull();
+    expect(await provider.verifyWebhook(noHeaders, body, `${callbackUrl}?token=wrong`)).toBeNull();
+    // An explicit header always wins, so a bad header is not rescued by the URL.
+    expect(
+      await provider.verifyWebhook(
+        new Headers({ 'x-paper-webhook-token': 'wrong' }),
+        body,
+        `${callbackUrl}?token=${PAPER_WEBHOOK_SECRET}`,
+      ),
+    ).toBeNull();
 
     // Missing webhookSecret must fail closed without making outbound Paper.id GET calls.
     const unconfiguredSecretProvider = createPaperPaymentProvider({
@@ -226,6 +233,54 @@ describe('PaperPaymentProvider', () => {
     if (event?.type !== 'paid') throw new Error('Expected paid event');
     expect(event.externalInvoiceId).toBe('afef0ea1-caa6-4123-9735-749df749642c');
     expect(event.paidAt.toISOString()).toBe('2026-11-30T22:21:16.529Z');
+
+    // Paper.id callbacks are registered as a plain URL, so the documented ?token= form must work.
+    const fromQuery = await provider.verifyWebhook(
+      noHeaders,
+      body,
+      `${callbackUrl}?token=${PAPER_WEBHOOK_SECRET}`,
+    );
+    expect(fromQuery).toEqual(event);
+  });
+
+  test('reports an inconclusive Paper.id lookup as retryable instead of an invalid webhook', async () => {
+    let respond: () => Promise<Response> = () => Promise.reject(new Error('connection reset'));
+    const provider = createPaperPaymentProvider({
+      clientId: 'paper-client-id-123',
+      clientSecret: 'paper-client-secret-456',
+      webhookSecret: PAPER_WEBHOOK_SECRET,
+      fetchFn: () => respond(),
+    });
+    const body = JSON.stringify({
+      data: { invoice: { id: 'inv-1', status: 'paid', amount_due: 0 } },
+    });
+    const verify = () =>
+      provider.verifyWebhook(new Headers({ 'x-paper-webhook-token': PAPER_WEBHOOK_SECRET }), body);
+
+    const inconclusive: readonly (() => Promise<Response>)[] = [
+      () => Promise.reject(new Error('connection reset')),
+      () => Promise.resolve(new Response('', { status: 503 })),
+      () => Promise.resolve(new Response('', { status: 429 })),
+      () => Promise.resolve(new Response('<html>', { status: 200 })),
+      () => Promise.resolve(Response.json({ data: {} })),
+    ];
+    for (const response of inconclusive) {
+      respond = response;
+      await expect(verify()).rejects.toThrow(ServiceUnavailableError);
+      await expect(provider.getInvoiceStatus('inv-1')).rejects.toThrow(ServiceUnavailableError);
+    }
+
+    // A definitive "no such invoice" is a rejection, not an outage.
+    respond = () => Promise.resolve(new Response('', { status: 404 }));
+    expect(await verify()).toBeNull();
+    expect(await provider.getInvoiceStatus('inv-1')).toBeNull();
+
+    // An invoice that still has an outstanding balance is not paid.
+    respond = () =>
+      Promise.resolve(
+        Response.json({ data: { amount_due: 10, status: { payment_status: 'paid' } } }),
+      );
+    expect(await provider.getInvoiceStatus('inv-1')).toBe('pending');
   });
 
   test('verifies Payment In callback (bank transfer / QRIS) and rejects forged callbacks when live status is unpaid', async () => {

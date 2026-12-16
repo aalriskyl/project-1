@@ -25,7 +25,7 @@
       "get": {
         "responses": {
           "200": {
-            "description": "Service, database and cache are ready",
+            "description": "Service and database are ready (a Redis outage only degrades the service)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35,7 +35,7 @@
             }
           },
           "503": {
-            "description": "Database or cache is unreachable",
+            "description": "Database is unreachable",
             "content": {
               "application/json": {
                 "schema": {
@@ -48,7 +48,7 @@
         "tags": [
           "System"
         ],
-        "summary": "Readiness probe (verifies database and cache connectivity)",
+        "summary": "Readiness probe (verifies database connectivity)",
         "operationId": "systemGetReady"
       }
     },
@@ -13662,6 +13662,7 @@
           "Commerce"
         ],
         "summary": "Retry payment for pending order",
+        "description": "Returns 409 `PAYMENT_ATTEMPT_IN_PROGRESS` while another request is already creating the invoice; retry after a short delay.",
         "operationId": "commercePostOrdersIdRetryPayment",
         "parameters": [
           {
@@ -13727,6 +13728,7 @@
           "Commerce"
         ],
         "summary": "Payment webhook",
+        "description": "Gateway callback. Paper.id authenticates with the `X-Paper-Webhook-Token` header or a `?token=` query parameter. Returns 503 when the gateway cannot confirm the payment, so the callback should be retried.",
         "operationId": "commercePostWebhooksPayments",
         "requestBody": {
           "required": true,
@@ -17754,6 +17756,7 @@
               "INSUFFICIENT_STOCK",
               "PRODUCT_UNAVAILABLE",
               "INVALID_ORDER_STATE",
+              "PAYMENT_ATTEMPT_IN_PROGRESS",
               "ORDER_NOT_FOUND",
               "SHIPPING_ZONE_NOT_FOUND",
               "SHIPPING_ZONE_ALREADY_EXISTS",

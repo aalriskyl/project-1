@@ -53,6 +53,11 @@ export function createMockPaymentProvider(config: MockPaymentProviderConfig): Pa
       };
     },
 
+    async getInvoiceStatus(): Promise<PaymentStatus | null> {
+      // Mock invoices are only ever settled by an explicit mock webhook.
+      return 'pending';
+    },
+
     async verifyWebhook(headers: Headers, rawBody: string): Promise<PaymentWebhookEvent | null> {
       if (!tokensMatch(headers.get(WEBHOOK_TOKEN_HEADER) ?? undefined, config.webhookToken)) {
         return null;

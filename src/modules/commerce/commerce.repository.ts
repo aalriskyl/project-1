@@ -204,6 +204,32 @@ export function createCommerceRepository(db: Database): CommerceRepository {
     }
   }
 
+  function buildOverdueOrderCondition(now: Date, orphanOrderTtlMs: number): SQL | undefined {
+    const nowIso = now.toISOString();
+    const orphanCutoff = new Date(now.getTime() - orphanOrderTtlMs);
+    return and(
+      eq(orders.status, 'pending_payment'),
+      // An invoice is being created right now, so the customer is about to be able to pay.
+      or(isNull(orders.paymentAttemptExpiresAt), lte(orders.paymentAttemptExpiresAt, now)),
+      // Never expire an order that still has an unexpired pending invoice (e.g. after retryPayment).
+      sql`not exists (
+        select 1 from ${paymentTransactions} pt
+        where pt.order_id = ${orders.id}
+          and pt.status = 'pending'
+          and pt.expires_at > ${nowIso}::timestamptz
+      )`,
+      or(
+        sql`exists (
+          select 1 from ${paymentTransactions} pt
+          where pt.order_id = ${orders.id}
+            and pt.status = 'pending'
+            and pt.expires_at <= ${nowIso}::timestamptz
+        )`,
+        lte(orders.updatedAt, orphanCutoff),
+      ),
+    );
+  }
+
   async function releaseOrderStockInTx(tx: Tx, orderId: string, now: Date): Promise<void> {
     const itemsForOrder = await tx
       .select({ productId: orderItems.productId, quantity: orderItems.quantity })
@@ -635,10 +661,14 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       return row ?? null;
     },
 
-    async preparePaymentRetry(orderId, now) {
+    async preparePaymentRetry(orderId, now, attemptExpiresAt) {
       return db.transaction(async (tx) => {
         const [order] = await tx
-          .select({ id: orders.id, status: orders.status })
+          .select({
+            id: orders.id,
+            status: orders.status,
+            paymentAttemptExpiresAt: orders.paymentAttemptExpiresAt,
+          })
           .from(orders)
           .where(eq(orders.id, orderId))
           .limit(1)
@@ -664,6 +694,19 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         if (activePending !== null) {
           return { activePending, priorCount: existingPayments.length };
         }
+        if (
+          order.paymentAttemptExpiresAt !== null &&
+          order.paymentAttemptExpiresAt.getTime() > now.getTime()
+        ) {
+          throw new ConflictError(
+            'A payment is already being prepared for this order; please try again shortly',
+            'PAYMENT_ATTEMPT_IN_PROGRESS',
+          );
+        }
+        await tx
+          .update(orders)
+          .set({ paymentAttemptExpiresAt: attemptExpiresAt })
+          .where(eq(orders.id, orderId));
 
         await tx
           .update(paymentTransactions)
@@ -679,6 +722,13 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       });
     },
 
+    async releasePaymentAttempt(orderId, attemptExpiresAt) {
+      await db
+        .update(orders)
+        .set({ paymentAttemptExpiresAt: null })
+        .where(and(eq(orders.id, orderId), eq(orders.paymentAttemptExpiresAt, attemptExpiresAt)));
+    },
+
     async applyPaymentWebhook(params: ApplyPaymentWebhookParams) {
       return db.transaction(async (tx) => {
         // Look up orderId without locking first so all transactions acquire locks in
@@ -688,7 +738,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           .from(paymentTransactions)
           .where(eq(paymentTransactions.externalInvoiceId, params.externalInvoiceId))
           .limit(1);
-        if (lookup === undefined) return {};
+        if (lookup === undefined) return { unknownInvoice: true };
 
         const [order] = await tx
           .select()
@@ -888,6 +938,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
             status: totalIdr === 0 ? 'paid' : 'pending_payment',
             stockReserved: true,
             adminQuoteNotes: params.notes,
+            paymentAttemptExpiresAt: params.paymentAttemptExpiresAt,
             updatedAt: params.now,
           })
           .where(eq(orders.id, order.id))
@@ -965,36 +1016,54 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       return updated ?? null;
     },
 
-    async expireOverdueOrders(now, orphanOrderTtlMs, batchLimit = 50): Promise<number> {
-      const nowIso = now.toISOString();
-      const orphanCutoff = new Date(now.getTime() - orphanOrderTtlMs);
+    async listOverdueOrders(now, orphanOrderTtlMs, batchLimit) {
+      const overdue = await db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(buildOverdueOrderCondition(now, orphanOrderTtlMs))
+        .orderBy(asc(orders.updatedAt), asc(orders.id))
+        .limit(batchLimit);
+      if (overdue.length === 0) return [];
+
+      // Invoices superseded by retryPayment stay payable at the gateway, so include them too.
+      const invoices = await db
+        .select({
+          orderId: paymentTransactions.orderId,
+          provider: paymentTransactions.provider,
+          externalInvoiceId: paymentTransactions.externalInvoiceId,
+        })
+        .from(paymentTransactions)
+        .where(
+          and(
+            inArray(
+              paymentTransactions.orderId,
+              overdue.map((row) => row.id),
+            ),
+            ne(paymentTransactions.status, 'paid'),
+          ),
+        );
+
+      return overdue.map(({ id }) => ({
+        orderId: id,
+        invoices: invoices
+          .filter((invoice) => invoice.orderId === id)
+          .map(({ provider, externalInvoiceId }) => ({ provider, externalInvoiceId })),
+      }));
+    },
+
+    async expireOverdueOrders(now, orphanOrderTtlMs, orderIds): Promise<number> {
+      if (orderIds.length === 0) return 0;
       return db.transaction(async (tx) => {
         const candidateRows = await tx
           .select({ id: orders.id, stockReserved: orders.stockReserved })
           .from(orders)
           .where(
             and(
-              eq(orders.status, 'pending_payment'),
-              // Never expire an order that still has an unexpired pending invoice (e.g. after retryPayment).
-              sql`not exists (
-                select 1 from ${paymentTransactions} pt
-                where pt.order_id = ${orders.id}
-                  and pt.status = 'pending'
-                  and pt.expires_at > ${nowIso}::timestamptz
-              )`,
-              or(
-                sql`exists (
-                  select 1 from ${paymentTransactions} pt
-                  where pt.order_id = ${orders.id}
-                    and pt.status = 'pending'
-                    and pt.expires_at <= ${nowIso}::timestamptz
-                )`,
-                lte(orders.updatedAt, orphanCutoff),
-              ),
+              inArray(orders.id, [...orderIds]),
+              buildOverdueOrderCondition(now, orphanOrderTtlMs),
             ),
           )
           .orderBy(asc(orders.updatedAt), asc(orders.id))
-          .limit(batchLimit)
           .for('update', { skipLocked: true });
 
         for (const candidate of candidateRows) {

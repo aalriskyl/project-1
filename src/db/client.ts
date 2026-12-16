@@ -3,12 +3,13 @@ import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 import { env } from '@/config/env.ts';
 import * as schema from '@/db/schema/index.ts';
+import { withCertificateVerification } from '@/db/ssl.ts';
 
 /**
  * Single reusable Postgres connection pool configured for Supabase Supavisor transaction mode:
  * - `prepare: false` is required when connecting through Supavisor transaction pooler (port 6543).
  * - Explicit small pool (`DB_POOL_MAX`) prevents exhausting Supabase connection limits across instances.
- * - SSL is enforced in production.
+ * - SSL is enforced in production; the certificate is verified when `DATABASE_CA_CERT` is set.
  */
 function resolveSslMode(databaseUrl: string, nodeEnv: string): 'require' | false {
   if (nodeEnv === 'production') {
@@ -33,6 +34,15 @@ function resolveSslMode(databaseUrl: string, nodeEnv: string): 'require' | false
   return false;
 }
 
+const databaseSsl = withCertificateVerification(
+  resolveSslMode(env.DATABASE_URL, env.NODE_ENV),
+  env.DATABASE_URL,
+  env.DATABASE_CA_CERT,
+);
+
+/** False when traffic is encrypted but the server's identity is not checked. */
+export const isDbCertificateVerified = typeof databaseSsl === 'object';
+
 const DB_QUERY_TIMEOUT_SEC = Math.max(1, Math.ceil(env.REQUEST_TIMEOUT_MS / 1_000));
 
 export const queryClient: Sql = postgres(env.DATABASE_URL, {
@@ -46,7 +56,7 @@ export const queryClient: Sql = postgres(env.DATABASE_URL, {
   connect_timeout: env.DB_CONNECT_TIMEOUT_SEC,
   query_timeout: DB_QUERY_TIMEOUT_SEC,
   queue_timeout: DB_QUERY_TIMEOUT_SEC,
-  ssl: resolveSslMode(env.DATABASE_URL, env.NODE_ENV),
+  ssl: databaseSsl,
   onnotice: false,
   // Direct/session Postgres connections honor these startup GUCs; Supavisor transaction mode
   // (:6543) drops startup parameters, so configure role-level defaults with docs/supabase-role-hardening.sql.

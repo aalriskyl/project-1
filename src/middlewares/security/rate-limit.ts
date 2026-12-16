@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { isIP } from 'node:net';
-import { env, resolveTrustedProxyIps } from '@/config/env.ts';
+import { env, resolveTrustedProxyIps, type Env } from '@/config/env.ts';
 import { createMiddleware } from 'hono/factory';
 import { RateLimitError } from '@/lib/shared/errors.ts';
 import type { AppEnv } from '@/types/app.ts';
@@ -87,6 +87,7 @@ export interface RateLimiterOptions {
   readonly keyPrefix: string;
   readonly store?: RateLimitStore;
   readonly trustedProxyIps?: readonly string[];
+  readonly clientIpSource?: Env['CLIENT_IP_SOURCE'];
   readonly keyGenerator?: (c: Context<AppEnv>) => string;
 }
 
@@ -177,7 +178,7 @@ function normalizeRateLimitIpKey(rawIp: string): string {
  * are attacker-controlled. Stops and falls back to the peer IP if any rightmost
  * hop is not a valid bare IP address.
  *
- * RFC 7239 `Forwarded` and `X-Real-IP` are deliberately ignored: common
+ * RFC 7239 `Forwarded` and `X-Real-IP` are deliberately ignored here: common
  * proxies append/overwrite X-Forwarded-For only and pass the other headers
  * through unchanged, which would let a client choose its own rate-limit key.
  */
@@ -208,8 +209,26 @@ function resolveForwardedClientIp(
   return undefined;
 }
 
-function defaultClientKey(c: Context<AppEnv>, trustedProxyIps: readonly string[]): string {
+/**
+ * Railway's edge sets `X-Real-IP` to the client address and publishes no fixed proxy IPs to
+ * allowlist. Only opt in when all traffic arrives through that edge: callers on Railway private
+ * networking or a TCP proxy bypass it and can send any value.
+ */
+function resolveRailwayClientIp(c: Context<AppEnv>): string | undefined {
+  const header = c.req.header('x-real-ip');
+  if (header === undefined) return undefined;
+  const normalized = normalizeIpAddress(header);
+  return isIP(normalized) === 0 ? undefined : normalized;
+}
+
+/** Best-known client IP under the configured proxy policy; falls back to the TCP peer. */
+export function resolveClientIp(
+  c: Context<AppEnv>,
+  trustedProxyIps: readonly string[] = resolveTrustedProxyIps(env),
+  clientIpSource: Env['CLIENT_IP_SOURCE'] = env.CLIENT_IP_SOURCE,
+): string | undefined {
   const rawPeer = c.env?.clientIp;
+  if (clientIpSource === 'railway') return resolveRailwayClientIp(c) ?? rawPeer;
   const peer = rawPeer !== undefined ? normalizeIpAddress(rawPeer) : undefined;
   // Forwarded headers are only meaningful when the immediate peer is a configured proxy.
   if (
@@ -217,9 +236,9 @@ function defaultClientKey(c: Context<AppEnv>, trustedProxyIps: readonly string[]
     trustedProxyIps.some((trusted) => normalizeIpAddress(trusted) === peer)
   ) {
     const clientIp = resolveForwardedClientIp(c, trustedProxyIps);
-    if (clientIp !== undefined) return `ip:${normalizeRateLimitIpKey(clientIp)}`;
+    if (clientIp !== undefined) return clientIp;
   }
-  return `ip:${peer !== undefined ? normalizeRateLimitIpKey(peer) : 'unknown'}`;
+  return rawPeer;
 }
 
 export function createRateLimiter(options: RateLimiterOptions) {
@@ -227,10 +246,11 @@ export function createRateLimiter(options: RateLimiterOptions) {
   const trustedProxyIps = options.trustedProxyIps ?? resolveTrustedProxyIps(env);
 
   return createMiddleware<AppEnv>(async (c, next) => {
+    const clientIp = resolveClientIp(c, trustedProxyIps, options.clientIpSource);
     const clientId =
       options.keyGenerator !== undefined
         ? options.keyGenerator(c)
-        : defaultClientKey(c, trustedProxyIps);
+        : `ip:${clientIp !== undefined ? normalizeRateLimitIpKey(clientIp) : 'unknown'}`;
     const key = `${options.keyPrefix}:${clientId}`;
 
     const state = await store.increment(key, options.windowMs);

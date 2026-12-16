@@ -23,6 +23,9 @@ function createUnconfiguredPaymentProvider(): PaymentProvider {
     async createInvoice() {
       return unavailable();
     },
+    async getInvoiceStatus() {
+      return unavailable();
+    },
     async verifyWebhook() {
       return null;
     },

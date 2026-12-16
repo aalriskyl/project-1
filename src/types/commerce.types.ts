@@ -91,6 +91,8 @@ export interface ApproveQuoteParams {
   readonly discountIdr: number;
   readonly notes: string | null;
   readonly now: Date;
+  /** Lease covering the invoice the caller creates right after approval. */
+  readonly paymentAttemptExpiresAt: Date;
 }
 
 export interface ApplyPaymentWebhookParams {
@@ -99,6 +101,15 @@ export interface ApplyPaymentWebhookParams {
   readonly paidAt: Date | null;
   readonly rawPayload: unknown;
   readonly now: Date;
+}
+
+/** An overdue unpaid order plus every invoice the gateway may still have collected money on. */
+export interface OverdueOrder {
+  readonly orderId: string;
+  readonly invoices: readonly {
+    readonly provider: string;
+    readonly externalInvoiceId: string;
+  }[];
 }
 
 export interface ListShippingZonesFilter {
@@ -166,20 +177,28 @@ export interface CommerceRepository {
    * Locks the order row (`FOR UPDATE`), verifies it is still `pending_payment`, returns any
    * unexpired `pending` payment transaction if present, or expires stale `pending` rows and
    * returns the prior payment count for deterministic retry references.
+   *
+   * Without an active payment it also takes the order's payment lease until `attemptExpiresAt`,
+   * so only one replica creates an invoice. Throws `ConflictError` while another holds the lease.
    */
   preparePaymentRetry(
     orderId: string,
     now: Date,
+    attemptExpiresAt: Date,
   ): Promise<{
     readonly activePending: PaymentTransactionRow | null;
     readonly priorCount: number;
   }>;
+  /** Frees the payment lease after a failed attempt, only if it is still the caller's lease. */
+  releasePaymentAttempt(orderId: string, attemptExpiresAt: Date): Promise<void>;
   /**
    * Atomically locks payment + order rows, applies webhook transition without
    * regressing terminal/fulfilled orders, and releases stock & voucher on expiry/failure.
    */
   applyPaymentWebhook(params: ApplyPaymentWebhookParams): Promise<{
     readonly paidOrder?: OrderRow;
+    /** True when no local payment transaction matches the gateway invoice. */
+    readonly unknownInvoice?: true;
     readonly latePaymentOnClosedOrder?: { readonly orderId: string; readonly orderStatus: string };
   }>;
 
@@ -204,11 +223,22 @@ export interface CommerceRepository {
     expectedStatuses: readonly string[],
     patch: UpdateOrderFulfillmentPatch,
   ): Promise<OrderRow | null>;
+  /** Lists overdue `pending_payment` orders, oldest first, without locking them. */
+  listOverdueOrders(
+    now: Date,
+    orphanOrderTtlMs: number,
+    batchLimit: number,
+  ): Promise<readonly OverdueOrder[]>;
   /**
-   * Expires overdue `pending_payment` orders (expired payment or orphaned retryable order)
-   * using `FOR UPDATE SKIP LOCKED`, releasing reserved stock and voucher redemptions.
+   * Expires the given orders if they are still overdue `pending_payment` (expired payment or
+   * orphaned retryable order) using `FOR UPDATE SKIP LOCKED`, releasing reserved stock and
+   * voucher redemptions. Callers must first confirm with the gateway that they are unpaid.
    */
-  expireOverdueOrders(now: Date, orphanOrderTtlMs: number, batchLimit?: number): Promise<number>;
+  expireOverdueOrders(
+    now: Date,
+    orphanOrderTtlMs: number,
+    orderIds: readonly string[],
+  ): Promise<number>;
 
   findOrderForUser(userId: string, orderId: string): Promise<OrderWithItems | null>;
   listOrdersForUser(

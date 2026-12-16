@@ -70,6 +70,15 @@ export function buildDateRangeConditions(createdAtCol: AnyPgColumn, range: DateR
 }
 
 /**
+ * Builds `coalesce(column, fallback)` for timestamp columns. Raw `sql` parameters bypass
+ * Drizzle's column encoder and postgres-js cannot serialize a bare `Date`, so the fallback
+ * must be bound as an ISO string with an explicit cast.
+ */
+export function coalesceTimestamp(column: AnyPgColumn, fallback: Date): SQL {
+  return sql`coalesce(${column}, ${fallback.toISOString()}::timestamptz)`;
+}
+
+/**
  * Refreshes planner statistics after bulk loads so the first queries do not plan
  * against default estimates. Returns false when the connected role cannot ANALYZE
  * (some least-privilege Supabase roles lack MAINTAIN); seeding still succeeds.
