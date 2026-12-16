@@ -530,6 +530,39 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve();
     },
 
+    createPasswordResetTokenIfNotCoolingDown(input, cooldownSince, now): Promise<boolean> {
+      if (cooldownSince !== null) {
+        for (const rt of resetTokensById.values()) {
+          if (rt.userId === input.userId && rt.createdAt.getTime() > cooldownSince.getTime()) {
+            return Promise.resolve(false);
+          }
+        }
+      }
+      const dailyWindowStart = now.getTime() - 24 * 60 * 60 * 1_000;
+      let dailyCount = 0;
+      for (const rt of resetTokensById.values()) {
+        if (rt.userId === input.userId && rt.createdAt.getTime() > dailyWindowStart) {
+          dailyCount += 1;
+        }
+      }
+      if (dailyCount >= 10) return Promise.resolve(false);
+
+      for (const [id, rt] of resetTokensById.entries()) {
+        if (rt.userId === input.userId && rt.usedAt === null) {
+          resetTokensById.set(id, { ...rt, usedAt: now });
+        }
+      }
+      resetTokensById.set(input.id, {
+        id: input.id,
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt,
+        usedAt: null,
+        createdAt: now,
+      });
+      return Promise.resolve(true);
+    },
+
     hasRecentPasswordResetToken(userId: string, since: Date): Promise<boolean> {
       const nowMs = Date.now();
       for (const rt of resetTokensById.values()) {
@@ -657,6 +690,39 @@ export function createInMemoryDatastore(): InMemoryDatastore {
         createdAt: new Date(),
       });
       return Promise.resolve();
+    },
+
+    createEmailVerificationTokenIfNotCoolingDown(input, cooldownSince, now): Promise<boolean> {
+      if (cooldownSince !== null) {
+        for (const vt of verificationTokensById.values()) {
+          if (vt.userId === input.userId && vt.createdAt.getTime() > cooldownSince.getTime()) {
+            return Promise.resolve(false);
+          }
+        }
+      }
+      const dailyWindowStart = now.getTime() - 24 * 60 * 60 * 1_000;
+      let dailyCount = 0;
+      for (const vt of verificationTokensById.values()) {
+        if (vt.userId === input.userId && vt.createdAt.getTime() > dailyWindowStart) {
+          dailyCount += 1;
+        }
+      }
+      if (dailyCount >= 10) return Promise.resolve(false);
+
+      for (const [id, vt] of verificationTokensById.entries()) {
+        if (vt.userId === input.userId && vt.usedAt === null) {
+          verificationTokensById.set(id, { ...vt, usedAt: now });
+        }
+      }
+      verificationTokensById.set(input.id, {
+        id: input.id,
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt,
+        usedAt: null,
+        createdAt: now,
+      });
+      return Promise.resolve(true);
     },
 
     hasRecentEmailVerificationToken(userId: string, since: Date): Promise<boolean> {

@@ -642,6 +642,53 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       return created;
     },
 
+    async completePaymentAttempt(record, attemptExpiresAt, now) {
+      return db.transaction(async (tx) => {
+        const [order] = await tx
+          .select({
+            id: orders.id,
+            status: orders.status,
+            paymentAttemptExpiresAt: orders.paymentAttemptExpiresAt,
+          })
+          .from(orders)
+          .where(eq(orders.id, record.orderId))
+          .limit(1)
+          .for('update');
+
+        if (order === undefined || order.status !== 'pending_payment') {
+          if (order !== undefined) {
+            await tx.insert(paymentTransactions).values({
+              ...record,
+              status: 'expired',
+              updatedAt: now,
+            });
+            if (
+              order.paymentAttemptExpiresAt !== null &&
+              order.paymentAttemptExpiresAt.getTime() === attemptExpiresAt.getTime()
+            ) {
+              await tx
+                .update(orders)
+                .set({ paymentAttemptExpiresAt: null })
+                .where(eq(orders.id, order.id));
+            }
+          }
+          return { payment: null, orderClosed: true };
+        }
+
+        const [created] = await tx.insert(paymentTransactions).values(record).returning();
+        if (created === undefined) throw new Error('Failed to insert payment transaction');
+
+        await tx
+          .update(orders)
+          .set({ paymentAttemptExpiresAt: null })
+          .where(
+            and(eq(orders.id, order.id), eq(orders.paymentAttemptExpiresAt, attemptExpiresAt)),
+          );
+
+        return { payment: created };
+      });
+    },
+
     async findPaymentByExternalInvoiceId(externalInvoiceId) {
       const [row] = await db
         .select()
@@ -756,6 +803,21 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         if (payment === undefined) return {};
         if (payment.status === 'paid' || payment.status === params.targetStatus) return {};
 
+        if (
+          params.targetStatus === 'paid' &&
+          params.verifiedAmountIdr !== undefined &&
+          params.verifiedAmountIdr !== null &&
+          params.verifiedAmountIdr < payment.amountIdr
+        ) {
+          return {
+            amountMismatch: {
+              orderId: payment.orderId,
+              expectedAmountIdr: payment.amountIdr,
+              verifiedAmountIdr: params.verifiedAmountIdr,
+            },
+          };
+        }
+
         await tx
           .update(paymentTransactions)
           .set({
@@ -772,7 +834,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           if (order.status === 'pending_payment') {
             const [updatedOrder] = await tx
               .update(orders)
-              .set({ status: 'paid', updatedAt: params.now })
+              .set({ status: 'paid', paymentAttemptExpiresAt: null, updatedAt: params.now })
               .where(eq(orders.id, order.id))
               .returning();
             return updatedOrder !== undefined ? { paidOrder: updatedOrder } : {};
@@ -786,6 +848,14 @@ export function createCommerceRepository(db: Database): CommerceRepository {
         }
 
         if (order.status === 'pending_payment') {
+          // Do not expire/cancel the order while a replacement invoice attempt holds an active lease.
+          if (
+            order.paymentAttemptExpiresAt !== null &&
+            order.paymentAttemptExpiresAt.getTime() > params.now.getTime()
+          ) {
+            return {};
+          }
+
           // Do not expire/cancel the order if a newer active or paid invoice exists (e.g. after retryPayment).
           const [otherActive] = await tx
             .select({ id: paymentTransactions.id })
@@ -951,9 +1021,8 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       });
     },
 
-    async cancelOrder(orderId, allowedStatuses, adminQuoteNotes) {
+    async cancelOrder(orderId, allowedStatuses, adminQuoteNotes, now = new Date()) {
       return db.transaction(async (tx) => {
-        const now = new Date();
         const [order] = await tx
           .select()
           .from(orders)
@@ -965,6 +1034,16 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           throw new ConflictError(
             `Order cannot be cancelled from status "${order.status}"`,
             'INVALID_ORDER_STATE',
+          );
+        }
+        if (
+          order.status === 'pending_payment' &&
+          order.paymentAttemptExpiresAt !== null &&
+          order.paymentAttemptExpiresAt.getTime() > now.getTime()
+        ) {
+          throw new ConflictError(
+            'A payment is currently being prepared for this order; please try again shortly',
+            'PAYMENT_ATTEMPT_IN_PROGRESS',
           );
         }
 
@@ -986,6 +1065,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           .set({
             status: 'cancelled',
             stockReserved: false,
+            paymentAttemptExpiresAt: null,
             ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
             updatedAt: now,
           })

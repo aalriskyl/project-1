@@ -99,6 +99,7 @@ export interface ApplyPaymentWebhookParams {
   readonly externalInvoiceId: string;
   readonly targetStatus: 'paid' | 'expired' | 'failed';
   readonly paidAt: Date | null;
+  readonly verifiedAmountIdr?: number | null;
   readonly rawPayload: unknown;
   readonly now: Date;
 }
@@ -171,6 +172,20 @@ export interface CommerceRepository {
   ): Promise<OrderWithItems>;
 
   insertPaymentTransaction(record: NewPaymentTransaction): Promise<PaymentTransactionRow>;
+  /**
+   * Atomically locks the order, verifies it is still `pending_payment`, inserts the newly
+   * created invoice transaction, and clears the caller's payment lease. If the order was
+   * already closed before the gateway responded, records the invoice as `expired` for
+   * late-payment reconciliation and returns `{ payment: null, orderClosed: true }`.
+   */
+  completePaymentAttempt(
+    record: NewPaymentTransaction,
+    attemptExpiresAt: Date,
+    now: Date,
+  ): Promise<{
+    readonly payment: PaymentTransactionRow | null;
+    readonly orderClosed?: true;
+  }>;
   findPaymentByExternalInvoiceId(externalInvoiceId: string): Promise<PaymentTransactionRow | null>;
   findPaymentByOrderId(orderId: string): Promise<PaymentTransactionRow | null>;
   /**
@@ -200,6 +215,11 @@ export interface CommerceRepository {
     /** True when no local payment transaction matches the gateway invoice. */
     readonly unknownInvoice?: true;
     readonly latePaymentOnClosedOrder?: { readonly orderId: string; readonly orderStatus: string };
+    readonly amountMismatch?: {
+      readonly orderId: string;
+      readonly expectedAmountIdr: number;
+      readonly verifiedAmountIdr: number;
+    };
   }>;
 
   findOrderItems(orderId: string): Promise<readonly OrderItemRow[]>;
@@ -217,6 +237,7 @@ export interface CommerceRepository {
     orderId: string,
     allowedStatuses: readonly string[],
     adminQuoteNotes?: string | null,
+    now?: Date,
   ): Promise<OrderRow | null>;
   updateOrderFulfillment(
     orderId: string,

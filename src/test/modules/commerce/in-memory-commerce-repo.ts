@@ -474,6 +474,16 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
     },
 
     async insertPaymentTransaction(record: NewPaymentTransaction) {
+      const duplicate = [...state.payments.values()].some(
+        (p) => p.externalInvoiceId === record.externalInvoiceId,
+      );
+      if (duplicate) {
+        const err = new Error('duplicate key value violates unique constraint') as Error & {
+          code: string;
+        };
+        err.code = '23505';
+        throw err;
+      }
       const now = new Date();
       const row = {
         ...record,
@@ -484,6 +494,50 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       } as PaymentTransactionRow;
       state.payments.set(row.id, row);
       return row;
+    },
+
+    async completePaymentAttempt(record, attemptExpiresAt, now) {
+      const duplicate = [...state.payments.values()].some(
+        (p) => p.externalInvoiceId === record.externalInvoiceId,
+      );
+      if (duplicate) {
+        const err = new Error('duplicate key value violates unique constraint') as Error & {
+          code: string;
+        };
+        err.code = '23505';
+        throw err;
+      }
+      const order = state.orders.get(record.orderId);
+      if (order === undefined || order.status !== 'pending_payment') {
+        if (order !== undefined) {
+          const expiredRow = {
+            ...record,
+            status: 'expired',
+            paidAt: record.paidAt ?? null,
+            rawWebhookPayload: record.rawWebhookPayload ?? null,
+            createdAt: record.createdAt ?? now,
+            updatedAt: now,
+          } as PaymentTransactionRow;
+          state.payments.set(expiredRow.id, expiredRow);
+          if (order.paymentAttemptExpiresAt?.getTime() === attemptExpiresAt.getTime()) {
+            state.orders.set(order.id, { ...order, paymentAttemptExpiresAt: null });
+          }
+        }
+        return { payment: null, orderClosed: true };
+      }
+
+      const row = {
+        ...record,
+        paidAt: record.paidAt ?? null,
+        rawWebhookPayload: record.rawWebhookPayload ?? null,
+        createdAt: record.createdAt ?? now,
+        updatedAt: record.updatedAt ?? now,
+      } as PaymentTransactionRow;
+      state.payments.set(row.id, row);
+      if (order.paymentAttemptExpiresAt?.getTime() === attemptExpiresAt.getTime()) {
+        state.orders.set(order.id, { ...order, paymentAttemptExpiresAt: null });
+      }
+      return { payment: row };
     },
 
     async findPaymentByExternalInvoiceId(externalInvoiceId) {
@@ -538,6 +592,21 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       if (payment === undefined) return { unknownInvoice: true };
       if (payment.status === 'paid' || payment.status === params.targetStatus) return {};
 
+      if (
+        params.targetStatus === 'paid' &&
+        params.verifiedAmountIdr !== undefined &&
+        params.verifiedAmountIdr !== null &&
+        params.verifiedAmountIdr < payment.amountIdr
+      ) {
+        return {
+          amountMismatch: {
+            orderId: payment.orderId,
+            expectedAmountIdr: payment.amountIdr,
+            verifiedAmountIdr: params.verifiedAmountIdr,
+          },
+        };
+      }
+
       state.payments.set(payment.id, {
         ...payment,
         status: params.targetStatus,
@@ -551,7 +620,12 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
 
       if (params.targetStatus === 'paid') {
         if (order.status === 'pending_payment') {
-          const updated = { ...order, status: 'paid', updatedAt: params.now };
+          const updated = {
+            ...order,
+            status: 'paid',
+            paymentAttemptExpiresAt: null,
+            updatedAt: params.now,
+          };
           state.orders.set(order.id, updated);
           return { paidOrder: updated };
         }
@@ -564,6 +638,8 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       }
 
       if (order.status === 'pending_payment') {
+        if (hasActiveAttempt(order, params.now)) return {};
+
         const hasOtherActive = [...state.payments.values()].some(
           (p) =>
             p.orderId === order.id &&
@@ -626,7 +702,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       return { order: updated, items, payment: null };
     },
 
-    async cancelOrder(orderId, allowedStatuses, adminQuoteNotes) {
+    async cancelOrder(orderId, allowedStatuses, adminQuoteNotes, now = new Date()) {
       const existing = state.orders.get(orderId);
       if (existing === undefined) return null;
       if (!allowedStatuses.includes(existing.status)) {
@@ -635,7 +711,12 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
           'INVALID_ORDER_STATE',
         );
       }
-      const now = new Date();
+      if (existing.status === 'pending_payment' && hasActiveAttempt(existing, now)) {
+        throw new ConflictError(
+          'A payment is currently being prepared for this order; please try again shortly',
+          'PAYMENT_ATTEMPT_IN_PROGRESS',
+        );
+      }
       if (existing.stockReserved) {
         releaseStock(orderId);
       }
@@ -649,6 +730,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
         ...existing,
         status: 'cancelled',
         stockReserved: false,
+        paymentAttemptExpiresAt: null,
         ...(adminQuoteNotes !== undefined ? { adminQuoteNotes } : {}),
         updatedAt: now,
       };

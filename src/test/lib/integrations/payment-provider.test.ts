@@ -324,7 +324,8 @@ describe('PaperPaymentProvider', () => {
       paymentInBody,
     );
     expect(valid?.type).toBe('paid');
-    expect(valid?.eventId).toBe('1763523712486K2');
+    if (valid?.type !== 'paid') throw new Error('Expected paid event');
+    expect(valid.eventId).toBe('1763523712486K2');
 
     // Wrong webhook token -> rejected
     const badToken = await provider.verifyWebhook(
@@ -333,13 +334,130 @@ describe('PaperPaymentProvider', () => {
     );
     expect(badToken).toBeNull();
 
-    // Forged payload when Paper.id live API still says unpaid -> rejected
+    // When Paper.id live API still says unpaid/pending on an authenticated callback
+    // (read-after-write lag or forged payload), refuse settlement with 503 so genuine
+    // lag is retried without ever marking an unpaid order paid.
     liveStatus = 'unpaid';
-    const forged = await provider.verifyWebhook(
+    await expect(
+      provider.verifyWebhook(
+        new Headers({ 'x-paper-webhook-token': PAPER_WEBHOOK_SECRET }),
+        paymentInBody,
+      ),
+    ).rejects.toThrow(ServiceUnavailableError);
+
+    // Contradictory terminal live status (e.g. expired when callback claims paid) -> rejected (null / 401)
+    liveStatus = 'expired';
+    const contradictory = await provider.verifyWebhook(
       new Headers({ 'x-paper-webhook-token': PAPER_WEBHOOK_SECRET }),
       paymentInBody,
     );
-    expect(forged).toBeNull();
+    expect(contradictory).toBeNull();
+  });
+
+  test('derives attempt-unique invoice numbers on payment retries (C1)', async () => {
+    const sentNumbers: string[] = [];
+    const mockFetch: PaperFetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { number: string; document_reference: string };
+      sentNumbers.push(body.number);
+      expect(body.document_reference).toBe(invoice.orderNumber.slice(0, 25));
+      return Response.json({
+        data: {
+          id: `paper-inv-${sentNumbers.length}`,
+          number: body.number,
+          payper_url: `https://pay.paper.id/${sentNumbers.length}`,
+        },
+      });
+    };
+
+    const paper = createPaperPaymentProvider({
+      clientId: 'cid',
+      clientSecret: 'csec',
+      webhookSecret: PAPER_WEBHOOK_SECRET,
+      fetchFn: mockFetch,
+    });
+    await paper.createInvoice({ ...invoice, idempotencyReference: invoice.orderId });
+    await paper.createInvoice({ ...invoice, idempotencyReference: `${invoice.orderId}:r1` });
+    await paper.createInvoice({ ...invoice, idempotencyReference: `${invoice.orderId}:r2` });
+    expect(sentNumbers).toEqual([
+      invoice.orderNumber,
+      `${invoice.orderNumber}-R1`,
+      `${invoice.orderNumber}-R2`,
+    ]);
+
+    const mock = createMockPaymentProvider({ webhookToken: 'secret' });
+    const first = await mock.createInvoice({ ...invoice, idempotencyReference: invoice.orderId });
+    const retry1 = await mock.createInvoice({
+      ...invoice,
+      idempotencyReference: `${invoice.orderId}:r1`,
+    });
+    expect(first.externalInvoiceId).toBe(`mock_${invoice.orderNumber}`);
+    expect(retry1.externalInvoiceId).toBe(`mock_${invoice.orderNumber}-R1`);
+  });
+
+  test('acknowledges non-terminal/partial webhooks as ignored and verifies multi-invoice Payment In + amounts (H5)', async () => {
+    const requestedIds: string[] = [];
+    const mockFetch: PaperFetchFn = async (url) => {
+      const id = String(url).split('/').pop() ?? '';
+      requestedIds.push(id);
+      return Response.json({
+        data: {
+          amount_due: 0,
+          total_amount: id === 'inv-a' ? 500_000 : 750_000,
+          status: { payment_status: 'paid' },
+        },
+      });
+    };
+
+    const provider = createPaperPaymentProvider({
+      clientId: 'cid',
+      clientSecret: 'csec',
+      webhookSecret: PAPER_WEBHOOK_SECRET,
+      fetchFn: mockFetch,
+    });
+    const headers = new Headers({ 'x-paper-webhook-token': PAPER_WEBHOOK_SECRET });
+
+    // Non-terminal & partial callbacks return { type: 'ignored' } (HTTP 200), not null (HTTP 401)
+    const pendingRes = await provider.verifyWebhook(
+      headers,
+      JSON.stringify({ data: { invoice: { id: 'inv-p', status: 'unpaid', amount_due: 100 } } }),
+    );
+    expect(pendingRes?.type).toBe('ignored');
+
+    const partialRes = await provider.verifyWebhook(
+      headers,
+      JSON.stringify({ data: { invoice: { id: 'inv-p', status: 'paid', amount_due: 50 } } }),
+    );
+    expect(partialRes?.type).toBe('ignored');
+
+    const unknownRes = await provider.verifyWebhook(headers, JSON.stringify({ ping: true }));
+    expect(unknownRes?.type).toBe('ignored');
+    expect(requestedIds).toHaveLength(0);
+
+    // Multi-invoice Payment In verifies ALL invoices and carries verifiedAmountIdr
+    const multiRes = await provider.verifyWebhook(
+      headers,
+      JSON.stringify({
+        transaction_id: 'txn-multi-1',
+        payment_info: { method: 'qris', qris: { status: 'PAID' } },
+        additional_info: {
+          invoices: [
+            { uuid: 'inv-a', number: 'ORD-A' },
+            { uuid: 'inv-b', number: 'ORD-B' },
+          ],
+        },
+      }),
+    );
+    expect(requestedIds).toEqual(['inv-a', 'inv-b']);
+    expect(multiRes?.type).toBe('paid');
+    if (multiRes?.type !== 'paid') throw new Error('Expected paid event');
+    expect(multiRes.externalInvoiceId).toBe('inv-a');
+    expect(multiRes.verifiedAmountIdr).toBe(500_000);
+    expect(multiRes.additionalEvents).toHaveLength(1);
+    const second = multiRes.additionalEvents?.[0];
+    expect(second?.type).toBe('paid');
+    if (second?.type !== 'paid') throw new Error('Expected second paid event');
+    expect(second.externalInvoiceId).toBe('inv-b');
+    expect(second.verifiedAmountIdr).toBe(750_000);
   });
 
   test('maps Paper.id invoice and payment statuses accurately', () => {

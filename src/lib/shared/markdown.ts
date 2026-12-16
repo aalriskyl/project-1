@@ -46,7 +46,10 @@ function stripHtmlTagsLinear(input: string): string {
     const nextCode = input.charCodeAt(lt + 1);
     const afterSlashCode = input.charCodeAt(lt + 2);
     const looksLikeTag =
-      isAsciiLetter(nextCode) || (nextCode === 47 /* '/' */ && isAsciiLetter(afterSlashCode));
+      isAsciiLetter(nextCode) ||
+      nextCode === 33 /* '!' (CDATA/DOCTYPE/declaration) */ ||
+      nextCode === 63 /* '?' (processing instruction) */ ||
+      (nextCode === 47 /* '/' */ && isAsciiLetter(afterSlashCode));
 
     if (!looksLikeTag) {
       parts.push(input.slice(cursor, lt + 1));
@@ -78,8 +81,13 @@ function decodeLeadingNumericEntity(
     radix = 16;
     idx += 1;
   }
-  const digitStart = idx;
-  while (idx < slice.length && idx - digitStart < 8) {
+  // Skip arbitrary leading zeros (e.g. `&#00000000058;`) per HTML5 numeric char refs.
+  const allDigitsStart = idx;
+  while (idx < slice.length && slice.charCodeAt(idx) === 48 /* '0' */) {
+    idx += 1;
+  }
+  const significantStart = idx;
+  while (idx < slice.length && idx - significantStart < 8) {
     const code = slice.charCodeAt(idx);
     const isHex =
       (code >= 48 && code <= 57) ||
@@ -87,8 +95,9 @@ function decodeLeadingNumericEntity(
     if (!isHex) break;
     idx += 1;
   }
-  if (idx === digitStart) return null;
-  const codePoint = Number.parseInt(slice.slice(digitStart, idx), radix);
+  if (idx === allDigitsStart) return null;
+  const digits = idx === significantStart ? '0' : slice.slice(significantStart, idx);
+  const codePoint = Number.parseInt(digits, radix);
   if (slice[idx] === ';') idx += 1;
   if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) {
     return { ch: '', consumed: idx };
@@ -157,7 +166,7 @@ function isDangerousUriTarget(rawTarget: string): boolean {
         i += 8;
         continue;
       }
-      const entity = decodeLeadingNumericEntity(rawTarget.slice(i, i + 16));
+      const entity = decodeLeadingNumericEntity(rawTarget.slice(i, i + 64));
       if (entity !== null) {
         let emitted = false;
         for (let j = 0; j < entity.ch.length; j += 1) {
@@ -278,33 +287,74 @@ function stripDangerousInlineLinks(input: string): string {
   return out.join('');
 }
 
+const MAX_COMMONMARK_REF_LABEL_LEN = 999;
+
 function stripDangerousReferenceDefinitions(input: string): string {
   const lines = input.split('\n');
-  const kept: string[] = [];
+  const dropLines = new Set<number>();
+
+  // CommonMark §4.7 permits link reference labels up to 999 chars spanning multiple
+  // non-blank lines (e.g. `[click\nme]: javascript:alert(1)`). Track any open `[`
+  // at line start (<= 3 spaces indent) across consecutive non-blank lines.
+  let openStartLine = -1;
+  let openLabelLen = 0;
+
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? '';
+    const trimmed = line.trim();
+    if (trimmed.length === 0) {
+      openStartLine = -1;
+      openLabelLen = 0;
+      continue;
+    }
+
+    const indent = line.length - line.trimStart().length;
+    const startsWithBracket = indent <= 3 && line.trimStart().startsWith('[');
+    if (startsWithBracket) {
+      openStartLine = i;
+      openLabelLen = 0;
+    }
+
     const colonIdx = line.indexOf(']:');
-    if (colonIdx > 0 && colonIdx <= 512) {
-      const trimmedPrefix = line.slice(0, colonIdx).trimStart();
-      if (trimmedPrefix.startsWith('[') && line.length - line.trimStart().length <= 3) {
-        const target = line.slice(colonIdx + 2);
-        if (target.trim().length > 0) {
-          if (isDangerousUriTarget(target)) {
-            continue;
-          }
-        } else if (i + 1 < lines.length) {
-          // CommonMark §4.7 allows placing the reference destination on the following line.
-          const nextLine = lines[i + 1] ?? '';
-          if (isDangerousUriTarget(nextLine)) {
-            i += 1;
-            continue;
-          }
+    const inSingleLineDef =
+      startsWithBracket && colonIdx > 0 && colonIdx <= MAX_COMMONMARK_REF_LABEL_LEN + 4;
+    const inMultiLineDef =
+      !startsWithBracket &&
+      openStartLine !== -1 &&
+      colonIdx >= 0 &&
+      openLabelLen + colonIdx <= MAX_COMMONMARK_REF_LABEL_LEN + 4;
+
+    if (inSingleLineDef || inMultiLineDef) {
+      const target = line.slice(colonIdx + 2);
+      const defStart = inSingleLineDef ? i : openStartLine;
+      if (target.trim().length > 0) {
+        if (isDangerousUriTarget(target)) {
+          for (let j = defStart; j <= i; j += 1) dropLines.add(j);
+        }
+      } else if (i + 1 < lines.length) {
+        // CommonMark §4.7 allows placing the reference destination on the following line.
+        const nextLine = lines[i + 1] ?? '';
+        if (isDangerousUriTarget(nextLine)) {
+          for (let j = defStart; j <= i + 1; j += 1) dropLines.add(j);
+          i += 1;
         }
       }
+      openStartLine = -1;
+      openLabelLen = 0;
+      continue;
     }
-    kept.push(line);
+
+    if (openStartLine !== -1) {
+      openLabelLen += line.length + 1;
+      if (openLabelLen > MAX_COMMONMARK_REF_LABEL_LEN + 4) {
+        openStartLine = -1;
+        openLabelLen = 0;
+      }
+    }
   }
-  return kept.join('\n');
+
+  if (dropLines.size === 0) return input;
+  return lines.filter((_line, idx) => !dropLines.has(idx)).join('\n');
 }
 
 /**

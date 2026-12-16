@@ -77,16 +77,24 @@ function sanitizeSerializedError(
       out[key] = scrubSqlParamsText(value);
       continue;
     }
-    if (
-      key === 'cause' &&
-      depth < MAX_ERR_CAUSE_DEPTH &&
-      value !== null &&
-      typeof value === 'object'
-    ) {
+    if (key === 'cause') {
+      if (value === null || value === undefined) continue;
+      if (depth >= MAX_ERR_CAUSE_DEPTH) {
+        out[key] = '[Truncated cause]';
+      } else if (value instanceof Error) {
+        out[key] = serializeSafeError(value, depth + 1);
+      } else if (typeof value === 'object') {
+        out[key] = sanitizeSerializedError(value as Record<string, unknown>, depth + 1);
+      } else {
+        out[key] = scrubSqlParamsText(String(value));
+      }
+      continue;
+    }
+    if ((key === 'errors' || key === 'aggregateErrors') && Array.isArray(value)) {
       out[key] =
-        value instanceof Error
-          ? serializeSafeError(value, depth + 1)
-          : sanitizeSerializedError(value as Record<string, unknown>, depth + 1);
+        depth >= MAX_ERR_CAUSE_DEPTH
+          ? '[Truncated errors]'
+          : value.map((entry) => serializeSafeError(entry, depth + 1));
       continue;
     }
     out[key] = value;

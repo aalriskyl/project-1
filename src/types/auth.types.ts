@@ -102,6 +102,17 @@ export interface AuthRepository {
     input: NewPasswordResetTokenInput,
     delivery?: NewMailDelivery,
   ): Promise<void>;
+  /**
+   * Atomically serializes per-user password-reset issuance via advisory lock, enforces cooldown
+   * and a rolling 24-hour cap, invalidates prior unused reset tokens, and persists token + outbox.
+   * Returns `false` when suppressed by cooldown or daily cap.
+   */
+  createPasswordResetTokenIfNotCoolingDown(
+    input: NewPasswordResetTokenInput,
+    cooldownSince: Date | null,
+    now: Date,
+    delivery?: NewMailDelivery,
+  ): Promise<boolean>;
   hasRecentPasswordResetToken(userId: string, since: Date): Promise<boolean>;
   hasActivePasswordResetToken(tokenHash: string, now: Date): Promise<boolean>;
   consumePasswordResetTokenAndUpdatePassword(params: {
@@ -119,6 +130,17 @@ export interface AuthRepository {
     input: NewEmailVerificationTokenInput,
     delivery?: NewMailDelivery,
   ): Promise<void>;
+  /**
+   * Atomically serializes per-user email-verification issuance via advisory lock, enforces cooldown
+   * and a rolling 24-hour cap, invalidates prior unused verification tokens, and persists token + outbox.
+   * Returns `false` when suppressed by cooldown or daily cap.
+   */
+  createEmailVerificationTokenIfNotCoolingDown(
+    input: NewEmailVerificationTokenInput,
+    cooldownSince: Date | null,
+    now: Date,
+    delivery?: NewMailDelivery,
+  ): Promise<boolean>;
   hasRecentEmailVerificationToken(userId: string, since: Date): Promise<boolean>;
   consumeEmailVerificationTokenAndCreateSession(params: {
     readonly tokenHash: string;

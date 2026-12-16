@@ -280,8 +280,11 @@ export function createInquiriesService(deps: InquiriesServiceDependencies): Inqu
       } catch (err) {
         // Retry if the 4-digit random inquiryNumber collided; idempotencyKey collisions
         // are already resolved inside createWithDelivery via findByIdempotencyKey.
-        if (isUniqueViolation(err) && attempt < MAX_INQUIRY_NUMBER_RETRIES - 1) {
-          continue;
+        if (isUniqueViolation(err)) {
+          if (attempt < MAX_INQUIRY_NUMBER_RETRIES - 1) {
+            continue;
+          }
+          throw new ConflictError('Failed to allocate unique inquiry number', 'CONFLICT');
         }
         throw err;
       }

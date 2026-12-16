@@ -56,7 +56,12 @@ import type {
   OrderWithItems,
   OverdueOrder,
 } from '@/types/commerce.types.ts';
-import type { PaymentProvider, PaymentStatus, PaymentWebhookEvent } from '@/types/payment.types.ts';
+import type {
+  PaymentProvider,
+  PaymentSettlementEvent,
+  PaymentStatus,
+  PaymentWebhookEvent,
+} from '@/types/payment.types.ts';
 
 const DEFAULT_INVOICE_TTL_MS = 24 * 60 * 60 * 1_000;
 const DEFAULT_EXPIRY_BATCH_SIZE = 50;
@@ -279,7 +284,8 @@ export interface CommerceService {
   ): Promise<AdminOrder>;
 }
 
-function parseWeight(raw: string | null): number {
+/** Parses a 2-decimal kg weight string into exact integer centigrams to avoid IEEE-754 drift. */
+function parseWeightCentigrams(raw: string | null): number {
   if (raw === null) return 0;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed < 0) {
@@ -287,7 +293,7 @@ function parseWeight(raw: string | null): number {
       { field: 'weightKg', message: 'Expected a non-negative numeric value' },
     ]);
   }
-  return parsed;
+  return Math.round(parsed * 100);
 }
 
 export function createCommerceService(deps: CommerceServiceDependencies): CommerceService {
@@ -385,7 +391,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
 
   function buildItems(lines: readonly CartLine[]): readonly NewOrderItem[] {
     return lines.map((line) => {
-      const weight = parseWeight(line.weightKg);
+      const weightCg = parseWeightCentigrams(line.weightKg);
       return {
         id: generateId(),
         orderId: '',
@@ -393,7 +399,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         productNameSnapshot: line.name,
         skuSnapshot: line.sku,
         unitPriceIdr: line.priceIdr,
-        weightKgSnapshot: String(weight),
+        weightKgSnapshot: String(weightCg / 100),
         quantity: line.quantity,
         lineTotalIdr: line.priceIdr * line.quantity,
       };
@@ -440,6 +446,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     if (order.totalIdr <= 0) {
       return null;
     }
+    let createdExternalInvoiceId: string | null = null;
     try {
       const customerEmail = await resolveInvoiceEmail(order.userId, input.customerEmail);
       const invoice = await deps.paymentProvider.createInvoice({
@@ -466,19 +473,40 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         idempotencyReference,
         expiresAt: new Date(now().getTime() + invoiceTtlMs),
       });
-      return await deps.repo.insertPaymentTransaction({
-        id: generateId(),
-        orderId: order.id,
-        provider: deps.paymentProvider.name,
-        externalInvoiceId: invoice.externalInvoiceId,
-        idempotencyReference: invoice.idempotencyReference,
-        checkoutUrl: invoice.checkoutUrl,
-        amountIdr: order.totalIdr,
-        status: 'pending',
-        expiresAt: invoice.expiresAt,
-      });
+      createdExternalInvoiceId = invoice.externalInvoiceId;
+
+      const completed = await deps.repo.completePaymentAttempt(
+        {
+          id: generateId(),
+          orderId: order.id,
+          provider: deps.paymentProvider.name,
+          externalInvoiceId: invoice.externalInvoiceId,
+          idempotencyReference: invoice.idempotencyReference,
+          checkoutUrl: invoice.checkoutUrl,
+          amountIdr: order.totalIdr,
+          status: 'pending',
+          expiresAt: invoice.expiresAt,
+        },
+        attemptExpiresAt,
+        now(),
+      );
+      if (completed.orderClosed === true) {
+        logger.warn(
+          { orderId: order.id, externalInvoiceId: invoice.externalInvoiceId },
+          'order closed before payment invoice could be attached; recorded as expired',
+        );
+        return null;
+      }
+      return completed.payment;
     } catch (err) {
-      logger.warn({ err, orderId: order.id }, 'payment invoice creation failed (retryable)');
+      if (createdExternalInvoiceId !== null) {
+        logger.error(
+          { err, orderId: order.id, externalInvoiceId: createdExternalInvoiceId },
+          'payment invoice created at gateway but failed to persist locally; manual reconciliation may be required',
+        );
+      } else {
+        logger.warn({ err, orderId: order.id }, 'payment invoice creation failed (retryable)');
+      }
       try {
         await deps.repo.releasePaymentAttempt(order.id, attemptExpiresAt);
       } catch (releaseErr) {
@@ -489,11 +517,14 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
     }
   }
 
-  async function applyPaymentEvent(event: PaymentWebhookEvent): Promise<void> {
+  async function applySettlementEvent(event: PaymentSettlementEvent): Promise<void> {
     const result = await deps.repo.applyPaymentWebhook({
       externalInvoiceId: event.externalInvoiceId,
       targetStatus: event.type,
       paidAt: event.type === 'paid' ? event.paidAt : null,
+      ...(event.type === 'paid' && event.verifiedAmountIdr !== undefined
+        ? { verifiedAmountIdr: event.verifiedAmountIdr }
+        : {}),
       rawPayload: event.raw,
       now: now(),
     });
@@ -505,6 +536,17 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           paymentStatus: event.type,
         },
         'payment webhook references an unknown invoice; manual reconciliation required',
+      );
+    }
+    if (result.amountMismatch !== undefined) {
+      logger.error(
+        {
+          orderId: result.amountMismatch.orderId,
+          externalInvoiceId: event.externalInvoiceId,
+          expectedAmountIdr: result.amountMismatch.expectedAmountIdr,
+          verifiedAmountIdr: result.amountMismatch.verifiedAmountIdr,
+        },
+        'payment webhook verified amount is less than order invoice amount; refusing settlement',
       );
     }
     if (result.paidOrder !== undefined) {
@@ -522,6 +564,18 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         },
         'received paid webhook for already closed order; manual refund review required',
       );
+    }
+  }
+
+  async function applyPaymentEvent(event: PaymentWebhookEvent): Promise<void> {
+    if (event.type === 'ignored') {
+      return;
+    }
+    await applySettlementEvent(event);
+    if (event.additionalEvents !== undefined) {
+      for (const extra of event.additionalEvents) {
+        await applySettlementEvent(extra);
+      }
     }
   }
 
@@ -558,13 +612,14 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
   return {
     async getCart(userId) {
       const lines = [...(await deps.repo.getCart(userId))];
+      const totalWeightCg = lines.reduce(
+        (sum, line) => sum + parseWeightCentigrams(line.weightKg) * line.quantity,
+        0,
+      );
       return {
         lines,
         subtotalIdr: lines.reduce((sum, line) => sum + line.priceIdr * line.quantity, 0),
-        totalWeightKg: lines.reduce(
-          (sum, line) => sum + parseWeight(line.weightKg) * line.quantity,
-          0,
-        ),
+        totalWeightKg: totalWeightCg / 100,
       };
     },
 
@@ -667,12 +722,17 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         ]);
       }
 
-      const { lines, subtotalIdr, totalWeightKg } = await this.getCart(userId);
+      const { lines, subtotalIdr } = await this.getCart(userId);
       if (lines.length === 0) {
         throw new ValidationError('Cart is empty', [
           { field: 'cart', message: 'Add an item first' },
         ]);
       }
+
+      const totalWeightCg = lines.reduce(
+        (sum, line) => sum + parseWeightCentigrams(line.weightKg) * line.quantity,
+        0,
+      );
 
       let isQuote: boolean;
       let shippingZoneId: string | null = null;
@@ -688,11 +748,11 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         } else {
           isQuote =
             lines.some((line) => line.requiresQuote) ||
-            totalWeightKg > Number(zone.maxInstantWeightKg);
+            totalWeightCg > parseWeightCentigrams(zone.maxInstantWeightKg);
           shippingZoneId = zone.id;
           shippingIdr = isQuote
             ? 0
-            : zone.baseRateIdr + zone.perKgRateIdr * Math.ceil(totalWeightKg);
+            : zone.baseRateIdr + zone.perKgRateIdr * Math.ceil(totalWeightCg / 100);
         }
       }
 
@@ -714,7 +774,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
         shippingIdr,
         discountIdr: 0,
         totalIdr,
-        totalWeightKg: String(totalWeightKg),
+        totalWeightKg: (totalWeightCg / 100).toFixed(2),
         shippingZoneId,
         shippingRecipient,
         shippingPhone,
@@ -904,7 +964,12 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           'INVALID_ORDER_STATE',
         );
       }
-      const updated = await deps.repo.cancelOrder(orderId, [...CANCELLABLE_STATUSES]);
+      const updated = await deps.repo.cancelOrder(
+        orderId,
+        [...CANCELLABLE_STATUSES],
+        undefined,
+        now(),
+      );
       if (updated === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
       const reloaded = await deps.repo.findOrderForUser(userId, orderId);
       return serializeOrder(reloaded ?? { order: updated, items: found.items, payment: null });
@@ -1190,6 +1255,7 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
           orderId,
           [currentStatus],
           input.notes !== undefined ? input.notes : undefined,
+          now(),
         );
         if (cancelled === null) throw new NotFoundError('Order not found', 'ORDER_NOT_FOUND');
         await notifyOrderLifecycle({

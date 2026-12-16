@@ -408,6 +408,66 @@ export function createAuthRepository(db: Database): AuthRepository {
       });
     },
 
+    async createPasswordResetTokenIfNotCoolingDown(
+      input: NewPasswordResetTokenInput,
+      cooldownSince: Date | null,
+      now: Date,
+      delivery?: NewMailDelivery,
+    ): Promise<boolean> {
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`pwreset:${input.userId}`}))`);
+
+        if (cooldownSince !== null) {
+          const [recent] = await tx
+            .select({ id: passwordResetTokens.id })
+            .from(passwordResetTokens)
+            .where(
+              and(
+                eq(passwordResetTokens.userId, input.userId),
+                gt(passwordResetTokens.createdAt, cooldownSince),
+              ),
+            )
+            .limit(1);
+          if (recent !== undefined) {
+            return false;
+          }
+        }
+
+        const dailyWindowStart = new Date(now.getTime() - 24 * 60 * 60 * 1_000);
+        const dailyRows = await tx
+          .select({ id: passwordResetTokens.id })
+          .from(passwordResetTokens)
+          .where(
+            and(
+              eq(passwordResetTokens.userId, input.userId),
+              gt(passwordResetTokens.createdAt, dailyWindowStart),
+            ),
+          )
+          .limit(10);
+        if (dailyRows.length >= 10) {
+          return false;
+        }
+
+        await tx
+          .update(passwordResetTokens)
+          .set({ usedAt: now })
+          .where(
+            and(eq(passwordResetTokens.userId, input.userId), isNull(passwordResetTokens.usedAt)),
+          );
+
+        await tx.insert(passwordResetTokens).values({
+          id: input.id,
+          userId: input.userId,
+          tokenHash: input.tokenHash,
+          expiresAt: input.expiresAt,
+        });
+        if (delivery !== undefined) {
+          await tx.insert(mailOutbox).values(delivery);
+        }
+        return true;
+      });
+    },
+
     async hasRecentPasswordResetToken(userId: string, since: Date): Promise<boolean> {
       const now = new Date();
       const [row] = await db
@@ -587,6 +647,71 @@ export function createAuthRepository(db: Database): AuthRepository {
         if (delivery !== undefined) {
           await tx.insert(mailOutbox).values(delivery);
         }
+      });
+    },
+
+    async createEmailVerificationTokenIfNotCoolingDown(
+      input: NewEmailVerificationTokenInput,
+      cooldownSince: Date | null,
+      now: Date,
+      delivery?: NewMailDelivery,
+    ): Promise<boolean> {
+      return db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`emailverify:${input.userId}`}))`,
+        );
+
+        if (cooldownSince !== null) {
+          const [recent] = await tx
+            .select({ id: emailVerificationTokens.id })
+            .from(emailVerificationTokens)
+            .where(
+              and(
+                eq(emailVerificationTokens.userId, input.userId),
+                gt(emailVerificationTokens.createdAt, cooldownSince),
+              ),
+            )
+            .limit(1);
+          if (recent !== undefined) {
+            return false;
+          }
+        }
+
+        const dailyWindowStart = new Date(now.getTime() - 24 * 60 * 60 * 1_000);
+        const dailyRows = await tx
+          .select({ id: emailVerificationTokens.id })
+          .from(emailVerificationTokens)
+          .where(
+            and(
+              eq(emailVerificationTokens.userId, input.userId),
+              gt(emailVerificationTokens.createdAt, dailyWindowStart),
+            ),
+          )
+          .limit(10);
+        if (dailyRows.length >= 10) {
+          return false;
+        }
+
+        await tx
+          .update(emailVerificationTokens)
+          .set({ usedAt: now })
+          .where(
+            and(
+              eq(emailVerificationTokens.userId, input.userId),
+              isNull(emailVerificationTokens.usedAt),
+            ),
+          );
+
+        await tx.insert(emailVerificationTokens).values({
+          id: input.id,
+          userId: input.userId,
+          tokenHash: input.tokenHash,
+          expiresAt: input.expiresAt,
+        });
+        if (delivery !== undefined) {
+          await tx.insert(mailOutbox).values(delivery);
+        }
+        return true;
       });
     },
 

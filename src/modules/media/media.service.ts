@@ -1,6 +1,6 @@
 import { generateId } from '@/lib/auth/id.ts';
 import { env } from '@/config/env.ts';
-import { sanitizeImage } from '@/lib/integrations/image-sanitizer.ts';
+import { runWithImageBudget } from '@/lib/integrations/image-sanitizer.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import {
   ConflictError,
@@ -83,18 +83,75 @@ export function createMediaService(
    * and drop the original, whoever completes the upload.
    */
   async function publishReviewImage(row: MediaUploadRow): Promise<MediaUploadRow | null> {
-    const original = await provider.downloadImage(row.bucket, row.objectPath);
-    const published = await provider.publishSanitizedImage(
-      row.objectPath,
-      await sanitizeImage(original),
-    );
-    const verified = await mediaRepo.markVerified(row.id, new Date(), published);
-    if (verified !== null && row.bucket !== published.bucket) {
-      try {
-        await provider.deleteObjects(row.bucket, [row.objectPath]);
-      } catch (err) {
-        // The photo is published and the leftover original is private, so do not fail the request.
-        logger.warn({ err, uploadId: row.id }, 'failed to delete original review photo');
+    const published = await runWithImageBudget(async (sanitize) => {
+      const original = await provider.downloadImage(row.bucket, row.objectPath);
+      const cleanBytes = await sanitize(original);
+      return provider.publishSanitizedImage(row.objectPath, cleanBytes);
+    });
+
+    let verified: MediaUploadRow | null;
+    try {
+      verified = await mediaRepo.markVerified(row.id, new Date(), published);
+    } catch (err) {
+      // Compensate if DB update fails after publishing a new public object.
+      if (row.bucket !== published.bucket) {
+        try {
+          await provider.deleteObjects(published.bucket, [row.objectPath]);
+        } catch (cleanupErr) {
+          logger.error(
+            {
+              err: cleanupErr,
+              uploadId: row.id,
+              bucket: published.bucket,
+              objectPath: row.objectPath,
+            },
+            'failed to roll back published review photo after verification error',
+          );
+        }
+      }
+      throw err;
+    }
+
+    if (verified === null) {
+      // Upload was claimed/deleted by sweepOrphans while sanitizing; remove the newly
+      // published public object so it cannot leak untracked.
+      if (row.bucket !== published.bucket) {
+        try {
+          await provider.deleteObjects(published.bucket, [row.objectPath]);
+        } catch (cleanupErr) {
+          logger.error(
+            {
+              err: cleanupErr,
+              uploadId: row.id,
+              bucket: published.bucket,
+              objectPath: row.objectPath,
+            },
+            'failed to delete published review photo after concurrent orphan sweep',
+          );
+        }
+      }
+      return null;
+    }
+
+    if (row.bucket !== published.bucket) {
+      let deleted = false;
+      let lastDeleteErr: unknown;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await provider.deleteObjects(row.bucket, [row.objectPath]);
+          deleted = true;
+          break;
+        } catch (err) {
+          lastDeleteErr = err;
+        }
+      }
+      if (!deleted) {
+        // Photo is published and original stays in the private bucket, so do not fail the request,
+        // but log at error level with exact bucket/path so operators can purge the quarantined file.
+        logger.error(
+          { err: lastDeleteErr, uploadId: row.id, bucket: row.bucket, objectPath: row.objectPath },
+          'failed to delete quarantined original review photo after retries',
+        );
       }
     }
     return verified;
@@ -141,7 +198,8 @@ export function createMediaService(
       input: RequestUploadUrlBody,
     ): Promise<SignedUploadResult & { uploadId: string }> {
       assertAdminUser(actor);
-      return issueTrackedUpload(actor, input);
+      // Review photos must always enter private quarantine before EXIF stripping, even for admins.
+      return issueTrackedUpload(actor, input, input.folder === 'reviews');
     },
 
     async completeUpload(actor, id) {

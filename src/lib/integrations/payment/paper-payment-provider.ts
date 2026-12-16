@@ -2,12 +2,14 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { logger } from '@/lib/logging/logger.ts';
 import { ServiceUnavailableError } from '@/lib/shared/errors.ts';
-import type {
-  CreateInvoiceInput,
-  CreateInvoiceResult,
-  PaymentProvider,
-  PaymentStatus,
-  PaymentWebhookEvent,
+import {
+  type CreateInvoiceInput,
+  type CreateInvoiceResult,
+  type PaymentProvider,
+  type PaymentSettlementEvent,
+  type PaymentStatus,
+  type PaymentWebhookEvent,
+  resolveAttemptInvoiceNumber,
 } from '@/types/payment.types.ts';
 
 export const PAPER_STAGING_BASE_URL = 'https://open-api.stag-v2.paper.id';
@@ -45,6 +47,14 @@ const SalesInvoiceDetailResponseSchema = z.object({
   data: z.object({
     number: z.string().optional(),
     amount_due: z.number().optional(),
+    total_amount: z.number().optional(),
+    totals: z
+      .object({
+        grandTotalUnformatted: z.number().optional(),
+        amountDueUnformatted: z.number().optional(),
+        paid: z.number().optional(),
+      })
+      .optional(),
     status: z.object({
       payment_status: z.string().min(1),
     }),
@@ -202,27 +212,42 @@ interface ParsedPaperWebhook {
   readonly paidAt?: Date;
 }
 
-function parsePaperWebhookPayload(parsed: unknown, fallbackNow: Date): ParsedPaperWebhook | null {
+type ParsedPaperWebhookResult =
+  | { readonly kind: 'events'; readonly events: readonly ParsedPaperWebhook[] }
+  | { readonly kind: 'ignored'; readonly reason: string };
+
+function parsePaperWebhookPayload(parsed: unknown, fallbackNow: Date): ParsedPaperWebhookResult {
   const invoicePaid = InvoicePaidWebhookSchema.safeParse(parsed);
   if (invoicePaid.success) {
     const inv = invoicePaid.data.data.invoice;
     const mapped = mapPaperStatus(inv.status);
-    if (mapped === 'pending') return null;
+    if (mapped === 'pending') {
+      return { kind: 'ignored', reason: 'non_terminal_invoice_status' };
+    }
     if (mapped === 'paid' && inv.amount_due !== undefined && inv.amount_due > 0) {
-      return null;
+      return { kind: 'ignored', reason: 'partial_payment_amount_due' };
     }
     return {
-      externalInvoiceId: inv.id,
-      eventId: `paper_inv_${inv.id}_${inv.updated_at ?? mapped}`,
-      claimedStatus: mapped,
-      ...(mapped === 'paid' ? { paidAt: parsePaperTimestamp(inv.updated_at, fallbackNow) } : {}),
+      kind: 'events',
+      events: [
+        {
+          externalInvoiceId: inv.id,
+          eventId: `paper_inv_${inv.id}_${inv.updated_at ?? mapped}`,
+          claimedStatus: mapped,
+          ...(mapped === 'paid'
+            ? { paidAt: parsePaperTimestamp(inv.updated_at, fallbackNow) }
+            : {}),
+        },
+      ],
     };
   }
 
   const paymentIn = PaymentInWebhookSchema.safeParse(parsed);
   if (paymentIn.success && paymentIn.data.additional_info !== undefined) {
-    const firstInvoice = paymentIn.data.additional_info.invoices[0];
-    if (firstInvoice === undefined) return null;
+    const invoices = paymentIn.data.additional_info.invoices;
+    if (invoices.length === 0) {
+      return { kind: 'ignored', reason: 'no_invoices_in_callback' };
+    }
 
     const info = paymentIn.data.payment_info;
     const methodDetail =
@@ -239,26 +264,36 @@ function parsePaperWebhookPayload(parsed: unknown, fallbackNow: Date): ParsedPap
       info?.status ??
       paymentIn.data.transaction_status;
 
-    if (rawStatus === undefined) return null;
+    if (rawStatus === undefined) {
+      return { kind: 'ignored', reason: 'missing_payment_status' };
+    }
     const mapped = mapPaperStatus(rawStatus);
-    if (mapped === 'pending') return null;
+    if (mapped === 'pending') {
+      return { kind: 'ignored', reason: 'non_terminal_payment_status' };
+    }
 
-    const eventId =
-      paymentIn.data.transaction_id ??
-      paymentIn.data.ref_id ??
-      paymentIn.data.external_id ??
-      `paper_pay_${firstInvoice.uuid}_${mapped}`;
-
+    const baseEventId =
+      paymentIn.data.transaction_id ?? paymentIn.data.ref_id ?? paymentIn.data.external_id;
     const rawPaidAt = methodDetail?.paid_at ?? methodDetail?.transaction_time;
+    const paidAt = mapped === 'paid' ? parsePaperTimestamp(rawPaidAt, fallbackNow) : undefined;
+
     return {
-      externalInvoiceId: firstInvoice.uuid,
-      eventId,
-      claimedStatus: mapped,
-      ...(mapped === 'paid' ? { paidAt: parsePaperTimestamp(rawPaidAt, fallbackNow) } : {}),
+      kind: 'events',
+      events: invoices.map((inv, idx) => ({
+        externalInvoiceId: inv.uuid,
+        eventId:
+          baseEventId !== undefined
+            ? invoices.length === 1
+              ? baseEventId
+              : `${baseEventId}:${idx}`
+            : `paper_pay_${inv.uuid}_${mapped}`,
+        claimedStatus: mapped,
+        ...(paidAt !== undefined ? { paidAt } : {}),
+      })),
     };
   }
 
-  return null;
+  return { kind: 'ignored', reason: 'unhandled_callback_shape' };
 }
 
 /**
@@ -293,10 +328,10 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
     return { clientId: config.clientId, clientSecret: config.clientSecret };
   }
 
-  async function fetchLiveInvoiceStatus(
+  async function fetchLiveInvoiceDetails(
     invoiceId: string,
     creds: { readonly clientId: string; readonly clientSecret: string },
-  ): Promise<PaymentStatus | null> {
+  ): Promise<{ readonly status: PaymentStatus; readonly verifiedAmountIdr?: number } | null> {
     const unavailable = (details: Readonly<Record<string, unknown>>): ServiceUnavailableError => {
       logger.warn({ ...details, externalInvoiceId: invoiceId }, 'paper.id invoice lookup failed');
       return new ServiceUnavailableError('Payment status could not be confirmed; please retry');
@@ -333,15 +368,18 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
     const parsed = SalesInvoiceDetailResponseSchema.safeParse(body);
     if (!parsed.success) throw unavailable({ reason: 'unexpected_response_shape' });
 
-    const status = mapPaperStatus(parsed.data.data.status.payment_status);
-    if (
-      status === 'paid' &&
-      parsed.data.data.amount_due !== undefined &&
-      parsed.data.data.amount_due > 0
-    ) {
-      return 'pending';
+    const data = parsed.data.data;
+    const status = mapPaperStatus(data.status.payment_status);
+    const amountDue = data.amount_due ?? data.totals?.amountDueUnformatted;
+    if (status === 'paid' && amountDue !== undefined && amountDue > 0) {
+      return { status: 'pending' };
     }
-    return status;
+    const verifiedAmountIdr =
+      data.totals?.paid ?? data.total_amount ?? data.totals?.grandTotalUnformatted;
+    return {
+      status,
+      ...(verifiedAmountIdr !== undefined ? { verifiedAmountIdr } : {}),
+    };
   }
 
   return {
@@ -370,10 +408,14 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
               },
             ];
 
+      const invoiceNumber = resolveAttemptInvoiceNumber(
+        input.orderNumber,
+        input.idempotencyReference,
+      );
       const payload: Record<string, unknown> = {
         invoice_date: formatPaperDate(now()),
         due_date: formatPaperDate(input.expiresAt),
-        number: input.orderNumber,
+        number: invoiceNumber,
         document_reference: input.orderNumber.slice(0, 25),
         customer: {
           id: input.customerId ?? input.orderId,
@@ -443,7 +485,8 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
     },
 
     async getInvoiceStatus(externalInvoiceId: string): Promise<PaymentStatus | null> {
-      return fetchLiveInvoiceStatus(externalInvoiceId, requireCredentials());
+      const live = await fetchLiveInvoiceDetails(externalInvoiceId, requireCredentials());
+      return live === null ? null : live.status;
     },
 
     async verifyWebhook(
@@ -477,37 +520,62 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
         return null;
       }
 
-      const webhook = parsePaperWebhookPayload(parsedJson, now());
-      if (webhook === null) return null;
+      const parsedWebhook = parsePaperWebhookPayload(parsedJson, now());
+      if (parsedWebhook.kind === 'ignored') {
+        return { type: 'ignored', reason: parsedWebhook.reason, raw: parsedJson };
+      }
 
-      const liveStatus = await fetchLiveInvoiceStatus(webhook.externalInvoiceId, {
+      const creds = {
         clientId: config.clientId,
         clientSecret: config.clientSecret,
-      });
-      if (liveStatus === null) return null;
-
-      if (liveStatus !== webhook.claimedStatus) {
-        return null;
-      }
-
-      if (webhook.claimedStatus === 'paid') {
-        return {
-          type: 'paid',
-          eventId: webhook.eventId,
-          externalInvoiceId: webhook.externalInvoiceId,
-          idempotencyReference: webhook.externalInvoiceId,
-          paidAt: webhook.paidAt ?? now(),
-          raw: parsedJson,
-        };
-      }
-
-      return {
-        type: webhook.claimedStatus,
-        eventId: webhook.eventId,
-        externalInvoiceId: webhook.externalInvoiceId,
-        idempotencyReference: webhook.externalInvoiceId,
-        raw: parsedJson,
       };
+      const verifiedEvents: PaymentSettlementEvent[] = [];
+
+      for (const webhook of parsedWebhook.events) {
+        const live = await fetchLiveInvoiceDetails(webhook.externalInvoiceId, creds);
+        if (live === null) return null;
+
+        if (live.status === 'pending') {
+          // Authenticated callback arrived before Paper.id's GET endpoint reflected settlement
+          // (read-after-write lag) or partial payment is still outstanding. Return 503 so
+          // Paper.id retries without settling an unpaid order.
+          throw new ServiceUnavailableError(
+            'Payment status is not yet confirmed by the gateway; please retry',
+          );
+        }
+
+        if (live.status !== webhook.claimedStatus) {
+          return null;
+        }
+
+        if (webhook.claimedStatus === 'paid') {
+          verifiedEvents.push({
+            type: 'paid',
+            eventId: webhook.eventId,
+            externalInvoiceId: webhook.externalInvoiceId,
+            idempotencyReference: webhook.externalInvoiceId,
+            paidAt: webhook.paidAt ?? now(),
+            ...(live.verifiedAmountIdr !== undefined
+              ? { verifiedAmountIdr: live.verifiedAmountIdr }
+              : {}),
+            raw: parsedJson,
+          });
+        } else {
+          verifiedEvents.push({
+            type: webhook.claimedStatus,
+            eventId: webhook.eventId,
+            externalInvoiceId: webhook.externalInvoiceId,
+            idempotencyReference: webhook.externalInvoiceId,
+            raw: parsedJson,
+          });
+        }
+      }
+
+      const [primary, ...rest] = verifiedEvents;
+      if (primary === undefined) {
+        return { type: 'ignored', reason: 'no_verified_events', raw: parsedJson };
+      }
+      return rest.length > 0 ? { ...primary, additionalEvents: rest } : primary;
     },
 
     mapStatus: mapPaperStatus,

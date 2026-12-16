@@ -827,6 +827,9 @@ export function createCommerceWebhookRoutes(
     if (event === null) {
       throw new UnauthorizedError('Invalid payment webhook signature or payload', 'UNAUTHORIZED');
     }
+    if (event.type === 'ignored') {
+      return c.json(ok({ received: true, ignored: true }, 'Webhook acknowledged (ignored)'), 200);
+    }
     await commerceService.processWebhook(event);
     return c.json(ok({ received: true }, 'Webhook processed'), 200);
   });

@@ -32,14 +32,18 @@ export interface CreateInvoiceResult {
   readonly expiresAt: Date;
 }
 
-export type PaymentWebhookEvent =
+export type PaymentSettlementEvent =
   | {
       readonly type: 'paid';
       readonly eventId: string;
       readonly externalInvoiceId: string;
       readonly idempotencyReference: string;
       readonly paidAt: Date;
+      /** Authoritative invoice total/paid amount from the gateway when available. */
+      readonly verifiedAmountIdr?: number;
       readonly raw: unknown;
+      /** Additional verified invoice events from a multi-invoice gateway callback. */
+      readonly additionalEvents?: readonly PaymentSettlementEvent[];
     }
   | {
       readonly type: 'expired' | 'failed';
@@ -47,7 +51,32 @@ export type PaymentWebhookEvent =
       readonly externalInvoiceId: string;
       readonly idempotencyReference: string;
       readonly raw: unknown;
+      readonly additionalEvents?: readonly PaymentSettlementEvent[];
     };
+
+export type PaymentWebhookEvent =
+  | PaymentSettlementEvent
+  | {
+      readonly type: 'ignored';
+      readonly reason: string;
+      readonly raw: unknown;
+    };
+
+/**
+ * Derives a provider-safe invoice number that stays unique across retry attempts.
+ * First attempt (`idempotencyReference === orderId`) keeps `orderNumber` unchanged;
+ * retries (`${orderId}:r1`, `:r2`, ...) append `-R1`, `-R2`, etc.
+ */
+export function resolveAttemptInvoiceNumber(
+  orderNumber: string,
+  idempotencyReference: string,
+): string {
+  const match = /:r(\d+)$/.exec(idempotencyReference);
+  if (match === null || match[1] === undefined) {
+    return orderNumber;
+  }
+  return `${orderNumber}-R${match[1]}`;
+}
 
 /**
  * Gateway boundary. The checkout service depends only on this interface, so

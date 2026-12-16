@@ -258,7 +258,7 @@ export function createUsersService(
       if (nextActive === false && actor.id === targetUserId) {
         throw new ConflictError('You cannot deactivate your own account', 'CANNOT_DEACTIVATE_SELF');
       }
-      if (input.role === 'user' && actor.id === targetUserId) {
+      if (input.role !== undefined && input.role !== 'admin' && actor.id === targetUserId) {
         throw new ConflictError('You cannot demote your own admin role', 'CANNOT_DEMOTE_SELF');
       }
 

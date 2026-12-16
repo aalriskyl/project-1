@@ -1,6 +1,9 @@
 import type { Context, MiddlewareHandler, Next } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { ValidationError } from '@/lib/shared/errors.ts';
 import type { AppEnv } from '@/types/app.ts';
+
+const BODYLESS_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // PostgreSQL text parameters reject NUL (22P05). Other control characters such
 // as newlines and tabs are valid in Markdown bodies, so only NUL is rejected.
@@ -79,6 +82,34 @@ export const rejectControlChars: MiddlewareHandler<AppEnv> = async (
   c: Context<AppEnv>,
   next: Next,
 ) => {
+  // Reject NUL bytes in path or query parameters before any route handler hits Postgres (22P05).
+  const rawUrl = c.req.url;
+  if (rawUrl.includes(NUL) || /%00/i.test(rawUrl)) {
+    let hasQueryOrPathNul = c.req.path.includes(NUL);
+    if (!hasQueryOrPathNul) {
+      const qIdx = rawUrl.indexOf('?');
+      if (qIdx !== -1) {
+        const params = new URLSearchParams(rawUrl.slice(qIdx + 1));
+        for (const [key, value] of params) {
+          if (key.includes(NUL) || value.includes(NUL)) {
+            hasQueryOrPathNul = true;
+            break;
+          }
+        }
+      }
+    }
+    if (hasQueryOrPathNul) {
+      throw new ValidationError('Request URL contains a NUL character', [
+        {
+          field: 'query',
+          message: 'NUL characters are not allowed in URL path or query parameters',
+        },
+      ]);
+    }
+  }
+
+  if (BODYLESS_METHODS.has(c.req.method.toUpperCase())) return next();
+
   const contentType = (c.req.header('content-type') ?? '').toLowerCase();
   if (!contentType.includes('json')) return next();
 
@@ -87,7 +118,11 @@ export const rejectControlChars: MiddlewareHandler<AppEnv> = async (
     // Hono caches this read and reuses it for c.req.json(), avoiding a second
     // full-body clone/buffer allocation on every JSON request.
     rawText = await c.req.text();
-  } catch {
+  } catch (err: unknown) {
+    // Never swallow Hono's bodyLimit or HTTPException rejections on chunked/oversized streams.
+    if (err instanceof HTTPException || (err instanceof Error && err.name === 'BodyLimitError')) {
+      throw err;
+    }
     return next();
   }
 

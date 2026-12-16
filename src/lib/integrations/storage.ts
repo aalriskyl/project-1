@@ -373,13 +373,47 @@ export function createSupabaseStorageProvider(
             cache: 'no-store',
           },
         );
-        const size = Number(response.headers.get('content-length') ?? 0);
-        if (!response.ok || size > MAX_IMAGE_UPLOAD_BYTES) {
+        const rawLength = response.headers.get('content-length');
+        const declaredSize = rawLength !== null ? Number(rawLength) : null;
+        if (
+          !response.ok ||
+          (declaredSize !== null &&
+            (!Number.isFinite(declaredSize) || declaredSize > MAX_IMAGE_UPLOAD_BYTES))
+        ) {
           await response.body?.cancel();
-          throw new Error(`Storage download failed (status ${response.status}, ${size} bytes)`);
+          throw new Error(
+            `Storage download failed (status ${response.status}, ${declaredSize ?? 'unknown'} bytes)`,
+          );
         }
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        if (bytes.length > MAX_IMAGE_UPLOAD_BYTES) throw new Error('Stored image is too large');
+        // Stream with a strict byte ceiling so chunked responses without Content-Length
+        // cannot exhaust heap memory.
+        if (response.body === null) {
+          return new Uint8Array(0);
+        }
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let totalBytes = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value !== undefined) {
+              totalBytes += value.byteLength;
+              if (totalBytes > MAX_IMAGE_UPLOAD_BYTES) {
+                throw new Error('Stored image exceeds maximum allowed size');
+              }
+              chunks.push(value);
+            }
+          }
+        } finally {
+          await reader.cancel();
+        }
+        const bytes = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
         return bytes;
       } catch (err) {
         throw new ServiceUnavailableError(

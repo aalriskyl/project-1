@@ -1,11 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import type {
-  CreateInvoiceInput,
-  CreateInvoiceResult,
-  PaymentProvider,
-  PaymentStatus,
-  PaymentWebhookEvent,
+import {
+  type CreateInvoiceInput,
+  type CreateInvoiceResult,
+  type PaymentProvider,
+  type PaymentStatus,
+  type PaymentWebhookEvent,
+  resolveAttemptInvoiceNumber,
 } from '@/types/payment.types.ts';
 
 export interface MockPaymentProviderConfig {
@@ -44,7 +45,11 @@ export function createMockPaymentProvider(config: MockPaymentProviderConfig): Pa
     name: 'mock',
 
     async createInvoice(input: CreateInvoiceInput): Promise<CreateInvoiceResult> {
-      const externalInvoiceId = `mock_${input.orderNumber}`;
+      const invoiceNumber = resolveAttemptInvoiceNumber(
+        input.orderNumber,
+        input.idempotencyReference,
+      );
+      const externalInvoiceId = `mock_${invoiceNumber}`;
       return {
         checkoutUrl: `${baseUrl}/invoice/${encodeURIComponent(externalInvoiceId)}`,
         externalInvoiceId,

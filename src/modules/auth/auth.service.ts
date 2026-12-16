@@ -320,19 +320,13 @@ export function createAuthService(
         return finish();
       }
 
-      if (
-        forgotPasswordCooldownMs > 0 &&
-        (await authRepo.hasRecentEmailVerificationToken(
-          existing.id,
-          new Date(Date.now() - forgotPasswordCooldownMs),
-        ))
-      ) {
-        return finish();
-      }
+      const now = new Date();
+      const cooldownSince =
+        forgotPasswordCooldownMs > 0 ? new Date(now.getTime() - forgotPasswordCooldownMs) : null;
 
       const rawToken = generateOpaqueToken();
       const tokenId = generateId();
-      const expiresAt = new Date(Date.now() + emailVerificationTtlSec * 1000);
+      const expiresAt = new Date(now.getTime() + emailVerificationTtlSec * 1000);
       const email = {
         to: existing.email,
         displayName: existing.displayName,
@@ -348,17 +342,19 @@ export function createAuthService(
             }
           : undefined;
 
-      await authRepo.createEmailVerificationToken(
+      const created = await authRepo.createEmailVerificationTokenIfNotCoolingDown(
         {
           id: tokenId,
           userId: existing.id,
           tokenHash: hashTokenSha256(rawToken),
           expiresAt,
         },
+        cooldownSince,
+        now,
         delivery,
       );
 
-      if (mailer !== undefined) {
+      if (created && mailer !== undefined) {
         await mailer.sendEmailVerificationEmail(email);
       }
 
@@ -599,19 +595,13 @@ export function createAuthService(
         return finishForgotPassword();
       }
 
-      if (
-        forgotPasswordCooldownMs > 0 &&
-        (await authRepo.hasRecentPasswordResetToken(
-          existing.id,
-          new Date(Date.now() - forgotPasswordCooldownMs),
-        ))
-      ) {
-        return finishForgotPassword();
-      }
+      const now = new Date();
+      const cooldownSince =
+        forgotPasswordCooldownMs > 0 ? new Date(now.getTime() - forgotPasswordCooldownMs) : null;
 
       const rawResetToken = generateOpaqueToken();
       const tokenHash = hashTokenSha256(rawResetToken);
-      const expiresAt = new Date(Date.now() + passwordResetTtlSec * 1000);
+      const expiresAt = new Date(now.getTime() + passwordResetTtlSec * 1000);
 
       const id = generateId();
       const resetUrl = `${appPublicUrl}/auth/reset-password?token=${encodeURIComponent(rawResetToken)}`;
@@ -625,16 +615,18 @@ export function createAuthService(
         mailer === undefined && env.MAIL_OUTBOX_ENCRYPTION_KEY !== undefined
           ? { id, payload: await encryptMail(email, env.MAIL_OUTBOX_ENCRYPTION_KEY), expiresAt }
           : undefined;
-      await authRepo.createPasswordResetToken(
+      const created = await authRepo.createPasswordResetTokenIfNotCoolingDown(
         {
           id,
           userId: existing.id,
           tokenHash,
           expiresAt,
         },
+        cooldownSince,
+        now,
         delivery,
       );
-      if (mailer !== undefined) await mailer.sendPasswordResetEmail(email);
+      if (created && mailer !== undefined) await mailer.sendPasswordResetEmail(email);
 
       return finishForgotPassword();
     },
