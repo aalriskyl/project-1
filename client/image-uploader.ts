@@ -15,7 +15,8 @@ export const DEFAULT_UPLOAD_CONCURRENCY = 4;
 export const ALLOWED_INPUT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] as const;
 
 export type AllowedInputType = (typeof ALLOWED_INPUT_TYPES)[number];
-export type MediaFolder = 'products' | 'categories' | 'articles' | 'clients' | 'brands';
+export type MediaFolder =
+  'products' | 'categories' | 'articles' | 'clients' | 'brands' | 'campaigns';
 
 export type ImageUploadErrorCode =
   | 'UNSUPPORTED_TYPE'

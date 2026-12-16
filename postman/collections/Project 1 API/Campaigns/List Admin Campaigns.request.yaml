@@ -1,0 +1,39 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/campaigns?limit=20'
+order: 2000
+queryParams:
+  - key: limit
+    value: '20'
+    description: Items per page (1..100, default 20)
+  - key: page
+    value: '1'
+    disabled: true
+    description: Optional 1-based page number (mutually exclusive with cursor)
+  - key: cursor
+    value: ''
+    disabled: true
+    description: Opaque cursor from previous page meta.nextCursor
+  - key: status
+    value: active
+    disabled: true
+    description: Optional status filter (active, inactive)
+  - key: q
+    value: ''
+    disabled: true
+    description: Optional name search
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns paginated campaigns', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('campaignId', json.data[0].id);
+        }
+      });

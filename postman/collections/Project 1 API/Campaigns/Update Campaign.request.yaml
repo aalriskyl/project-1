@@ -1,0 +1,28 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/v1/admin/campaigns/{{campaignId}}'
+order: 2300
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Promo Akhir Tahun Genset 2026 (Updated)",
+      "imageUrl": "{{uploadedPublicUrl}}",
+      "isActive": true,
+      "sortOrder": 5
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns updated campaign', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.be.a('string');
+      });

@@ -1,0 +1,25 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/campaigns?limit=50'
+order: 1000
+auth:
+  type: noauth
+queryParams:
+  - key: limit
+    value: '50'
+    description: Maximum active campaigns to return (1..100, default 50)
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns active campaigns array', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0].id) {
+          pm.environment.set('campaignId', json.data[0].id);
+        }
+      });

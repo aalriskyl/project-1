@@ -2,6 +2,7 @@ import { collectMediaStrings } from '@/modules/media/media-attachments.repositor
 import { env } from '@/config/env.ts';
 import type { ArticleRow } from '@/db/schema/articles.ts';
 import type { BrandRow } from '@/db/schema/brands.ts';
+import type { CampaignRow } from '@/db/schema/campaigns.ts';
 import type { CategoryRow } from '@/db/schema/categories.ts';
 import type { EmailVerificationTokenRow } from '@/db/schema/email-verification-tokens.ts';
 import type { MediaUploadRow } from '@/db/schema/media-uploads.ts';
@@ -30,6 +31,7 @@ import type {
   RefreshTokenWithUser,
 } from '@/types/auth.types.ts';
 import type { BrandsRepository } from '@/types/brands.types.ts';
+import type { CampaignsRepository } from '@/types/campaigns.types.ts';
 import type {
   CatalogRepository,
   CategoryWithParentRow,
@@ -104,6 +106,7 @@ export interface InMemoryDatastore {
   readonly usersRepo: UsersRepository;
   readonly catalogRepo: CatalogRepository;
   readonly brandsRepo: BrandsRepository;
+  readonly campaignsRepo: CampaignsRepository;
   readonly productsRepo: ProductsRepository;
   readonly reviewsRepo: ReviewsRepository;
   readonly articlesRepo: ArticlesRepository;
@@ -177,6 +180,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
   const whatsappOtpTokensById = new Map<string, WhatsappOtpTokenRow>();
   const categoriesById = new Map<string, CategoryRow>();
   const brandsById = new Map<string, BrandRow>();
+  const campaignsById = new Map<string, CampaignRow>();
   const productsById = new Map<string, ProductRow>();
   const sparepartsByParent = new Map<
     string,
@@ -3141,11 +3145,109 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     },
   };
 
+  const campaignsRepo: CampaignsRepository = {
+    listPublic(limit) {
+      return Promise.resolve(
+        [...campaignsById.values()]
+          .filter((row) => isRecordActive(row))
+          .sort(
+            (a, b) =>
+              a.sortOrder - b.sortOrder ||
+              b.createdAt.getTime() - a.createdAt.getTime() ||
+              b.id.localeCompare(a.id),
+          )
+          .slice(0, limit),
+      );
+    },
+    findActiveById(id) {
+      const row = campaignsById.get(id);
+      return Promise.resolve(row !== undefined && isRecordActive(row) ? row : null);
+    },
+    listAdminCursor({ limit, cursor, query, status, createdFrom, createdTo }) {
+      const filtered = [...campaignsById.values()]
+        .filter((row) => {
+          if (!matchesStatusFilter(row, status)) return false;
+          if (!matchesDateRange(row.createdAt, createdFrom, createdTo)) return false;
+          if (query !== undefined && !row.name.toLowerCase().includes(query.toLowerCase())) {
+            return false;
+          }
+          return true;
+        })
+        .sort(compareCreatedAtDesc);
+      return Promise.resolve(applyDescCursor(filtered, cursor, (r) => r.createdAt).slice(0, limit));
+    },
+    listAdminOffset({ limit, offset, query, status, createdFrom, createdTo }) {
+      const filtered = [...campaignsById.values()]
+        .filter((row) => {
+          if (!matchesStatusFilter(row, status)) return false;
+          if (!matchesDateRange(row.createdAt, createdFrom, createdTo)) return false;
+          if (query !== undefined && !row.name.toLowerCase().includes(query.toLowerCase())) {
+            return false;
+          }
+          return true;
+        })
+        .sort(compareCreatedAtDesc);
+      return Promise.resolve({
+        items: filtered.slice(offset, offset + limit),
+        total: filtered.length,
+      });
+    },
+    findById(id) {
+      return Promise.resolve(campaignsById.get(id) ?? null);
+    },
+    create(input) {
+      const now = new Date();
+      const row: CampaignRow = {
+        id: input.id,
+        name: input.name,
+        imageUrl: input.imageUrl,
+        sortOrder: input.sortOrder,
+        isActive: input.isActive,
+        deletedAt: input.deletedAt ?? null,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      campaignsById.set(row.id, row);
+      return Promise.resolve(row);
+    },
+    updateById(id, patch) {
+      const existing = campaignsById.get(id);
+      if (existing === undefined) return Promise.resolve(null);
+      const updated: CampaignRow = {
+        ...existing,
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.imageUrl !== undefined ? { imageUrl: patch.imageUrl } : {}),
+        ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
+        ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+        ...(patch.deletedAt !== undefined ? { deletedAt: patch.deletedAt } : {}),
+        ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
+        updatedAt: new Date(),
+      };
+      campaignsById.set(id, updated);
+      return Promise.resolve(updated);
+    },
+    softDeleteById(id, deletedAt, updatedBy) {
+      const existing = campaignsById.get(id);
+      if (existing === undefined) return Promise.resolve(false);
+      campaignsById.set(id, {
+        ...existing,
+        isActive: false,
+        deletedAt,
+        ...(updatedBy !== undefined ? { updatedBy } : {}),
+        updatedAt: new Date(),
+      });
+      return Promise.resolve(true);
+    },
+  };
+
   return {
     authRepo,
     usersRepo,
     catalogRepo,
     brandsRepo,
+    campaignsRepo,
     productsRepo,
     reviewsRepo,
     articlesRepo,

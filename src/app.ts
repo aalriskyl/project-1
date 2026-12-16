@@ -54,6 +54,11 @@ import { createBrandsRepository } from '@/modules/brands/brands.repository.ts';
 import { type BrandsService, createBrandsService } from '@/modules/brands/brands.service.ts';
 import { createCatalogRepository } from '@/modules/catalog/catalog.repository.ts';
 import { type CatalogService, createCatalogService } from '@/modules/catalog/catalog.service.ts';
+import { createCampaignsRepository } from '@/modules/campaigns/campaigns.repository.ts';
+import {
+  type CampaignsService,
+  createCampaignsService,
+} from '@/modules/campaigns/campaigns.service.ts';
 import { createClientsRepository } from '@/modules/clients/clients.repository.ts';
 import { type ClientsService, createClientsService } from '@/modules/clients/clients.service.ts';
 import { createMediaRepository } from '@/modules/media/media.repository.ts';
@@ -147,6 +152,7 @@ export interface AppDependencies {
   readonly regionsService?: RegionsService;
   readonly articlesService?: ArticlesService;
   readonly clientsService?: ClientsService;
+  readonly campaignsService?: CampaignsService;
   readonly inquiryService?: InquiriesService;
   readonly seoService?: SeoService;
   readonly redirectsRepo?: RedirectRepository;
@@ -297,6 +303,13 @@ export function createApp(deps: AppDependencies = {}) {
   const clientsService =
     deps.clientsService ??
     createClientsService(createClientsRepository(db), {
+      revalidator: activeRevalidator,
+      cache: activeCache,
+      auditRecorder: auditService,
+    });
+  const campaignsService =
+    deps.campaignsService ??
+    createCampaignsService(createCampaignsRepository(db), {
       revalidator: activeRevalidator,
       cache: activeCache,
       auditRecorder: auditService,
@@ -456,6 +469,7 @@ export function createApp(deps: AppDependencies = {}) {
     regionsService,
     articlesService,
     clientsService,
+    campaignsService,
     seoService,
     mediaService,
     commerceService,

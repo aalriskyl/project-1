@@ -125,3 +125,8 @@ values:
     enabled: true
     type: default
     description: Voucher UUIDv7 auto-populated by Vouchers requests
+  - key: campaignId
+    value: ''
+    enabled: true
+    type: default
+    description: Campaign UUIDv7 auto-populated by Campaigns requests

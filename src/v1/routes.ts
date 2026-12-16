@@ -30,6 +30,11 @@ import {
 } from '@/modules/catalog/catalog.routes.ts';
 import type { CatalogService } from '@/modules/catalog/catalog.service.ts';
 import {
+  createAdminCampaignsRoutes,
+  createPublicCampaignsRoutes,
+} from '@/modules/campaigns/campaigns.routes.ts';
+import type { CampaignsService } from '@/modules/campaigns/campaigns.service.ts';
+import {
   createAdminClientsRoutes,
   createPublicClientsRoutes,
 } from '@/modules/clients/clients.routes.ts';
@@ -85,6 +90,7 @@ export interface V1RoutesDependencies {
   readonly regionsService: RegionsService;
   readonly articlesService: ArticlesService;
   readonly clientsService: ClientsService;
+  readonly campaignsService?: CampaignsService;
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
   readonly commerceService: CommerceService;
@@ -121,6 +127,12 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/products', createPublicProductsRoutes(deps.productsService))
     .route('/articles', createPublicArticlesRoutes(deps.articlesService))
     .route('/clients', createPublicClientsRoutes(deps.clientsService))
+    .route(
+      '/campaigns',
+      ...(deps.campaignsService !== undefined
+        ? ([createPublicCampaignsRoutes(deps.campaignsService)] as const)
+        : ([new OpenAPIHono<AppEnv>()] as const)),
+    )
     .route('/inquiries', createPublicInquiriesRoutes(deps.inquiryService, deps.inquiryRateLimiter))
     .route('/seo', createSeoRoutes(deps.catalogService, deps.seoService))
     .route('/regions', createPublicRegionsRoutes(deps.regionsService))
@@ -130,6 +142,12 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/reviews', createAdminReviewsRoutes(deps.reviewsService, authGuard))
     .route('/admin/articles', createAdminArticlesRoutes(deps.articlesService, authGuard))
     .route('/admin/clients', createAdminClientsRoutes(deps.clientsService, authGuard))
+    .route(
+      '/admin/campaigns',
+      ...(deps.campaignsService !== undefined
+        ? ([createAdminCampaignsRoutes(deps.campaignsService, authGuard)] as const)
+        : ([new OpenAPIHono<AppEnv>()] as const)),
+    )
     .route('/admin/inquiries', createAdminInquiriesRoutes(deps.inquiryService, authGuard))
     .route('/admin/media', createAdminMediaRoutes(deps.mediaService, authGuard))
     .route(

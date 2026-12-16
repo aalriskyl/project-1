@@ -18,7 +18,7 @@ queryParams:
   - key: resource
     value: products
     disabled: true
-    description: Filter by resource module (products, categories, brands, articles, clients, reviews, inquiries, orders, shipping_zones, warranties, vouchers, users, media)
+    description: Filter by resource module (products, categories, brands, articles, clients, campaigns, reviews, inquiries, orders, shipping_zones, warranties, vouchers, users, media)
   - key: resourceId
     value: '{{productId}}'
     disabled: true

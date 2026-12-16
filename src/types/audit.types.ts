@@ -9,6 +9,7 @@ export const AUDIT_RESOURCES = [
   'brands',
   'articles',
   'clients',
+  'campaigns',
   'reviews',
   'inquiries',
   'orders',
