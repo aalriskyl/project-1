@@ -20,7 +20,16 @@ interface ImageSlotWaiter {
 }
 
 let active = 0;
+let idleResolvers: (() => void)[] = [];
 const waiting: ImageSlotWaiter[] = [];
+
+function notifyIfIdle(): void {
+  if (active === 0 && idleResolvers.length > 0) {
+    const resolvers = idleResolvers;
+    idleResolvers = [];
+    for (const resolve of resolvers) resolve();
+  }
+}
 
 async function withImageSlot<T>(run: () => Promise<T>): Promise<T> {
   if (active >= MAX_CONCURRENT_IMAGES) {
@@ -59,7 +68,39 @@ async function withImageSlot<T>(run: () => Promise<T>): Promise<T> {
   } finally {
     const next = waiting.shift();
     if (next !== undefined) next.grant();
-    else active -= 1;
+    else {
+      active -= 1;
+      notifyIfIdle();
+    }
+  }
+}
+
+/**
+ * Rejects queued image-processing waiters and waits up to `timeoutMs` for in-flight
+ * `sharp` decodes to finish before graceful shutdown exits.
+ */
+export async function drainImageSanitizer(timeoutMs: number = 5_000): Promise<void> {
+  while (waiting.length > 0) {
+    const waiter = waiting.shift();
+    if (waiter !== undefined) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new ServiceUnavailableError('Server is shutting down', 'SERVICE_UNAVAILABLE'));
+    }
+  }
+  if (active === 0) return;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        idleResolvers.push(resolve);
+      }),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

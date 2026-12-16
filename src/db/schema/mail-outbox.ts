@@ -20,6 +20,9 @@ export const mailOutbox = pgTable(
     index('mail_outbox_pending_idx')
       .on(t.nextAttemptAt)
       .where(sql`${t.finishedAt} is null`),
+    index('mail_outbox_finished_at_idx')
+      .on(t.finishedAt)
+      .where(sql`${t.finishedAt} is not null`),
   ],
 ).enableRLS();
 

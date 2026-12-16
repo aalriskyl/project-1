@@ -569,7 +569,15 @@ export function createCatalogService(
         resource: 'categories',
         resourceId: updated.id,
         resourceLabel: updated.name,
-        changes: computeAuditDiff(existing, updated),
+        changes: computeAuditDiff(existing, updated, {
+          ignoreKeys: [
+            'parentName',
+            'parentSlug',
+            'parentIsActive',
+            'parentDeletedAt',
+            'parentSpecSchema',
+          ],
+        }),
       });
 
       return serializeCategory({

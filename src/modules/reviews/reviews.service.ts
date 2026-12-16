@@ -321,7 +321,7 @@ export function createReviewsService(
     async deleteReview(actor: AuthUser, reviewId: string): Promise<void> {
       assertAdminUser(actor);
 
-      const deleted = await reviewsRepo.deleteAndSyncRating(reviewId);
+      const deleted = await reviewsRepo.deleteAndSyncRating(reviewId, actor.id);
       if (deleted === null) {
         throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');
       }
@@ -352,6 +352,7 @@ export function createReviewsService(
         {
           ...(input.data.isPublished !== undefined ? { isPublished: input.data.isPublished } : {}),
           ...(nextActive !== undefined ? { isActive: nextActive } : {}),
+          updatedBy: actor.id,
         },
         new Date(),
       );
@@ -377,7 +378,7 @@ export function createReviewsService(
     async bulkDeleteReviews(actor: AuthUser, input: BulkDeleteBody): Promise<BulkDeleteResult> {
       assertAdminUser(actor);
 
-      const result = await reviewsRepo.bulkDeleteAndSyncRatings(input.ids, new Date());
+      const result = await reviewsRepo.bulkDeleteAndSyncRatings(input.ids, new Date(), actor.id);
       await revalidator.notify([
         'products',
         ...result.productSlugs.map((slug) => `product:${slug}`),

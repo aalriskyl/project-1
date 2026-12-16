@@ -612,7 +612,10 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
       }
     },
 
-    async deleteAndSyncRating(reviewId: string): Promise<{ readonly productId: string } | null> {
+    async deleteAndSyncRating(
+      reviewId: string,
+      updatedBy?: string | null,
+    ): Promise<{ readonly productId: string } | null> {
       return db.transaction(async (tx) => {
         const [initial] = await tx
           .select({ productId: productReviews.productId })
@@ -638,6 +641,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             isActive: false,
             isPublished: false,
             deletedAt: target.deletedAt ?? now,
+            ...(updatedBy !== undefined ? { updatedBy } : {}),
             updatedAt: now,
           })
           .where(eq(productReviews.id, reviewId))
@@ -682,6 +686,7 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
             .update(productReviews)
             .set({
               updatedAt: now,
+              ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
               ...(patch.isPublished !== undefined ? { isPublished: patch.isPublished } : {}),
               ...(patch.isActive !== undefined
                 ? {
@@ -746,10 +751,14 @@ export function createReviewsRepository(db: Database): ReviewsRepository {
       }
     },
 
-    async bulkDeleteAndSyncRatings(reviewIds, now) {
+    async bulkDeleteAndSyncRatings(reviewIds, now, updatedBy) {
       return this.bulkModerateAndSyncRatings(
         reviewIds,
-        { isActive: false, isPublished: false },
+        {
+          isActive: false,
+          isPublished: false,
+          ...(updatedBy !== undefined ? { updatedBy } : {}),
+        },
         now,
       );
     },

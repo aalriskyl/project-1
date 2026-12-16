@@ -173,12 +173,28 @@ export function createApp(deps: AppDependencies = {}) {
   const catalogRepo = createCatalogRepository(db);
   const brandsRepo = createBrandsRepository(db);
   const productsRepo = createProductsRepository(db);
-  const auditService = deps.auditService ?? createAuditService(createAuditLogsRepository(db));
   const activeCache = deps.responseCache ?? responseCache;
   const activeRevalidator = createCompositeRevalidateNotifier([
     createCacheInvalidatingNotifier(activeCache),
     createNextJsRevalidateNotifier(),
   ]);
+  const dashboardTagsByResource: Readonly<Record<string, readonly string[]>> = {
+    orders: ['dashboard', 'orders'],
+    inquiries: ['dashboard', 'inquiries'],
+    users: ['dashboard', 'users'],
+    warranties: ['dashboard', 'warranties'],
+    products: ['dashboard', 'products'],
+  };
+  const auditService =
+    deps.auditService ??
+    createAuditService(createAuditLogsRepository(db), {
+      onRecorded: async (resource) => {
+        const tags = dashboardTagsByResource[resource];
+        if (tags !== undefined) {
+          await activeCache.invalidateTags(tags);
+        }
+      },
+    });
 
   const redirectsRepo = deps.redirectsRepo ?? createRedirectRepository();
   const regionsRepo = createRegionsRepository(db);
@@ -245,7 +261,9 @@ export function createApp(deps: AppDependencies = {}) {
         ? { mailEncryptionKey: env.MAIL_OUTBOX_ENCRYPTION_KEY }
         : {}),
     });
-  const mediaService = deps.mediaService ?? createMediaService(createMediaRepository(db));
+  const mediaService =
+    deps.mediaService ??
+    createMediaService(createMediaRepository(db), undefined, { auditRecorder: auditService });
   const notificationsRepo = createNotificationsRepository(db);
   const commerceService =
     deps.commerceService ??

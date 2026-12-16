@@ -86,10 +86,13 @@ export interface ReviewsRepository {
     reviewId: string,
     patchOrIsPublished: boolean | UpdateReviewModerationPatch,
   ): Promise<ProductReviewWithAuthorRow | null>;
-  deleteAndSyncRating(reviewId: string): Promise<{ readonly productId: string } | null>;
+  deleteAndSyncRating(
+    reviewId: string,
+    updatedBy?: string | null,
+  ): Promise<{ readonly productId: string } | null>;
   bulkModerateAndSyncRatings(
     reviewIds: readonly string[],
-    patch: Pick<UpdateReviewModerationPatch, 'isPublished' | 'isActive'>,
+    patch: Pick<UpdateReviewModerationPatch, 'isPublished' | 'isActive' | 'updatedBy'>,
     now: Date,
   ): Promise<{
     readonly ids: readonly string[];
@@ -98,6 +101,7 @@ export interface ReviewsRepository {
   bulkDeleteAndSyncRatings(
     reviewIds: readonly string[],
     now: Date,
+    updatedBy?: string | null,
   ): Promise<{
     readonly ids: readonly string[];
     readonly productSlugs: readonly string[];

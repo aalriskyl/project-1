@@ -330,6 +330,13 @@
       "when": 1797395472127,
       "tag": "0046_review_media_protection",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797404920989,
+      "tag": "0047_wave3_performance_indexes",
+      "breakpoints": true
     }
   ]
 }

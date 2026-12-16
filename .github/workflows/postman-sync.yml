@@ -2,7 +2,7 @@ name: Postman Cloud Sync
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - 'src/**'
       - 'postman/**'
@@ -62,4 +62,4 @@ jobs:
         run: postman workspace lint
 
       - name: Push collection, environments, and OpenAPI spec to Postman Cloud
-        run: postman workspace push --yes -m "CI sync from main (${GITHUB_SHA::7})"
+        run: postman workspace push --yes -m "CI sync from master (${GITHUB_SHA::7})"

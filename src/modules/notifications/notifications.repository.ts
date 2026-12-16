@@ -33,10 +33,11 @@ export function createNotificationsRepository(db: Database): NotificationsReposi
       }
 
       return db.transaction(async (tx) => {
-        // Expired or exhausted jobs retain no reset token or recipient data.
-        await tx
-          .update(mailOutbox)
-          .set({ finishedAt: now, payload: null, leaseId: null, leaseUntil: null })
+        // Bound expired/exhausted cleanup with SKIP LOCKED so multi-replica workers never
+        // contend on bulk updates during expiry spikes.
+        const staleRows = await tx
+          .select({ id: mailOutbox.id })
+          .from(mailOutbox)
           .where(
             and(
               isNull(mailOutbox.finishedAt),
@@ -44,7 +45,20 @@ export function createNotificationsRepository(db: Database): NotificationsReposi
               or(isNull(mailOutbox.leaseUntil), lte(mailOutbox.leaseUntil, now)),
               or(lte(mailOutbox.expiresAt, now), gte(mailOutbox.attempts, MAX_MAIL_ATTEMPTS)),
             ),
-          );
+          )
+          .limit(50)
+          .for('update', { skipLocked: true });
+        if (staleRows.length > 0) {
+          await tx
+            .update(mailOutbox)
+            .set({ finishedAt: now, payload: null, leaseId: null, leaseUntil: null })
+            .where(
+              inArray(
+                mailOutbox.id,
+                staleRows.map((stale) => stale.id),
+              ),
+            );
+        }
         const [row] = await tx
           .select()
           .from(mailOutbox)

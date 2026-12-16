@@ -15,6 +15,8 @@ function resolveMigrationSsl(databaseUrl: string, nodeEnv: string): 'require' | 
     }
     if (
       sslMode === 'require' ||
+      sslMode === 'verify-ca' ||
+      sslMode === 'verify-full' ||
       parsed.hostname.endsWith('.supabase.com') ||
       parsed.hostname.endsWith('.supabase.co')
     ) {

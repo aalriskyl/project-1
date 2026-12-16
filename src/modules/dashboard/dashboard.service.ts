@@ -30,7 +30,14 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 const MAX_RANGE_DAYS = 366;
 const WARRANTY_EXPIRING_WINDOW_DAYS = 30;
 const DASHBOARD_CACHE_TTL_SEC = 60;
-const DASHBOARD_CACHE_TAGS = ['dashboard', 'orders', 'products', 'inquiries', 'users'] as const;
+const DASHBOARD_CACHE_TAGS = [
+  'dashboard',
+  'orders',
+  'products',
+  'inquiries',
+  'users',
+  'warranties',
+] as const;
 
 export interface DashboardServiceDependencies {
   readonly repo: DashboardRepository;

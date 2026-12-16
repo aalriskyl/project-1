@@ -337,7 +337,6 @@ export function createArticlesService(
     ): Promise<CursorPage<ArticleSummary>> {
       assertAdminUser(actor);
       assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
-      assertValidDateBounds(query.publishedFrom, query.publishedTo, 'publishedFrom', 'publishedTo');
 
       const filters = {
         ...(query.tag !== undefined ? { tag: query.tag } : {}),

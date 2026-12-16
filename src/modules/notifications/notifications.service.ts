@@ -18,13 +18,31 @@ export function createNotificationsService(
     async processNext() {
       const row = await repo.claim(now());
       if (!row) return false;
-      if (!row.payload || !row.leaseId) throw new Error('Invalid claimed mail delivery');
-      let kind:
-        'password-reset' | 'inquiry' | 'email-verification' | 'order-notification' | 'unknown' =
-        'unknown';
+      if (!row.leaseId) throw new Error('Invalid claimed mail delivery');
+      if (!row.payload) {
+        await repo.finish(row.id, row.leaseId, now());
+        logger.error(
+          { deliveryId: row.id },
+          'mail outbox delivery had empty payload; marked finished',
+        );
+        return true;
+      }
+
+      let message: Awaited<ReturnType<typeof decryptOutboxMail>>;
       try {
-        const message = await decryptOutboxMail(row.payload, key);
-        kind = message.kind;
+        message = await decryptOutboxMail(row.payload, key);
+      } catch {
+        // Decryption or payload schema corruption is permanent; fail fast without 8 retries.
+        await repo.finish(row.id, row.leaseId, now());
+        logger.error(
+          { deliveryId: row.id, attempt: row.attempts },
+          'mail outbox payload failed decryption/validation; marked finished without retry',
+        );
+        return true;
+      }
+
+      const kind = message.kind;
+      try {
         if (message.kind === 'inquiry') {
           await mailer.sendInquiryEmail({
             ...message.input,

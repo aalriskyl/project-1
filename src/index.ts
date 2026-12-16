@@ -3,6 +3,7 @@ import { env, isMailDeliveryConfigured } from '@/config/env.ts';
 import { closeDb, db, isDbCertificateVerified } from '@/db/client.ts';
 import { logger } from '@/lib/logging/logger.ts';
 import { closeRedis } from '@/lib/integrations/redis.ts';
+import { drainImageSanitizer } from '@/lib/integrations/image-sanitizer.ts';
 import { drainRevalidateRequests } from '@/lib/integrations/revalidate.ts';
 import { startMaintenanceWorker } from '@/lib/integrations/maintenance-worker.ts';
 import { startMailWorker } from '@/lib/integrations/mail-worker.ts';
@@ -16,7 +17,7 @@ import { createMediaService } from '@/modules/media/media.service.ts';
 import { createNotificationsRepository } from '@/modules/notifications/notifications.repository.ts';
 import { createNotificationsService } from '@/modules/notifications/notifications.service.ts';
 
-const HTTP_DRAIN_TIMEOUT_MS = 10_000;
+const HTTP_DRAIN_TIMEOUT_MS = Math.min(20_000, env.REQUEST_TIMEOUT_MS + 1_000);
 const BUN_IDLE_TIMEOUT_SEC = Math.min(255, Math.ceil(env.REQUEST_TIMEOUT_MS / 1_000) + 5);
 const BUN_MAX_BODY_BYTES = env.MAX_BODY_BYTES + 64 * 1024;
 
@@ -224,6 +225,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
     ['stopMaintenanceWorker', stopMaintenanceWorker],
   ]);
   const phase2Err = await runShutdownPhase([
+    ['drainImageSanitizer', () => drainImageSanitizer(5_000)],
     ['drainRevalidateRequests', () => drainRevalidateRequests(3_000)],
   ]);
   const phase3Err = await runShutdownPhase([
@@ -233,6 +235,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
 
   const hadError = phase1Err || phase2Err || phase3Err;
   logger.info({ hadError }, 'graceful shutdown complete');
+  logger.flush();
   process.exit(hadError ? 1 : 0);
 }
 

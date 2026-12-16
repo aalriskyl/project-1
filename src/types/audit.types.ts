@@ -16,6 +16,7 @@ export const AUDIT_RESOURCES = [
   'warranties',
   'vouchers',
   'users',
+  'media',
 ] as const;
 export type AuditResource = (typeof AUDIT_RESOURCES)[number];
 

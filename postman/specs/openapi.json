@@ -17468,7 +17468,8 @@
                 "shipping_zones",
                 "warranties",
                 "vouchers",
-                "users"
+                "users",
+                "media"
               ],
               "description": "Filter audit logs by resource module"
             },
@@ -27335,7 +27336,8 @@
               "shipping_zones",
               "warranties",
               "vouchers",
-              "users"
+              "users",
+              "media"
             ],
             "example": "products"
           },

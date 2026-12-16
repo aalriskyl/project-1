@@ -17,6 +17,8 @@ import {
 } from '@/lib/integrations/storage.ts';
 import { assertAdminUser } from '@/middlewares/auth/authorize.ts';
 import type { MediaUploadRow } from '@/db/schema/media-uploads.ts';
+import type { AuthUser } from '@/types/app.ts';
+import { type AuditLogRecorder, noopAuditRecorder } from '@/types/audit.types.ts';
 import type { MediaRepository } from '@/types/media.types.ts';
 import type {
   CleanupOrphansBody,
@@ -24,7 +26,6 @@ import type {
   RequestReviewImageUploadUrlBody,
   RequestUploadUrlBody,
 } from '@/modules/media/media.schema.ts';
-import type { AuthUser } from '@/types/app.ts';
 
 export interface MediaService {
   createUploadUrl(
@@ -54,9 +55,13 @@ const REVIEW_UPLOAD_WINDOW_MS = 24 * 60 * 60 * 1_000;
 export function createMediaService(
   mediaRepo: MediaRepository,
   provider: StorageProvider = storageProvider,
-  options: { readonly maxCustomerReviewUploadsPerDay?: number } = {},
+  options: {
+    readonly maxCustomerReviewUploadsPerDay?: number;
+    readonly auditRecorder?: AuditLogRecorder;
+  } = {},
 ): MediaService {
   const maxDailyReviewUploads = options.maxCustomerReviewUploadsPerDay ?? REVIEW_UPLOAD_DAILY_CAP;
+  const auditRecorder = options.auditRecorder ?? noopAuditRecorder;
   async function issueTrackedUpload(
     actor: AuthUser,
     input: RequestUploadUrlBody,
@@ -252,7 +257,19 @@ export function createMediaService(
           'Media cleanup is disabled until reference backfill and rollout are complete',
           'MEDIA_CLEANUP_DISABLED',
         );
-      return this.sweepOrphans(input);
+      const result = await this.sweepOrphans(input);
+      await auditRecorder.record({
+        actor,
+        action: 'bulk_delete',
+        resource: 'media',
+        metadata: {
+          olderThanHours: input.olderThanHours,
+          limit: input.limit,
+          scannedCount: result.scannedCount,
+          deletedCount: result.deletedCount,
+        },
+      });
+      return result;
     },
 
     async sweepOrphans(input: CleanupOrphansBody): Promise<CleanupOrphansResult> {

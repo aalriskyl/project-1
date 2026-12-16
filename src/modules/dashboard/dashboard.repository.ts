@@ -110,7 +110,10 @@ export function createDashboardRepository(db: Database): DashboardRepository {
             readyToFulfillOrders: sql<number>`count(*) filter (where ${orders.status} in ('paid', 'processing'))::int`,
             pendingPaymentOrders: sql<number>`count(*) filter (where ${orders.status} = 'pending_payment')::int`,
           })
-          .from(orders),
+          .from(orders)
+          .where(
+            inArray(orders.status, ['awaiting_quote', 'paid', 'processing', 'pending_payment']),
+          ),
         db
           .select({ count: sql<number>`count(*)::int` })
           .from(inquiries)

@@ -23,6 +23,8 @@ function resolveSslMode(databaseUrl: string, nodeEnv: string): 'require' | false
     }
     if (
       sslMode === 'require' ||
+      sslMode === 'verify-ca' ||
+      sslMode === 'verify-full' ||
       parsed.hostname.endsWith('.supabase.com') ||
       parsed.hostname.endsWith('.supabase.co')
     ) {

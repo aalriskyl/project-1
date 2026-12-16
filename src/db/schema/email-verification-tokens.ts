@@ -19,6 +19,7 @@ export const emailVerificationTokens = pgTable(
   },
   (table) => [
     index('email_verification_tokens_user_expires_idx').on(table.userId, table.expiresAt),
+    index('email_verification_tokens_expires_at_idx').on(table.expiresAt),
   ],
 ).enableRLS();
 

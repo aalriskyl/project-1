@@ -348,6 +348,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
               ? { maxInstantWeightKg: patch.maxInstantWeightKg }
               : {}),
             ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+            ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
             updatedAt: new Date(),
           })
           .where(eq(shippingZones.id, id))
@@ -1089,6 +1090,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           ...(patch.adminQuoteNotes !== undefined
             ? { adminQuoteNotes: patch.adminQuoteNotes }
             : {}),
+          ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
           updatedAt: new Date(),
         })
         .where(and(eq(orders.id, orderId), inArray(orders.status, [...expectedStatuses])))

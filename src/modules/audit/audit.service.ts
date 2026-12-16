@@ -27,11 +27,15 @@ const VALID_RESOURCES: ReadonlySet<string> = new Set(AUDIT_RESOURCES);
 const VALID_ACTIONS: ReadonlySet<string> = new Set(AUDIT_ACTIONS);
 
 function normalizeResource(raw: string): AuditResource {
-  return VALID_RESOURCES.has(raw) ? (raw as AuditResource) : 'products';
+  if (VALID_RESOURCES.has(raw)) return raw as AuditResource;
+  logger.warn({ rawResource: raw }, 'unrecognized audit log resource value');
+  return 'products';
 }
 
 function normalizeAction(raw: string): AuditAction {
-  return VALID_ACTIONS.has(raw) ? (raw as AuditAction) : 'update';
+  if (VALID_ACTIONS.has(raw)) return raw as AuditAction;
+  logger.warn({ rawAction: raw }, 'unrecognized audit log action value');
+  return 'update';
 }
 
 function serializeAuditLog(row: AuditLogRow): PublicAuditLog {
@@ -54,7 +58,13 @@ function serializeAuditLog(row: AuditLogRow): PublicAuditLog {
   };
 }
 
-export function createAuditService(repo: AuditLogsRepository): AuditService {
+export function createAuditService(
+  repo: AuditLogsRepository,
+  options: {
+    readonly onRecorded?: (resource: AuditResource) => Promise<void>;
+  } = {},
+): AuditService {
+  const onRecorded = options.onRecorded;
   return {
     async record(input: RecordAuditEventInput): Promise<void> {
       const reqCtx = getRequestContext();
@@ -82,6 +92,9 @@ export function createAuditService(repo: AuditLogsRepository): AuditService {
           requestId: reqCtx?.requestId ?? null,
           ipAddress: reqCtx?.ipAddress ?? null,
         });
+        if (onRecorded !== undefined) {
+          await onRecorded(input.resource);
+        }
       } catch (err) {
         // Best-effort audit write: never fail or roll back the admin CRUD response.
         logger.error(

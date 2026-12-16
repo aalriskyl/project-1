@@ -27,15 +27,24 @@ export type ImageUploadErrorCode =
   | 'UNSUPPORTED_RUNTIME'
   | 'SIGNED_URL_FAILED'
   | 'UPLOAD_FAILED'
-  | 'COMPLETE_FAILED';
+  | 'COMPLETE_FAILED'
+  | 'ABORTED';
 
 export class ImageUploadError extends Error {
   readonly code: ImageUploadErrorCode;
+  readonly status?: number;
 
-  constructor(message: string, code: ImageUploadErrorCode) {
-    super(message);
+  constructor(
+    message: string,
+    code: ImageUploadErrorCode,
+    options?: { readonly status?: number; readonly cause?: unknown },
+  ) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'ImageUploadError';
     this.code = code;
+    if (options?.status !== undefined) {
+      this.status = options.status;
+    }
   }
 }
 
@@ -186,6 +195,9 @@ export async function convertToWebP(
   }
   if (!Number.isFinite(maxBytes) || maxBytes < 1) {
     throw new ImageUploadError('maxBytes must be a positive number', 'ENCODE_FAILED');
+  }
+  if (file.size === 0) {
+    throw new ImageUploadError('Image file is empty', 'DECODE_FAILED');
   }
   if (file.size > maxBytes) {
     throw new ImageUploadError(
@@ -368,13 +380,24 @@ async function cancelBodyQuietly(response: Response): Promise<void> {
   await response.body?.cancel().catch(() => {});
 }
 
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 /** Converts, requests a signed URL, uploads directly to Storage, then completes verification. */
 export async function uploadImage(options: UploadImageOptions): Promise<UploadedImage> {
+  if (isAborted(options.signal)) {
+    throw new ImageUploadError('Upload cancelled', 'ABORTED');
+  }
   const http = options.fetchImpl ?? fetch;
   const converted = await convertToWebP(options.file, options.conversion);
   const baseUrl = options.apiBaseUrl.replace(/\/+$/, '');
   const authHeaders = { Authorization: `Bearer ${options.accessToken}` };
   const signalInit = options.signal !== undefined ? { signal: options.signal } : {};
+
+  if (isAborted(options.signal)) {
+    throw new ImageUploadError('Upload cancelled', 'ABORTED');
+  }
 
   let signedResponse: Response;
   try {
@@ -388,18 +411,27 @@ export async function uploadImage(options: UploadImageOptions): Promise<Uploaded
       }),
       ...signalInit,
     });
-  } catch {
-    throw new ImageUploadError('Network error requesting an upload URL', 'SIGNED_URL_FAILED');
+  } catch (err) {
+    if (isAborted(options.signal)) {
+      throw new ImageUploadError('Upload cancelled', 'ABORTED', { cause: err });
+    }
+    throw new ImageUploadError('Network error requesting an upload URL', 'SIGNED_URL_FAILED', {
+      cause: err,
+    });
   }
   if (!signedResponse.ok) {
     await cancelBodyQuietly(signedResponse);
-    throw new ImageUploadError('Could not obtain an upload URL', 'SIGNED_URL_FAILED');
+    throw new ImageUploadError('Could not obtain an upload URL', 'SIGNED_URL_FAILED', {
+      status: signedResponse.status,
+    });
   }
   let signedPayload: unknown;
   try {
     signedPayload = await signedResponse.json();
-  } catch {
-    throw new ImageUploadError('Malformed upload-url response', 'SIGNED_URL_FAILED');
+  } catch (err) {
+    throw new ImageUploadError('Malformed upload-url response', 'SIGNED_URL_FAILED', {
+      cause: err,
+    });
   }
   const signed = parseSignedUpload(signedPayload);
 
@@ -416,12 +448,19 @@ export async function uploadImage(options: UploadImageOptions): Promise<Uploaded
       redirect: 'error',
       ...signalInit,
     });
-  } catch {
-    throw new ImageUploadError('Network error during Storage upload', 'UPLOAD_FAILED');
+  } catch (err) {
+    if (isAborted(options.signal)) {
+      throw new ImageUploadError('Upload cancelled', 'ABORTED', { cause: err });
+    }
+    throw new ImageUploadError('Network error during Storage upload', 'UPLOAD_FAILED', {
+      cause: err,
+    });
   }
   try {
     if (!uploadResponse.ok) {
-      throw new ImageUploadError('Storage rejected the upload', 'UPLOAD_FAILED');
+      throw new ImageUploadError('Storage rejected the upload', 'UPLOAD_FAILED', {
+        status: uploadResponse.status,
+      });
     }
   } finally {
     await cancelBodyQuietly(uploadResponse);
@@ -433,18 +472,27 @@ export async function uploadImage(options: UploadImageOptions): Promise<Uploaded
       `${baseUrl}/v1/admin/media/${encodeURIComponent(signed.uploadId)}/complete`,
       { method: 'POST', headers: authHeaders, ...signalInit },
     );
-  } catch {
-    throw new ImageUploadError('Network error during verification', 'COMPLETE_FAILED');
+  } catch (err) {
+    if (isAborted(options.signal)) {
+      throw new ImageUploadError('Upload cancelled', 'ABORTED', { cause: err });
+    }
+    throw new ImageUploadError('Network error during verification', 'COMPLETE_FAILED', {
+      cause: err,
+    });
   }
   if (!completeResponse.ok) {
     await cancelBodyQuietly(completeResponse);
-    throw new ImageUploadError('Upload verification failed', 'COMPLETE_FAILED');
+    throw new ImageUploadError('Upload verification failed', 'COMPLETE_FAILED', {
+      status: completeResponse.status,
+    });
   }
   let completePayload: unknown;
   try {
     completePayload = await completeResponse.json();
-  } catch {
-    throw new ImageUploadError('Malformed verification response', 'COMPLETE_FAILED');
+  } catch (err) {
+    throw new ImageUploadError('Malformed verification response', 'COMPLETE_FAILED', {
+      cause: err,
+    });
   }
   assertCompletedUpload(completePayload);
 
@@ -491,6 +539,17 @@ export async function uploadImages(options: UploadImagesOptions): Promise<BulkUp
   let nextIndex = 0;
   let completed = 0;
 
+  const notifyProgress = (
+    progress: Parameters<NonNullable<UploadImagesOptions['onProgress']>>[0],
+  ): void => {
+    if (options.onProgress === undefined) return;
+    try {
+      options.onProgress(progress);
+    } catch {
+      // Never let a UI callback crash a worker or break per-file failure isolation.
+    }
+  };
+
   async function worker(): Promise<void> {
     while (true) {
       const currentIndex = nextIndex;
@@ -501,10 +560,10 @@ export async function uploadImages(options: UploadImagesOptions): Promise<BulkUp
       if (file === undefined) return;
 
       if (options.signal?.aborted === true) {
-        const error = new ImageUploadError('Upload cancelled', 'UPLOAD_FAILED');
+        const error = new ImageUploadError('Upload cancelled', 'ABORTED');
         outcomes[currentIndex] = { ok: false, entry: { index: currentIndex, file, error } };
         completed += 1;
-        options.onProgress?.({
+        notifyProgress({
           completed,
           total: fileList.length,
           index: currentIndex,
@@ -529,7 +588,7 @@ export async function uploadImages(options: UploadImagesOptions): Promise<BulkUp
           entry: { ...uploaded, index: currentIndex, file },
         };
         completed += 1;
-        options.onProgress?.({
+        notifyProgress({
           completed,
           total: fileList.length,
           index: currentIndex,
@@ -543,10 +602,11 @@ export async function uploadImages(options: UploadImagesOptions): Promise<BulkUp
             : new ImageUploadError(
                 err instanceof Error ? err.message : 'Unexpected upload error',
                 'UPLOAD_FAILED',
+                { cause: err },
               );
         outcomes[currentIndex] = { ok: false, entry: { index: currentIndex, file, error } };
         completed += 1;
-        options.onProgress?.({
+        notifyProgress({
           completed,
           total: fileList.length,
           index: currentIndex,

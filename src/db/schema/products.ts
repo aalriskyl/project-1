@@ -137,6 +137,9 @@ export const products = pgTable(
       .on(table.ratingAvg.desc(), table.reviewCount.desc(), table.id.desc())
       .where(sql`${table.deletedAt} is null and ${table.isActive} = true`),
     index('products_specs_gin_idx').using('gin', table.specs.op('jsonb_path_ops')),
+    index('products_active_stock_idx')
+      .on(table.stock, table.name)
+      .where(sql`${table.deletedAt} is null and ${table.isActive} = true`),
     index('products_search_vector_gin_idx').using('gin', table.searchVector),
     index('products_name_sku_trgm_gin_idx').using(
       'gin',

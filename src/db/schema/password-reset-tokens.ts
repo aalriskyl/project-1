@@ -17,7 +17,10 @@ export const passwordResetTokens = pgTable(
     usedAt: timestamp('used_at', { withTimezone: true, mode: 'date' }),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
-  (table) => [index('password_reset_tokens_user_expires_idx').on(table.userId, table.expiresAt)],
+  (table) => [
+    index('password_reset_tokens_user_expires_idx').on(table.userId, table.expiresAt),
+    index('password_reset_tokens_expires_at_idx').on(table.expiresAt),
+  ],
 ).enableRLS();
 
 export type PasswordResetTokenRow = typeof passwordResetTokens.$inferSelect;
