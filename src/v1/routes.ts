@@ -47,6 +47,11 @@ import {
 } from '@/modules/products/products.routes.ts';
 import type { ProductsService } from '@/modules/products/products.service.ts';
 import {
+  createAdminGoogleReviewsRoutes,
+  createPublicGoogleReviewsRoutes,
+} from '@/modules/google-reviews/google-reviews.routes.ts';
+import type { GoogleReviewsService } from '@/modules/google-reviews/google-reviews.service.ts';
+import {
   createAdminReviewsRoutes,
   createProductReviewsRoutes,
 } from '@/modules/reviews/reviews.routes.ts';
@@ -87,6 +92,7 @@ export interface V1RoutesDependencies {
   readonly brandsService: BrandsService;
   readonly productsService: ProductsService;
   readonly reviewsService: ReviewsService;
+  readonly googleReviewsService?: GoogleReviewsService;
   readonly regionsService: RegionsService;
   readonly articlesService: ArticlesService;
   readonly clientsService: ClientsService;
@@ -125,6 +131,12 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/brands', createPublicBrandsRoutes(deps.brandsService))
     .route('/products', createProductReviewsRoutes(deps.reviewsService, authGuard))
     .route('/products', createPublicProductsRoutes(deps.productsService))
+    .route(
+      '/google-reviews',
+      ...(deps.googleReviewsService !== undefined
+        ? ([createPublicGoogleReviewsRoutes(deps.googleReviewsService)] as const)
+        : ([new OpenAPIHono<AppEnv>()] as const)),
+    )
     .route('/articles', createPublicArticlesRoutes(deps.articlesService))
     .route('/clients', createPublicClientsRoutes(deps.clientsService))
     .route(
@@ -140,6 +152,12 @@ export function createV1Routes(deps: V1RoutesDependencies) {
     .route('/admin/brands', createAdminBrandsRoutes(deps.brandsService, authGuard))
     .route('/admin/products', createAdminProductsRoutes(deps.productsService, authGuard))
     .route('/admin/reviews', createAdminReviewsRoutes(deps.reviewsService, authGuard))
+    .route(
+      '/admin/google-reviews',
+      ...(deps.googleReviewsService !== undefined
+        ? ([createAdminGoogleReviewsRoutes(deps.googleReviewsService, authGuard)] as const)
+        : ([new OpenAPIHono<AppEnv>()] as const)),
+    )
     .route('/admin/articles', createAdminArticlesRoutes(deps.articlesService, authGuard))
     .route('/admin/clients', createAdminClientsRoutes(deps.clientsService, authGuard))
     .route(

@@ -1,0 +1,28 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/google-reviews?lang=id'
+order: 1000
+auth:
+  type: noauth
+queryParams:
+  - key: lang
+    value: id
+    description: Preferred display language (`id` or `en`, default `id`)
+  - key: minRating
+    value: '4'
+    disabled: true
+    description: Optional minimum review star rating filter (1..5)
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK or 503 when unconfigured', () => {
+        pm.expect(pm.response.code).to.be.oneOf([200, 503]);
+      });
+      if (pm.response.code === 200) {
+        pm.test('Returns Google Maps review summary and list', () => {
+          const json = pm.response.json();
+          pm.expect(json.success).to.eql(true);
+          pm.expect(json.data.reviews).to.be.an('array');
+        });
+      }

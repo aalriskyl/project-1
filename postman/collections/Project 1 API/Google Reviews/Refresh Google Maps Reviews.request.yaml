@@ -1,0 +1,27 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/admin/google-reviews/refresh'
+order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lang": "id"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK or 503 when unconfigured', () => {
+        pm.expect(pm.response.code).to.be.oneOf([200, 503]);
+      });
+      if (pm.response.code === 200) {
+        pm.test('Returns refreshed Google Maps reviews envelope', () => {
+          const json = pm.response.json();
+          pm.expect(json.success).to.eql(true);
+          pm.expect(json.data.stale).to.eql(false);
+        });
+      }

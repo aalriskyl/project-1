@@ -18,7 +18,8 @@ import {
   ServiceUnavailableError,
 } from '@/lib/shared/errors.ts';
 import { createReadinessCheck } from '@/lib/api/readiness.ts';
-import { checkRedisReadiness } from '@/lib/integrations/redis.ts';
+import { checkRedisReadiness, redisClient } from '@/lib/integrations/redis.ts';
+import { createGooglePlacesClient } from '@/lib/integrations/google-places.ts';
 import { createSuccessEnvelopeSchema, ok } from '@/lib/api/response.ts';
 import {
   createCacheInvalidatingNotifier,
@@ -68,6 +69,14 @@ import {
   createProductsService,
   type ProductsService,
 } from '@/modules/products/products.service.ts';
+import {
+  createMemoryGoogleReviewsCache,
+  createRedisGoogleReviewsCache,
+} from '@/modules/google-reviews/google-reviews.cache.ts';
+import {
+  createGoogleReviewsService,
+  type GoogleReviewsService,
+} from '@/modules/google-reviews/google-reviews.service.ts';
 import { createReviewsRepository } from '@/modules/reviews/reviews.repository.ts';
 import { createReviewsService, type ReviewsService } from '@/modules/reviews/reviews.service.ts';
 import { createCommerceRepository } from '@/modules/commerce/commerce.repository.ts';
@@ -149,6 +158,7 @@ export interface AppDependencies {
   readonly brandsService?: BrandsService;
   readonly productsService?: ProductsService;
   readonly reviewsService?: ReviewsService;
+  readonly googleReviewsService?: GoogleReviewsService;
   readonly regionsService?: RegionsService;
   readonly articlesService?: ArticlesService;
   readonly clientsService?: ClientsService;
@@ -243,6 +253,19 @@ export function createApp(deps: AppDependencies = {}) {
       activeRevalidator,
       auditService,
     );
+  const googleReviewsService =
+    deps.googleReviewsService ??
+    createGoogleReviewsService({
+      placesClient: createGooglePlacesClient(),
+      cache:
+        redisClient !== undefined
+          ? createRedisGoogleReviewsCache(redisClient)
+          : createMemoryGoogleReviewsCache(),
+      freshTtlSec: env.GOOGLE_PLACES_CACHE_TTL_SEC,
+      staleTtlSec: env.GOOGLE_PLACES_STALE_TTL_SEC,
+      revalidator: activeRevalidator,
+      auditRecorder: auditService,
+    });
   const articlesService =
     deps.articlesService ??
     createArticlesService(createArticlesRepository(db), {
@@ -466,6 +489,7 @@ export function createApp(deps: AppDependencies = {}) {
     brandsService,
     productsService,
     reviewsService,
+    googleReviewsService,
     regionsService,
     articlesService,
     clientsService,

@@ -144,6 +144,14 @@ const EnvSchema = z
       .transform((v) => v === 'true'),
 
     GOOGLE_OAUTH_CLIENT_ID: z.string().min(10).optional(),
+    GOOGLE_PLACES_API_KEY: z.string().min(10).optional(),
+    GOOGLE_PLACES_PLACE_ID: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{10,256}$/, 'GOOGLE_PLACES_PLACE_ID must be a valid Google Place ID')
+      .optional(),
+    GOOGLE_PLACES_MAPS_URL: z.url().default('https://maps.app.goo.gl/fUCZMJQwQpxb8aGf8'),
+    GOOGLE_PLACES_CACHE_TTL_SEC: z.coerce.number().int().min(60).max(86_400).default(3_600),
+    GOOGLE_PLACES_STALE_TTL_SEC: z.coerce.number().int().min(300).max(604_800).default(86_400),
     MAIL_PROVIDER: z.enum(['resend', 'gmail']).optional(),
     RESEND_API_KEY: z.string().min(10).optional(),
     GMAIL_CLIENT_ID: z.string().min(10).optional(),
@@ -183,6 +191,24 @@ const EnvSchema = z
     WHATSAPP_OTP_MAX_ATTEMPTS: z.coerce.number().int().min(3).max(10).default(5),
   })
   .superRefine((value, ctx) => {
+    if (
+      (value.GOOGLE_PLACES_API_KEY === undefined) !==
+      (value.GOOGLE_PLACES_PLACE_ID === undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_PLACES_API_KEY'],
+        message: 'GOOGLE_PLACES_API_KEY and GOOGLE_PLACES_PLACE_ID must be set together',
+      });
+    }
+    if (value.GOOGLE_PLACES_STALE_TTL_SEC < value.GOOGLE_PLACES_CACHE_TTL_SEC) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_PLACES_STALE_TTL_SEC'],
+        message:
+          'GOOGLE_PLACES_STALE_TTL_SEC must be greater than or equal to GOOGLE_PLACES_CACHE_TTL_SEC',
+      });
+    }
     if (
       (value.WHATSAPP_META_ACCESS_TOKEN === undefined) !==
       (value.WHATSAPP_META_PHONE_NUMBER_ID === undefined)
@@ -277,6 +303,7 @@ const EnvSchema = z
       'GMAIL_REFRESH_TOKEN',
       'WHATSAPP_META_ACCESS_TOKEN',
       'FONNTE_API_TOKEN',
+      'GOOGLE_PLACES_API_KEY',
     ] as const) {
       if (value[field] !== undefined && isPlaceholderSecret(value[field])) {
         ctx.addIssue({
@@ -513,6 +540,14 @@ export function resolveWhatsAppProviderKind(environment: Env): 'meta' | 'fonnte'
 /** Returns `true` when a WhatsApp OTP delivery provider is configured and permitted. */
 export function isWhatsAppDeliveryConfigured(environment: Env): boolean {
   return resolveWhatsAppProviderKind(environment) !== null;
+}
+
+/** Returns `true` when Google Places API credentials and Place ID are configured. */
+export function isGooglePlacesConfigured(environment: Env): boolean {
+  return (
+    environment.GOOGLE_PLACES_API_KEY !== undefined &&
+    environment.GOOGLE_PLACES_PLACE_ID !== undefined
+  );
 }
 
 export const env: Env = parseEnv(process.env);

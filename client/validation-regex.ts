@@ -111,6 +111,7 @@ export const CRUD_ENUMS = {
     'clients',
     'campaigns',
     'reviews',
+    'google_reviews',
     'inquiries',
     'orders',
     'shipping_zones',
@@ -131,6 +132,7 @@ export const CRUD_ENUMS = {
     'update_status',
     'cancel',
     'void',
+    'refresh',
   ] as const,
 } as const;
 

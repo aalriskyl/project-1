@@ -4615,6 +4615,99 @@
         ]
       }
     },
+    "/v1/google-reviews": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Google Maps place rating summary and reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleReviewsResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google Places is not configured or upstream failed with no cached fallback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Google Reviews"
+        ],
+        "summary": "Get Google Maps Reviews",
+        "description": "Returns the cached Google Maps rating summary and latest reviews for the configured store location. Supports `?lang=id|en` and `?minRating=1..5`. Serves a stale cached snapshot if Google Places is temporarily unreachable.",
+        "operationId": "google-reviewsGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "en"
+              ],
+              "default": "id",
+              "description": "Preferred display language for Google Maps reviews (`id` or `en`).",
+              "example": "id"
+            },
+            "required": false,
+            "description": "Preferred display language for Google Maps reviews (`id` or `en`).",
+            "name": "lang",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "Filter returned reviews to those with rating >= minRating (1-5).",
+              "example": 4
+            },
+            "required": false,
+            "description": "Filter returned reviews to those with rating >= minRating (1-5).",
+            "name": "minRating",
+            "in": "query"
+          }
+        ]
+      }
+    },
     "/v1/articles": {
       "get": {
         "responses": {
@@ -9723,6 +9816,116 @@
             "in": "path"
           }
         ]
+      }
+    },
+    "/v1/admin/google-reviews/refresh": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Refreshed Google Maps reviews snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleReviewsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google Places is not configured or upstream refresh failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Google Reviews"
+        ],
+        "summary": "Admin: Force Refresh Google Maps Reviews",
+        "description": "Forces a live fetch from Google Places API (New v1) for the requested language (`id` by default), updates the Redis cache, triggers storefront revalidation, and records an audit log.",
+        "operationId": "admingoogle-reviewsPostRefresh",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "id",
+                      "en"
+                    ],
+                    "default": "id",
+                    "description": "Preferred display language for Google Maps reviews (`id` or `en`).",
+                    "example": "id"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/articles": {
@@ -18248,6 +18451,7 @@
                 "clients",
                 "campaigns",
                 "reviews",
+                "google_reviews",
                 "inquiries",
                 "orders",
                 "shipping_zones",
@@ -18288,7 +18492,8 @@
                 "approve_quote",
                 "update_status",
                 "cancel",
-                "void"
+                "void",
+                "refresh"
               ],
               "description": "Filter audit logs by action type"
             },
@@ -18607,6 +18812,8 @@
               "REGION_NOT_FOUND",
               "REVIEW_NOT_FOUND",
               "REVIEW_ALREADY_EXISTS",
+              "GOOGLE_REVIEWS_NOT_CONFIGURED",
+              "GOOGLE_REVIEWS_UNAVAILABLE",
               "ORDER_NOT_COMPLETED",
               "MEDIA_NOT_FOUND",
               "MEDIA_DELETING",
@@ -21527,6 +21734,157 @@
         "required": [
           "success",
           "data"
+        ]
+      },
+      "GoogleReviewsResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/GoogleReviewsData"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "GoogleReviewsData": {
+        "type": "object",
+        "properties": {
+          "placeName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Gudang 29 - Tsuzumi japan technology"
+          },
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 5,
+            "example": 4.9
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 312
+          },
+          "mapsUri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://maps.app.goo.gl/fUCZMJQwQpxb8aGf8"
+          },
+          "languageCode": {
+            "type": "string",
+            "enum": [
+              "id",
+              "en"
+            ],
+            "description": "Preferred display language for Google Maps reviews (`id` or `en`).",
+            "example": "id"
+          },
+          "fetchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-17T08:00:00.000Z"
+          },
+          "stale": {
+            "type": "boolean",
+            "example": false
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoogleReviewItem"
+            }
+          }
+        },
+        "required": [
+          "placeName",
+          "rating",
+          "total",
+          "mapsUri",
+          "languageCode",
+          "fetchedAt",
+          "stale",
+          "reviews"
+        ]
+      },
+      "GoogleReviewItem": {
+        "type": "object",
+        "properties": {
+          "author": {
+            "type": "string",
+            "example": "Budi Santoso"
+          },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://lh3.googleusercontent.com/a/example"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://www.google.com/maps/reviews/example"
+          },
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "example": 5
+          },
+          "text": {
+            "type": "string",
+            "example": "Pelayanan sangat cepat dan ramah."
+          },
+          "when": {
+            "type": "string",
+            "example": "2 months ago"
+          },
+          "publishTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-09-12T08:15:30Z"
+          },
+          "originalLanguageCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "id"
+          }
+        },
+        "required": [
+          "author",
+          "photo",
+          "link",
+          "rating",
+          "text",
+          "when",
+          "publishTime",
+          "originalLanguageCode"
         ]
       },
       "ArticleCursorPage": {
@@ -28279,7 +28637,8 @@
               "approve_quote",
               "update_status",
               "cancel",
-              "void"
+              "void",
+              "refresh"
             ],
             "example": "update"
           },
@@ -28293,6 +28652,7 @@
               "clients",
               "campaigns",
               "reviews",
+              "google_reviews",
               "inquiries",
               "orders",
               "shipping_zones",

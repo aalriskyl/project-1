@@ -11,6 +11,7 @@ export const AUDIT_RESOURCES = [
   'clients',
   'campaigns',
   'reviews',
+  'google_reviews',
   'inquiries',
   'orders',
   'shipping_zones',
@@ -33,6 +34,7 @@ export const AUDIT_ACTIONS = [
   'update_status',
   'cancel',
   'void',
+  'refresh',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

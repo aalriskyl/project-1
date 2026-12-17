@@ -1,0 +1,4 @@
+$kind: collection
+name: Google Reviews
+description: Cached Google Maps reviews fetched from Google Places API (New v1) with 24h stale fallback and admin force-refresh.
+order: 8600
