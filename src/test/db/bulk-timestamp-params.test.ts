@@ -67,12 +67,18 @@ describe('bulk admin mutations bind driver-safe timestamp parameters', () => {
   });
 
   const cases: readonly (readonly [string, () => Promise<unknown>])[] = [
-    ['products bulk delete', () => createProductsRepository(db).bulkSoftDeleteByIds([ID], NOW)],
+    [
+      'products bulk delete',
+      () => createProductsRepository(db).bulkSoftDeleteByIds([ID], NOW, null),
+    ],
     [
       'products bulk deactivate',
       () => createProductsRepository(db).bulkUpdateByIds([ID], { isActive: false }, NOW),
     ],
-    ['articles bulk delete', () => createArticlesRepository(db).bulkSoftDeleteByIds([ID], NOW)],
+    [
+      'articles bulk delete',
+      () => createArticlesRepository(db).bulkSoftDeleteByIds([ID], NOW, null),
+    ],
     [
       'articles bulk deactivate',
       () => createArticlesRepository(db).bulkUpdateByIds([ID], { isActive: false }, NOW),
@@ -81,8 +87,14 @@ describe('bulk admin mutations bind driver-safe timestamp parameters', () => {
       'articles bulk publish',
       () => createArticlesRepository(db).bulkUpdateByIds([ID], { isPublished: true }, NOW),
     ],
-    ['categories bulk delete', () => createCatalogRepository(db).bulkSoftDeleteByIds([ID], NOW)],
-    ['reviews bulk delete', () => createReviewsRepository(db).bulkDeleteAndSyncRatings([ID], NOW)],
+    [
+      'categories bulk delete',
+      () => createCatalogRepository(db).bulkSoftDeleteByIds([ID], NOW, null),
+    ],
+    [
+      'reviews bulk delete',
+      () => createReviewsRepository(db).bulkDeleteAndSyncRatings([ID], NOW, null),
+    ],
     [
       'reviews bulk publish',
       () =>
@@ -110,7 +122,7 @@ describe('review media references survive deletes that admins can undo', () => {
   const repo = createReviewsRepository(createRecordingDatabase(recorded));
 
   test.each([
-    ['admin delete', () => repo.deleteAndSyncRating(ID)],
+    ['admin delete', () => repo.deleteAndSyncRating(ID, null)],
     ['bulk deactivate', () => repo.bulkModerateAndSyncRatings([ID], { isActive: false }, NOW)],
   ] as const)('%s', async (_name, run) => {
     recorded.length = 0;

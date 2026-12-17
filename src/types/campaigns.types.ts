@@ -14,8 +14,8 @@ export interface CreateCampaignRecord {
   readonly sortOrder: number;
   readonly isActive: boolean;
   readonly deletedAt?: Date | null;
-  readonly createdBy?: string | null;
-  readonly updatedBy?: string | null;
+  readonly createdBy: string | null;
+  readonly updatedBy: string | null;
 }
 
 export interface UpdateCampaignRecord extends SoftDeletePatch {
@@ -36,5 +36,5 @@ export interface CampaignsRepository {
   findById(id: string): Promise<CampaignRow | null>;
   create(input: CreateCampaignRecord): Promise<CampaignRow>;
   updateById(id: string, patch: UpdateCampaignRecord): Promise<CampaignRow | null>;
-  softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean>;
+  softDeleteById(id: string, deletedAt: Date, updatedBy: string | null): Promise<boolean>;
 }

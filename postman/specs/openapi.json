@@ -19046,8 +19046,6 @@
         "properties": {
           "phone": {
             "type": "string",
-            "minLength": 8,
-            "maxLength": 24,
             "example": "+6281234567890",
             "description": "WhatsApp phone number (accepts 08..., 628..., or +628... and normalizes to E.164)"
           }
@@ -19062,8 +19060,6 @@
         "properties": {
           "phone": {
             "type": "string",
-            "minLength": 8,
-            "maxLength": 24,
             "example": "+6281234567890",
             "description": "WhatsApp phone number (accepts 08..., 628..., or +628... and normalizes to E.164)"
           },
@@ -19406,10 +19402,8 @@
           },
           "phone": {
             "type": "string",
-            "minLength": 6,
-            "maxLength": 24,
-            "pattern": "^[0-9+()\\- ]+$",
-            "example": "+6281234567890"
+            "example": "+6281234567890",
+            "description": "Phone number (accepts 08..., 628..., or +628... with optional separators and normalizes to E.164)"
           },
           "provinceCode": {
             "type": "string",
@@ -19482,10 +19476,8 @@
           },
           "phone": {
             "type": "string",
-            "minLength": 6,
-            "maxLength": 24,
-            "pattern": "^[0-9+()\\- ]+$",
-            "example": "+6281234567890"
+            "example": "+6281234567890",
+            "description": "Phone number (accepts 08..., 628..., or +628... with optional separators and normalizes to E.164)"
           },
           "provinceCode": {
             "type": "string"
@@ -22355,12 +22347,9 @@
             "example": "andi@example.com"
           },
           "phone": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 40,
-            "pattern": "^[0-9+()\\- ]+$"
+            "type": "string",
+            "example": "+6281234567890",
+            "description": "Phone number (accepts 08..., 628..., or +628... with optional separators and normalizes to E.164)"
           },
           "pic": {
             "type": [
@@ -22405,7 +22394,8 @@
         },
         "required": [
           "name",
-          "email"
+          "email",
+          "phone"
         ],
         "additionalProperties": false
       },
@@ -24763,12 +24753,9 @@
             "example": "budi@company.co.id"
           },
           "phone": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 40,
-            "pattern": "^[0-9+()\\- ]+$"
+            "type": "string",
+            "example": "+6281234567890",
+            "description": "Phone number (accepts 08..., 628..., or +628... with optional separators and normalizes to E.164)"
           },
           "pic": {
             "type": [
@@ -24851,6 +24838,7 @@
         "required": [
           "name",
           "email",
+          "phone",
           "message"
         ],
         "additionalProperties": false
@@ -25002,12 +24990,9 @@
             "format": "email"
           },
           "phone": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 40,
-            "pattern": "^[0-9+()\\- ]+$"
+            "type": "string",
+            "example": "+6281234567890",
+            "description": "Phone number (accepts 08..., 628..., or +628... with optional separators and normalizes to E.164)"
           },
           "message": {
             "type": "string",
@@ -25889,8 +25874,8 @@
           },
           "shippingPhone": {
             "type": "string",
-            "minLength": 3,
-            "maxLength": 24
+            "example": "+6281234567890",
+            "description": "Phone number (accepts 08..., 628..., or +628... with optional separators and normalizes to E.164)"
           },
           "shippingAddress": {
             "type": "string",

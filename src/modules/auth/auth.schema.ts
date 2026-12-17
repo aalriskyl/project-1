@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
-import { normalizePhoneToE164 } from '@/lib/shared/phone.ts';
+import { NormalizedPhoneSchema } from '@/lib/shared/phone.ts';
 import {
   PhoneE164Schema,
   UserAddressSchema,
@@ -8,20 +8,10 @@ import {
   UserSchema,
 } from '@/modules/users/users.schema.ts';
 
-export const WhatsAppPhoneSchema = z
-  .string()
-  .trim()
-  .min(8, 'Phone number is too short')
-  .max(24, 'Phone number is too long')
-  .transform(normalizePhoneToE164)
-  .refine((value) => /^\+[1-9]\d{7,14}$/.test(value), {
-    message: 'Phone number must be a valid Indonesian (08...) or E.164 (+628...) number',
-  })
-  .openapi({
-    example: '+6281234567890',
-    description:
-      'WhatsApp phone number (accepts 08..., 628..., or +628... and normalizes to E.164)',
-  });
+export const WhatsAppPhoneSchema = NormalizedPhoneSchema.openapi({
+  example: '+6281234567890',
+  description: 'WhatsApp phone number (accepts 08..., 628..., or +628... and normalizes to E.164)',
+});
 
 export const RegisterBodySchema = z
   .strictObject({

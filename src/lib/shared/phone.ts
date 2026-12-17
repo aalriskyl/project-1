@@ -1,4 +1,8 @@
+import { z } from '@hono/zod-openapi';
+
 const PHONE_SEPARATOR_RE = /[\s\-().]+/g;
+const PHONE_INPUT_CHAR_RE = /^[0-9+()\- ]+$/;
+export const PHONE_E164_RE = /^\+[1-9]\d{7,14}$/;
 
 /**
  * Normalizes common Indonesian and international phone inputs into canonical E.164 (`+<country><number>`).
@@ -25,6 +29,28 @@ export function normalizePhoneToE164(raw: string): string {
   }
   return cleaned;
 }
+
+/**
+ * Shared Zod phone schema for customer-facing inputs (Inquiries, Addresses, Checkout, WhatsApp OTP).
+ * Accepts local Indonesian (`08...`), country-code (`628...`), or international E.164 (`+628...`)
+ * numbers with optional formatting separators and normalizes them to canonical E.164 (`+6281234567890`).
+ */
+export const NormalizedPhoneSchema = z
+  .string()
+  .trim()
+  .min(8, 'Phone number is too short')
+  .max(24, 'Phone number is too long')
+  .regex(PHONE_INPUT_CHAR_RE, 'Phone number may only contain digits and phone punctuation')
+  .transform(normalizePhoneToE164)
+  .refine((val) => PHONE_E164_RE.test(val), {
+    message: 'Phone number must be a valid Indonesian (08... / 628...) or E.164 (+628...) number',
+  })
+  .openapi({
+    type: 'string',
+    example: '+6281234567890',
+    description:
+      'Phone number (accepts 08..., 628..., or +628... with optional separators and normalizes to E.164)',
+  });
 
 /**
  * Masks an E.164 phone number for safe operational logs (e.g. `+62••••7890`).

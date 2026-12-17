@@ -216,7 +216,7 @@ describe.skipIf(!databaseUrl)('Audit regressions against real local PostgreSQL',
         .from(schema.mediaReferences)
         .where(eq(schema.mediaReferences.ownerId, article.id));
       expect(refs).toHaveLength(1);
-      await createArticlesRepository(db).softDeleteById(article.id, new Date());
+      await createArticlesRepository(db).softDeleteById(article.id, new Date(), actor.id);
       expect(await mediaRepo.claimOrphans({ olderThan: new Date(), limit: 1 })).toHaveLength(1);
       expect(
         (
@@ -313,7 +313,7 @@ describe.skipIf(!databaseUrl)('Audit regressions against real local PostgreSQL',
       if (!first || !second) throw new Error('Missing review fixtures');
       await Promise.all([
         repo.updatePublishStateAndSyncRating(first.id, false),
-        repo.deleteAndSyncRating(second.id),
+        repo.deleteAndSyncRating(second.id, null),
       ]);
       const [updated] = await db
         .select()

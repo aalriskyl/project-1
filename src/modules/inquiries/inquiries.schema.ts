@@ -7,6 +7,7 @@ import {
   createCursorPageSchema,
 } from '@/lib/api/pagination.ts';
 import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { NormalizedPhoneSchema } from '@/lib/shared/phone.ts';
 
 export const INQUIRY_STATUSES = ['new', 'contacted', 'closed'] as const;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
@@ -167,13 +168,7 @@ export const CreateInquiryBodySchema = z
     }),
     name: z.string().trim().min(2).max(120).openapi({ example: 'Andi Saputra' }),
     email: z.email().max(254).openapi({ example: 'andi@example.com' }),
-    phone: z
-      .string()
-      .trim()
-      .max(40)
-      .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
-      .nullable()
-      .optional(),
+    phone: NormalizedPhoneSchema,
     pic: InquiryPicInputSchema.nullable().optional().openapi({
       description:
         'Person-in-charge target containing salesName (optional) and branch location (tangerang, jakarta, makassar, surabaya, bekasi)',
@@ -202,13 +197,7 @@ export const CreateAdminInquiryBodySchema = z
     }),
     name: z.string().trim().min(2).max(120).openapi({ example: 'Budi Santoso' }),
     email: z.email().max(254).openapi({ example: 'budi@company.co.id' }),
-    phone: z
-      .string()
-      .trim()
-      .max(40)
-      .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
-      .nullable()
-      .optional(),
+    phone: NormalizedPhoneSchema,
     pic: InquiryPicInputSchema.nullable().optional().openapi({
       description:
         'Person-in-charge target containing salesName (defaults to logged-in admin displayName) and branch location',
@@ -326,13 +315,7 @@ export const UpdateAdminInquiryBodySchema = z
     }),
     name: z.string().trim().min(2).max(120).optional(),
     email: z.email().max(254).optional(),
-    phone: z
-      .string()
-      .trim()
-      .max(40)
-      .regex(/^[0-9+()\- ]+$/, 'phone may only contain digits and phone punctuation')
-      .nullable()
-      .optional(),
+    phone: NormalizedPhoneSchema.optional(),
     message: z.string().trim().min(10).max(5_000).optional(),
     items: z.array(CreateInquiryItemSchema).max(50).optional().openapi({
       description:

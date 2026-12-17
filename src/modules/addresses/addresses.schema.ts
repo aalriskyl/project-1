@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 export const MAX_ADDRESSES_PER_USER = 3;
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { NormalizedPhoneSchema } from '@/lib/shared/phone.ts';
 import {
   CityCodeInputSchema,
   DistrictCodeInputSchema,
@@ -22,13 +23,7 @@ const PostalCodeSchema = z
   .regex(/^\d{5}$/, 'Postal code must be a 5-digit Indonesian kode pos')
   .openapi({ example: '10110' });
 
-const AddressPhoneSchema = z
-  .string()
-  .trim()
-  .min(6)
-  .max(24)
-  .regex(/^[0-9+()\- ]+$/, 'Phone number may only contain digits and phone punctuation')
-  .openapi({ example: '+6281234567890' });
+const AddressPhoneSchema = NormalizedPhoneSchema;
 
 export const UserAddressItemSchema = z
   .object({

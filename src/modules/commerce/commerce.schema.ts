@@ -8,6 +8,7 @@ import {
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
 import { createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
+import { NormalizedPhoneSchema } from '@/lib/shared/phone.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 
 export const DELIVERY_METHODS = ['pickup', 'truck_delivery'] as const;
@@ -127,7 +128,7 @@ export const CheckoutBodySchema = z
     provinceCode: z.string().trim().min(1).max(10).optional(),
     regencyCode: z.string().trim().min(1).max(16).optional(),
     shippingRecipient: z.string().trim().min(2).max(120).optional(),
-    shippingPhone: z.string().trim().min(3).max(24).optional(),
+    shippingPhone: NormalizedPhoneSchema.optional(),
     shippingAddress: z.string().trim().min(5).max(500).optional(),
     pickupScheduledAt: PickupScheduledAtSchema.optional(),
     pickupNotes: z.string().trim().max(500).optional().openapi({

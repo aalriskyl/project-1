@@ -991,6 +991,8 @@ describe('Inquiries module', () => {
       noIndex: false,
       ogImageUrl: null,
       specSchema: [],
+      createdBy: null,
+      updatedBy: null,
     });
     await store.productsRepo.create({
       id: prodId,
@@ -1022,6 +1024,8 @@ describe('Inquiries module', () => {
       widthCm: null,
       heightCm: null,
       weightKg: null,
+      createdBy: null,
+      updatedBy: null,
     });
 
     const payload = {
@@ -1197,5 +1201,91 @@ describe('Inquiries module', () => {
     expect(retriedJson.data.pic).toEqual({ salesName: 'Budi Wijaya', location: 'jakarta' });
     expect(retriedJson.data.inquiryNumber).toMatch(/^PEN-BUDIWIJAYA-\d{8}-\d{4}$/);
     expect(now).toBeInstanceOf(Date);
+  });
+
+  test('requires valid phone on create and normalizes local/spaced phones to canonical E.164', async () => {
+    const { testApp, token } = await setup();
+
+    // Missing phone -> 422 on both public and admin create
+    const missingPublic = await testApp.request('/v1/inquiries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'No Phone',
+        email: 'nophone@example.com',
+        message: 'Inquiry without phone should fail validation.',
+      }),
+    });
+    expect(missingPublic.status).toBe(422);
+
+    const missingAdmin = await testApp.request('/v1/admin/inquiries', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'No Phone Admin',
+        email: 'nophone-admin@example.com',
+        pic: { salesName: 'Andi', location: 'jakarta' },
+        message: 'Admin inquiry without phone should fail validation.',
+      }),
+    });
+    expect(missingAdmin.status).toBe(422);
+
+    // Invalid phone strings -> 422
+    for (const badPhone of ['---', '12345', '0812-abc-7890', '+08123456789']) {
+      const badRes = await testApp.request('/v1/inquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, phone: badPhone }),
+      });
+      expect(badRes.status).toBe(422);
+    }
+
+    // Local Indonesian format with dashes normalizes to canonical E.164 (verified via admin detail)
+    const localRes = await testApp.request('/v1/inquiries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, phone: '0812-3456-7890' }),
+    });
+    expect(localRes.status).toBe(201);
+    const localData = (await localRes.json()) as { data: { id: string } };
+    const localDetailRes = await testApp.request(`/v1/admin/inquiries/${localData.data.id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(localDetailRes.status).toBe(200);
+    const localDetail = (await localDetailRes.json()) as { data: { phone: string | null } };
+    expect(localDetail.data.phone).toBe('+6281234567890');
+
+    // Bare country code with spaces normalizes on admin create
+    const adminRes = await testApp.request('/v1/admin/inquiries', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'PT Normalisasi',
+        email: 'norm@example.com',
+        phone: '62 813 9988 7766',
+        pic: { salesName: 'Andi', location: 'jakarta' },
+        message: 'Admin inquiry phone normalization test.',
+      }),
+    });
+    expect(adminRes.status).toBe(201);
+    const adminData = (await adminRes.json()) as { data: { id: string; phone: string | null } };
+    expect(adminData.data.phone).toBe('+6281399887766');
+
+    // Admin PATCH normalizes updated phone and rejects invalid phone
+    const badPatch = await testApp.request(`/v1/admin/inquiries/${adminData.data.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '---' }),
+    });
+    expect(badPatch.status).toBe(422);
+
+    const goodPatch = await testApp.request(`/v1/admin/inquiries/${adminData.data.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '(0812) 1111-2222' }),
+    });
+    expect(goodPatch.status).toBe(200);
+    const patchedData = (await goodPatch.json()) as { data: { phone: string | null } };
+    expect(patchedData.data.phone).toBe('+6281211112222');
   });
 });

@@ -41,8 +41,8 @@ export interface CreateArticleRecord extends SeoMetadataRecord {
   readonly isActive: boolean;
   readonly deletedAt?: Date | null;
   readonly publishedAt: Date | null;
-  readonly createdBy?: string | null;
-  readonly updatedBy?: string | null;
+  readonly createdBy: string | null;
+  readonly updatedBy: string | null;
 }
 
 export interface UpdateArticleRecord extends SeoMetadataPatch, SoftDeletePatch {
@@ -98,7 +98,7 @@ export interface ArticlesRepository {
   }): Promise<readonly ArticleSummaryRow[]>;
   create(input: CreateArticleRecord): Promise<ArticleDetailRow>;
   updateById(id: string, patch: UpdateArticleRecord): Promise<ArticleDetailRow | null>;
-  softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean>;
+  softDeleteById(id: string, deletedAt: Date, updatedBy: string | null): Promise<boolean>;
   bulkUpdateByIds(
     ids: readonly string[],
     patch: Pick<UpdateArticleRecord, 'isPublished' | 'noIndex' | 'isActive' | 'updatedBy'>,
@@ -107,6 +107,6 @@ export interface ArticlesRepository {
   bulkSoftDeleteByIds(
     ids: readonly string[],
     now: Date,
-    updatedBy?: string | null,
+    updatedBy: string | null,
   ): Promise<readonly { readonly id: string; readonly slug: string }[]>;
 }

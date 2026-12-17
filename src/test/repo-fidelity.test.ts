@@ -37,6 +37,8 @@ describe('in-memory repository join fidelity', () => {
       canonicalUrl: null,
       noIndex: false,
       ogImageUrl: null,
+      createdBy: null,
+      updatedBy: null,
     });
 
     expect(await store.productsRepo.listAdminCursor({ limit: 10 })).toHaveLength(0);

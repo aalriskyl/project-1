@@ -725,6 +725,7 @@ describe('Admin bulk edit & bulk delete endpoints', () => {
           body: JSON.stringify({
             name: 'Lead One',
             email: 'lead1@example.com',
+            phone: '0812-3456-7890',
             message: 'Need a quote for 30 kVA genset please.',
           }),
         })
@@ -742,6 +743,7 @@ describe('Admin bulk edit & bulk delete endpoints', () => {
           body: JSON.stringify({
             name: 'Lead Two',
             email: 'lead2@example.com',
+            phone: '6281234567891',
             message: 'Need a quote for 60 kVA genset please.',
           }),
         })

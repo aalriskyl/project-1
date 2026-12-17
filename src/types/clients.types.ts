@@ -15,8 +15,8 @@ export interface CreateClientRecord {
   readonly sortOrder: number;
   readonly isActive: boolean;
   readonly deletedAt?: Date | null;
-  readonly createdBy?: string | null;
-  readonly updatedBy?: string | null;
+  readonly createdBy: string | null;
+  readonly updatedBy: string | null;
 }
 
 export interface UpdateClientRecord extends SoftDeletePatch {
@@ -37,5 +37,5 @@ export interface ClientsRepository {
   findById(id: string): Promise<ClientRow | null>;
   create(input: CreateClientRecord): Promise<ClientRow>;
   updateById(id: string, patch: UpdateClientRecord): Promise<ClientRow | null>;
-  softDeleteById(id: string, deletedAt: Date, updatedBy?: string | null): Promise<boolean>;
+  softDeleteById(id: string, deletedAt: Date, updatedBy: string | null): Promise<boolean>;
 }

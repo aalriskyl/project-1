@@ -404,4 +404,95 @@ describe('Customer Saved Shipping Addresses (/v1/users/me/addresses) & Checkout 
     expect(listAfterDelete[0]?.id).toBe(addr1.id);
     expect(listAfterDelete[0]?.isDefault).toBe(true);
   });
+
+  test('normalizes local/spaced phones to E.164 on address create/update and raw checkout, and rejects invalid phones', async () => {
+    const { testApp, productId, user1Headers } = await setupFixture();
+
+    // Invalid phone on address create -> 422
+    const badAddrRes = await testApp.request('/v1/users/me/addresses', {
+      method: 'POST',
+      headers: user1Headers,
+      body: JSON.stringify({
+        label: 'Invalid Phone',
+        recipientName: 'Budi',
+        phone: '---',
+        provinceCode: '31',
+        cityCode: '31.71',
+        districtCode: '31.71.01',
+        streetAddress: 'Jl. Merdeka No. 1',
+      }),
+    });
+    expect(badAddrRes.status).toBe(422);
+
+    // Local Indonesian format normalizes to E.164 on create
+    const createdRes = await testApp.request('/v1/users/me/addresses', {
+      method: 'POST',
+      headers: user1Headers,
+      body: JSON.stringify({
+        label: 'Rumah',
+        recipientName: 'Budi Santoso',
+        phone: '0812-3456-7890',
+        provinceCode: '31',
+        cityCode: '31.71',
+        districtCode: '31.71.01',
+        streetAddress: 'Jl. Merdeka No. 1',
+      }),
+    });
+    expect(createdRes.status).toBe(201);
+    const created = UserAddressEnvelopeSchema.parse(await createdRes.json()).data;
+    expect(created.phone).toBe('+6281234567890');
+
+    // Update normalizes bare country code
+    const updatedRes = await testApp.request(`/v1/users/me/addresses/${created.id}`, {
+      method: 'PATCH',
+      headers: user1Headers,
+      body: JSON.stringify({ phone: '62 813 2222 3333' }),
+    });
+    expect(updatedRes.status).toBe(200);
+    expect(UserAddressEnvelopeSchema.parse(await updatedRes.json()).data.phone).toBe(
+      '+6281322223333',
+    );
+
+    // Raw checkout shippingPhone: rejects garbage with 422 and normalizes valid local phone
+    expect(
+      (
+        await testApp.request('/v1/cart/items', {
+          method: 'POST',
+          headers: user1Headers,
+          body: JSON.stringify({ productId, quantity: 1 }),
+        })
+      ).status,
+    ).toBe(200);
+
+    const badCheckout = await testApp.request('/v1/checkout', {
+      method: 'POST',
+      headers: { ...user1Headers, 'Idempotency-Key': 'idem-bad-phone-001' },
+      body: JSON.stringify({
+        shippingRecipient: 'Budi Santoso',
+        shippingPhone: '---',
+        provinceCode: '31',
+        shippingAddress: 'Jl. Merdeka No. 1',
+      }),
+    });
+    expect(badCheckout.status).toBe(422);
+
+    const okCheckout = await testApp.request('/v1/checkout', {
+      method: 'POST',
+      headers: { ...user1Headers, 'Idempotency-Key': 'idem-norm-phone-001' },
+      body: JSON.stringify({
+        shippingRecipient: 'Budi Santoso',
+        shippingPhone: '0812-9876-5432',
+        provinceCode: '31',
+        shippingAddress: 'Jl. Merdeka No. 1',
+      }),
+    });
+    expect(okCheckout.status).toBe(200);
+    const okJson = (await okCheckout.json()) as { data: { order: { id: string } } };
+    const order = OrderEnvelopeSchema.parse(
+      await (
+        await testApp.request(`/v1/orders/${okJson.data.order.id}`, { headers: user1Headers })
+      ).json(),
+    ).data;
+    expect(order.shippingPhone).toBe('+6281298765432');
+  });
 });

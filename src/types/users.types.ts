@@ -40,8 +40,8 @@ export interface AdminCreateUserRecord {
   readonly role: UserRole;
   readonly isActive: boolean;
   readonly deletedAt: Date | null;
-  readonly createdBy?: string | null;
-  readonly updatedBy?: string | null;
+  readonly createdBy: string | null;
+  readonly updatedBy: string | null;
 }
 
 export interface AdminUpdateUserPatch extends UpdateUserProfilePatch, SoftDeletePatch {

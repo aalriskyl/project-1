@@ -88,7 +88,7 @@ export interface ReviewsRepository {
   ): Promise<ProductReviewWithAuthorRow | null>;
   deleteAndSyncRating(
     reviewId: string,
-    updatedBy?: string | null,
+    updatedBy: string | null,
   ): Promise<{ readonly productId: string } | null>;
   bulkModerateAndSyncRatings(
     reviewIds: readonly string[],
@@ -101,7 +101,7 @@ export interface ReviewsRepository {
   bulkDeleteAndSyncRatings(
     reviewIds: readonly string[],
     now: Date,
-    updatedBy?: string | null,
+    updatedBy: string | null,
   ): Promise<{
     readonly ids: readonly string[];
     readonly productSlugs: readonly string[];

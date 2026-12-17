@@ -10,15 +10,15 @@ export interface CreateInquiryRecord {
   readonly items: InquiryItemSnapshot[];
   readonly name: string;
   readonly email: string;
-  readonly phone: string | null;
+  readonly phone: string;
   readonly location: InquiryLocation | null;
   readonly salesName: string | null;
   readonly message: string;
   readonly status: InquiryStatus;
   readonly idempotencyKey: string;
   readonly requestFingerprint: string;
-  readonly createdBy?: string | null;
-  readonly updatedBy?: string | null;
+  readonly createdBy: string | null;
+  readonly updatedBy: string | null;
 }
 
 export interface UpdateInquiryRecord {
@@ -62,7 +62,7 @@ export interface InquiriesRepository {
     ids: readonly string[],
     status: InquiryStatus,
     now: Date,
-    updatedBy?: string | null,
+    updatedBy: string | null,
   ): Promise<readonly string[]>;
   bulkDeleteByIds(ids: readonly string[]): Promise<readonly string[]>;
 }
