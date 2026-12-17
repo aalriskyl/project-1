@@ -19,24 +19,51 @@ return {count, ttl}
 `;
 const WindowSchema = z.tuple([z.number().int().positive(), z.number().int().nonnegative()]);
 const FALLBACK_MAX_BUCKETS = 10_000;
+const DEFAULT_RATE_LIMIT_COMMAND_TIMEOUT_MS = 500;
 const warnDegraded = createWarnThrottler();
 
+async function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('Redis rate limit command timed out'));
+        }, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /**
- * Redis-backed fixed-window limiter. On Redis failure it degrades to a bounded
- * in-memory limiter rather than returning 503 for every request: traffic stays
- * metered, but the effective limit is `max * replicas` until Redis recovers.
- * Bucket keys are namespaced so degraded state cannot be confused with Redis state.
+ * Redis-backed fixed-window limiter. On Redis failure or stall (command timeout)
+ * it degrades to a bounded in-memory limiter rather than stalling requests or
+ * returning 503: traffic stays metered, with an effective limit of `max * replicas`
+ * until Redis recovers. Bucket keys are namespaced so degraded state cannot be
+ * confused with Redis state.
  */
 export function createRedisRateLimitStore(
   client: RedisCommandClient,
   fallback: RateLimitStore = new InMemoryRateLimitStore(FALLBACK_MAX_BUCKETS),
+  commandTimeoutMs: number = DEFAULT_RATE_LIMIT_COMMAND_TIMEOUT_MS,
 ): RateLimitStore {
   return {
     async increment(key: string, windowMs: number): Promise<RateLimitWindowState> {
       try {
-        const [count, ttl] = WindowSchema.parse(
-          await client.send('EVAL', [INCREMENT_SCRIPT, '1', `rate-limit:${key}`, String(windowMs)]),
-        );
+        const pending = client.send('EVAL', [
+          INCREMENT_SCRIPT,
+          '1',
+          `rate-limit:${key}`,
+          String(windowMs),
+        ]);
+        pending.catch(() => {});
+        const [count, ttl] = WindowSchema.parse(await raceWithTimeout(pending, commandTimeoutMs));
         return { count, resetAtMs: Date.now() + ttl };
       } catch (err: unknown) {
         warnDegraded('degraded', () =>

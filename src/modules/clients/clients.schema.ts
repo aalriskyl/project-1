@@ -8,11 +8,15 @@ import {
 import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
 import { RecordStatusSchema, StatusFilterQueryParamSchema } from '@/lib/api/status.ts';
-import { AssetImageUrlSchema } from '@/lib/shared/asset-url.ts';
+import { AssetImageUrlSchema, hasAsciiControlChars } from '@/lib/shared/asset-url.ts';
 
 const WebsiteUrlSchema = z
-  .url()
+  .string()
   .max(2_048)
+  .refine((val) => !hasAsciiControlChars(val), {
+    message: 'Website URL must not contain control characters',
+  })
+  .pipe(z.url())
   .refine(
     (val) => {
       try {
@@ -27,7 +31,8 @@ const WebsiteUrlSchema = z
       }
     },
     { message: 'Website URL must use http:// or https:// without embedded credentials' },
-  );
+  )
+  .openapi({ type: 'string', format: 'uri', maxLength: 2_048 });
 
 export const ClientSchema = z
   .object({

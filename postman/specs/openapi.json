@@ -20757,7 +20757,8 @@
             "type": "array",
             "items": {
               "type": "string",
-              "format": "uri"
+              "format": "uri",
+              "maxLength": 2048
             },
             "maxItems": 5,
             "description": "Optional array of up to 5 verified image URLs uploaded via `POST /v1/media/reviews/upload-url` and completed via `POST /v1/media/reviews/{id}/complete`."
@@ -20796,7 +20797,8 @@
             "type": "array",
             "items": {
               "type": "string",
-              "format": "uri"
+              "format": "uri",
+              "maxLength": 2048
             },
             "maxItems": 5,
             "description": "Replace attached review image URLs (pass `[]` to remove all images)."
@@ -23190,37 +23192,28 @@
             "maxLength": 120
           },
           "canonicalUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "noIndex": {
             "type": "boolean",
             "default": false
           },
           "ogImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "imageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "bannerImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "specSchema": {
             "type": "array",
@@ -23298,36 +23291,27 @@
             "maxLength": 120
           },
           "canonicalUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "noIndex": {
             "type": "boolean"
           },
           "ogImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "imageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "bannerImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "specSchema": {
             "type": "array",
@@ -23448,11 +23432,9 @@
             "example": "both"
           },
           "logoUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "description": {
             "type": [
@@ -23503,11 +23485,9 @@
             ]
           },
           "logoUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "description": {
             "type": [
@@ -23600,12 +23580,9 @@
             "type": "boolean"
           },
           "brochureUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
+            "type": "string",
             "format": "uri",
+            "maxLength": 2048,
             "description": "Optional shared HTTPS brochure link applied to all selected products (pass `null` to clear)",
             "example": "https://example.com/brochures/genset-series.pdf"
           },
@@ -23644,12 +23621,9 @@
             "example": "01936c8e-7f2a-7000-8000-000000000401"
           },
           "brochureUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
+            "type": "string",
             "format": "uri",
+            "maxLength": 2048,
             "description": "HTTPS brochure link for this product (pass `null` to clear)",
             "example": "https://example.com/brochures/genset-tpg30.pdf"
           }
@@ -23740,23 +23714,18 @@
             "maxLength": 120
           },
           "canonicalUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "noIndex": {
             "type": "boolean",
             "default": false
           },
           "ogImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "priceIdr": {
             "type": "integer",
@@ -23792,12 +23761,9 @@
             "default": []
           },
           "brochureUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
+            "type": "string",
             "format": "uri",
+            "maxLength": 2048,
             "description": "Optional HTTPS link to the product brochure (PDF, Google Drive, CDN, etc.)",
             "example": "https://example.com/brochures/genset-tpg30.pdf"
           },
@@ -23955,22 +23921,17 @@
             "maxLength": 120
           },
           "canonicalUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "noIndex": {
             "type": "boolean"
           },
           "ogImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "priceIdr": {
             "type": "integer",
@@ -24002,12 +23963,9 @@
             "maxItems": 20
           },
           "brochureUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
+            "type": "string",
             "format": "uri",
+            "maxLength": 2048,
             "description": "Optional HTTPS link to the product brochure (pass `null` to clear)",
             "example": "https://example.com/brochures/genset-tpg30.pdf"
           },
@@ -24212,11 +24170,9 @@
             "maxLength": 200000
           },
           "coverImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "metaTitle": {
             "type": [
@@ -24240,23 +24196,18 @@
             "maxLength": 120
           },
           "canonicalUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "noIndex": {
             "type": "boolean",
             "default": false
           },
           "ogImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "tags": {
             "type": "array",
@@ -24326,11 +24277,9 @@
             "maxLength": 200000
           },
           "coverImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "metaTitle": {
             "type": [
@@ -24354,22 +24303,17 @@
             "maxLength": 120
           },
           "canonicalUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "noIndex": {
             "type": "boolean"
           },
           "ogImageUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "tags": {
             "type": "array",
@@ -24512,15 +24456,13 @@
           "bannerImageUrl": {
             "type": "string",
             "format": "uri",
+            "maxLength": 2048,
             "description": "Verified uploaded banner/logo URL from `/v1/admin/media/upload-url` (folder: `clients`)"
           },
           "websiteUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
+            "type": "string",
             "format": "uri",
+            "maxLength": 2048,
             "example": "https://www.wika.co.id"
           },
           "sortOrder": {
@@ -24553,15 +24495,13 @@
           },
           "bannerImageUrl": {
             "type": "string",
-            "format": "uri"
+            "format": "uri",
+            "maxLength": 2048
           },
           "websiteUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2048,
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           },
           "sortOrder": {
             "type": "integer",
@@ -24661,6 +24601,7 @@
           "imageUrl": {
             "type": "string",
             "format": "uri",
+            "maxLength": 2048,
             "description": "Verified uploaded image URL from `/v1/admin/media/upload-url` (folder: `campaigns`)"
           },
           "sortOrder": {
@@ -24693,7 +24634,8 @@
           },
           "imageUrl": {
             "type": "string",
-            "format": "uri"
+            "format": "uri",
+            "maxLength": 2048
           },
           "sortOrder": {
             "type": "integer",
@@ -27638,11 +27580,9 @@
             "maxLength": 2000
           },
           "certificateUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           }
         },
         "required": [
@@ -27682,11 +27622,9 @@
             "maxLength": 2000
           },
           "certificateUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
           }
         },
         "additionalProperties": false

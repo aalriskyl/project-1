@@ -1,5 +1,7 @@
 import { z } from '@hono/zod-openapi';
+import { env } from '@/config/env.ts';
 import { WARRANTY_STATUSES } from '@/db/schema/warranties.ts';
+import { hasAsciiControlChars } from '@/lib/shared/asset-url.ts';
 import {
   AdminPaginationQuerySchema,
   createCursorPageSchema,
@@ -112,6 +114,31 @@ export const ListAdminWarrantiesQuerySchema = AdminPaginationQuerySchema.extend(
 
 export type ListAdminWarrantiesQuery = z.infer<typeof ListAdminWarrantiesQuerySchema>;
 
+const WarrantyCertificateUrlSchema = z
+  .string()
+  .max(2_048)
+  .refine((raw) => !hasAsciiControlChars(raw), {
+    message: 'certificateUrl must not contain control characters',
+  })
+  .pipe(z.url())
+  .refine(
+    (raw) => {
+      try {
+        const parsed = new URL(raw);
+        if (parsed.username.length > 0 || parsed.password.length > 0) return false;
+        if (parsed.protocol === 'https:') return true;
+        return env.NODE_ENV !== 'production' && parsed.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    },
+    {
+      message:
+        'certificateUrl must use https:// (or http:// outside production) without embedded credentials',
+    },
+  )
+  .openapi({ type: 'string', format: 'uri', maxLength: 2_048 });
+
 export const CreateAdminWarrantyBodySchema = z
   .strictObject({
     userId: z.uuid(),
@@ -123,13 +150,7 @@ export const CreateAdminWarrantyBodySchema = z
     expiresAt: z.iso.datetime({ offset: true }).optional(),
     durationMonths: z.number().int().min(1).max(120).default(12),
     coverageNotes: z.string().trim().max(2_000).nullable().optional(),
-    certificateUrl: z
-      .url()
-      .refine((v) => v.startsWith('https://') || v.startsWith('http://'), {
-        message: 'certificateUrl must use http:// or https://',
-      })
-      .nullable()
-      .optional(),
+    certificateUrl: WarrantyCertificateUrlSchema.nullable().optional(),
   })
   .openapi('CreateAdminWarrantyBody');
 
@@ -141,13 +162,7 @@ export const UpdateAdminWarrantyBodySchema = z
     serialNumber: z.string().trim().min(1).max(120).nullable().optional(),
     expiresAt: z.iso.datetime({ offset: true }).optional(),
     coverageNotes: z.string().trim().max(2_000).nullable().optional(),
-    certificateUrl: z
-      .url()
-      .refine((v) => v.startsWith('https://') || v.startsWith('http://'), {
-        message: 'certificateUrl must use http:// or https://',
-      })
-      .nullable()
-      .optional(),
+    certificateUrl: WarrantyCertificateUrlSchema.nullable().optional(),
   })
   .refine(
     (body) =>

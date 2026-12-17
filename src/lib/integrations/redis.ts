@@ -11,11 +11,34 @@ export interface ManagedRedisClient extends RedisCommandClient {
 }
 
 const REDIS_CONNECT_TIMEOUT_MS = 2_000;
+const REDIS_COMMAND_TIMEOUT_MS = 1_000;
 const MIN_RECONNECT_INTERVAL_MS = 1_000;
 const BASE_RECONNECT_DELAY_MS = 500;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
-export function createManagedRedisClient(url: string): ManagedRedisClient {
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(message));
+        }, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export function createManagedRedisClient(
+  url: string,
+  commandTimeoutMs: number = REDIS_COMMAND_TIMEOUT_MS,
+): ManagedRedisClient {
   const raw = new RedisClient(url, {
     connectionTimeout: REDIS_CONNECT_TIMEOUT_MS,
     maxRetries: 3,
@@ -98,7 +121,10 @@ export function createManagedRedisClient(url: string): ManagedRedisClient {
       if (!raw.connected) {
         await ensureConnected();
       }
-      return raw.send(command, args);
+      const pending = raw.send(command, args);
+      // Attach a noop rejection handler so a late rejection after timeout cannot trigger unhandledRejection.
+      pending.catch(() => {});
+      return withTimeout(pending, commandTimeoutMs, `Redis ${command} timed out`);
     },
 
     close(): void {

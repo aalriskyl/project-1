@@ -92,7 +92,7 @@ export function evaluateVoucherBenefit(input: VoucherEvaluationInput): VoucherBe
       rawDiscount = Math.min(rawDiscount, voucher.maxDiscountIdr);
     }
   }
-  const discountIdr = Math.min(rawDiscount, eligibleSubtotalIdr);
+  const discountIdr = Math.min(rawDiscount, eligibleSubtotalIdr, subtotalIdr);
   const shippingDiscountIdr = voucher.freeShipping ? shippingIdr : 0;
   const finalTotalIdr = Math.max(
     0,

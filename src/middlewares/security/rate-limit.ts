@@ -184,12 +184,11 @@ function normalizeRateLimitIpKey(rawIp: string): string {
  */
 function resolveForwardedClientIp(
   c: Context<AppEnv>,
-  trustedProxyIps: readonly string[],
+  trustedSet: ReadonlySet<string>,
 ): string | undefined {
   const header = c.req.header('x-forwarded-for');
   if (header === undefined || header.trim().length === 0) return undefined;
 
-  const trustedSet = new Set(trustedProxyIps.map(normalizeIpAddress));
   const rawChain = header.split(',').map((part) => part.trim());
 
   for (let index = rawChain.length - 1; index >= 0; index -= 1) {
@@ -217,25 +216,25 @@ function resolveForwardedClientIp(
 function resolveRailwayClientIp(c: Context<AppEnv>): string | undefined {
   const header = c.req.header('x-real-ip');
   if (header === undefined) return undefined;
-  const normalized = normalizeIpAddress(header);
+  const stripped = header.trim().replace(/^\[|\]$/g, '');
+  const normalized = normalizeIpAddress(stripped);
   return isIP(normalized) === 0 ? undefined : normalized;
 }
 
 /** Best-known client IP under the configured proxy policy; falls back to the TCP peer. */
 export function resolveClientIp(
   c: Context<AppEnv>,
-  trustedProxyIps: readonly string[] = resolveTrustedProxyIps(env),
+  trustedProxyIps: readonly string[] | ReadonlySet<string> = resolveTrustedProxyIps(env),
   clientIpSource: Env['CLIENT_IP_SOURCE'] = env.CLIENT_IP_SOURCE,
 ): string | undefined {
   const rawPeer = c.env?.clientIp;
   if (clientIpSource === 'railway') return resolveRailwayClientIp(c) ?? rawPeer;
   const peer = rawPeer !== undefined ? normalizeIpAddress(rawPeer) : undefined;
+  const trustedSet: ReadonlySet<string> =
+    'has' in trustedProxyIps ? trustedProxyIps : new Set(trustedProxyIps.map(normalizeIpAddress));
   // Forwarded headers are only meaningful when the immediate peer is a configured proxy.
-  if (
-    peer !== undefined &&
-    trustedProxyIps.some((trusted) => normalizeIpAddress(trusted) === peer)
-  ) {
-    const clientIp = resolveForwardedClientIp(c, trustedProxyIps);
+  if (peer !== undefined && trustedSet.has(peer)) {
+    const clientIp = resolveForwardedClientIp(c, trustedSet);
     if (clientIp !== undefined) return clientIp;
   }
   return rawPeer;
@@ -244,9 +243,10 @@ export function resolveClientIp(
 export function createRateLimiter(options: RateLimiterOptions) {
   const store = options.store ?? new InMemoryRateLimitStore();
   const trustedProxyIps = options.trustedProxyIps ?? resolveTrustedProxyIps(env);
+  const trustedProxySet = new Set(trustedProxyIps.map(normalizeIpAddress));
 
   return createMiddleware<AppEnv>(async (c, next) => {
-    const clientIp = resolveClientIp(c, trustedProxyIps, options.clientIpSource);
+    const clientIp = resolveClientIp(c, trustedProxySet, options.clientIpSource);
     const clientId =
       options.keyGenerator !== undefined
         ? options.keyGenerator(c)

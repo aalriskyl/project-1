@@ -48,6 +48,13 @@ function hasPathTraversal(rawPath: string): boolean {
   return segments.some((seg) => seg === '..' || seg === '.' || seg.includes('\\'));
 }
 
+// eslint-disable-next-line no-control-regex
+const ASCII_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+export function hasAsciiControlChars(raw: string): boolean {
+  return ASCII_CONTROL_CHAR_RE.test(raw);
+}
+
 /**
  * Validates that an image URL belongs to our configured Supabase Storage public bucket.
  * In `development` and `test`, explicit test/placeholder hosts (`placehold.co`, `*.test`)
@@ -57,6 +64,9 @@ export function isAllowedAssetImageUrl(
   rawUrl: string,
   policy: AssetOriginPolicy = defaultPolicy(),
 ): boolean {
+  if (hasAsciiControlChars(rawUrl)) {
+    return false;
+  }
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -109,6 +119,7 @@ export function isAllowedAssetImageUrl(
       return !hasPathTraversal(rawUrl) && !hasPathTraversal(parsed.pathname);
     }
     if (
+      policy.supabaseUrl === undefined &&
       parsed.pathname.startsWith(bucketPathPrefix) &&
       parsed.pathname.length > bucketPathPrefix.length
     ) {
@@ -127,6 +138,9 @@ export function isAllowedAssetVideoUrl(
   rawUrl: string,
   policy: AssetOriginPolicy = defaultPolicy(),
 ): boolean {
+  if (hasAsciiControlChars(rawUrl)) {
+    return false;
+  }
   if (isAllowedAssetImageUrl(rawUrl, policy)) {
     return true;
   }
@@ -197,52 +211,55 @@ export function extractReferencedObjectPaths(
   return found;
 }
 
-export const AssetImageUrlSchema = z.url().refine((val) => isAllowedAssetImageUrl(val), {
+const SafeRawUrlSchema = z
+  .string()
+  .max(2_048)
+  .refine((raw) => !hasAsciiControlChars(raw), {
+    message: 'URL must not contain control characters',
+  })
+  .pipe(z.url())
+  .openapi({ type: 'string', format: 'uri', maxLength: 2_048 });
+
+export const AssetImageUrlSchema = SafeRawUrlSchema.refine((val) => isAllowedAssetImageUrl(val), {
   message: 'Image URL must belong to the configured public Supabase Storage bucket',
 });
 
-export const AssetVideoUrlSchema = z.url().refine((val) => isAllowedAssetVideoUrl(val), {
+export const AssetVideoUrlSchema = SafeRawUrlSchema.refine((val) => isAllowedAssetVideoUrl(val), {
   message: 'Video URL must be a YouTube link or belong to the configured Storage bucket',
 });
 
-export const CanonicalUrlSchema = z
-  .url()
-  .max(2_048)
-  .refine(
-    (raw) => {
-      try {
-        const parsed = new URL(raw);
-        if (parsed.username.length > 0 || parsed.password.length > 0) return false;
-        if (parsed.protocol === 'https:') return true;
-        return (
-          env.NODE_ENV !== 'production' &&
-          parsed.protocol === 'http:' &&
-          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
-        );
-      } catch {
-        return false;
-      }
-    },
-    { message: 'Canonical URL must use https:// without embedded credentials' },
-  );
+export const CanonicalUrlSchema = SafeRawUrlSchema.refine(
+  (raw) => {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.username.length > 0 || parsed.password.length > 0) return false;
+      if (parsed.protocol === 'https:') return true;
+      return (
+        env.NODE_ENV !== 'production' &&
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      );
+    } catch {
+      return false;
+    }
+  },
+  { message: 'Canonical URL must use https:// without embedded credentials' },
+);
 
-export const BrochureUrlSchema = z
-  .url()
-  .max(2_048)
-  .refine(
-    (raw) => {
-      try {
-        const parsed = new URL(raw);
-        if (parsed.username.length > 0 || parsed.password.length > 0) return false;
-        if (parsed.protocol === 'https:') return true;
-        return (
-          env.NODE_ENV !== 'production' &&
-          parsed.protocol === 'http:' &&
-          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
-        );
-      } catch {
-        return false;
-      }
-    },
-    { message: 'Brochure URL must use https:// without embedded credentials' },
-  );
+export const BrochureUrlSchema = SafeRawUrlSchema.refine(
+  (raw) => {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.username.length > 0 || parsed.password.length > 0) return false;
+      if (parsed.protocol === 'https:') return true;
+      return (
+        env.NODE_ENV !== 'production' &&
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      );
+    } catch {
+      return false;
+    }
+  },
+  { message: 'Brochure URL must use https:// without embedded credentials' },
+);

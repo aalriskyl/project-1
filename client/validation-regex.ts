@@ -30,6 +30,9 @@ export const CRUD_REGEX = {
   /** Voucher code (trim & uppercase before testing), e.g. `PROMO2026`. */
   voucherCode: /^[A-Z0-9_-]{2,64}$/,
 
+  /** PIC salesperson name (`pic.salesName` / `salesName`) used by Inquiries (2..64 chars). */
+  salesName: /^[A-Za-z0-9 ._-]+$/,
+
   /** 2-digit Indonesian Kemendagri province code for Shipping Zones (`provinceCode`), e.g. `"31"`. */
   provinceCode: /^\d{2}$/,
 
@@ -45,7 +48,7 @@ export const CRUD_REGEX = {
   /** ISO date-only string (`YYYY-MM-DD`) accepted by Commerce pickup, Vouchers, and Dashboard filters. */
   isoDateOnly: /^\d{4}-\d{2}-\d{2}$/,
 
-  /** `Idempotency-Key` header format for Inquiries & Checkout. */
+  /** `Idempotency-Key` header format for Inquiries & Checkout (8..128 chars). */
   idempotencyKey: /^[A-Za-z0-9._:-]+$/,
 
   /** Standard UUID / UUIDv7 format for entity IDs. */
@@ -62,12 +65,27 @@ export const RESERVED_SLUGS = {
 } as const;
 
 export const CRUD_ENUMS = {
+  userRoles: ['user', 'admin'] as const,
   recordStatuses: ['active', 'inactive'] as const,
   productTypes: ['equipment', 'sparepart'] as const,
+  productSortOptions: ['newest', 'price_asc', 'price_desc', 'rating_desc', 'relevance'] as const,
+  productSpecFilterOps: ['eq', 'gt', 'gte', 'lt', 'lte', 'contains'] as const,
   brandScopes: ['equipment', 'sparepart', 'both'] as const,
   specFieldTypes: ['number', 'text', 'boolean'] as const,
   mediaTypes: ['image', 'video'] as const,
+  mediaFolders: [
+    'products',
+    'categories',
+    'articles',
+    'clients',
+    'brands',
+    'campaigns',
+    'reviews',
+  ] as const,
+  allowedImageMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/avif'] as const,
+  checkoutModes: ['instant', 'quote'] as const,
   deliveryMethods: ['truck_delivery', 'pickup'] as const,
+  paymentStatuses: ['pending', 'paid', 'expired', 'failed'] as const,
   orderStatuses: [
     'awaiting_quote',
     'pending_payment',
@@ -78,11 +96,42 @@ export const CRUD_ENUMS = {
     'cancelled',
     'expired',
   ] as const,
+  adminOrderTargetStatuses: ['processing', 'shipped', 'completed', 'cancelled'] as const,
   voucherDiscountTypes: ['fixed', 'percentage', 'none'] as const,
+  voucherValidityStatuses: ['active', 'upcoming', 'expired'] as const,
   warrantyStatuses: ['active', 'expired', 'voided'] as const,
   inquiryStatuses: ['new', 'contacted', 'closed'] as const,
   inquiryLocations: ['tangerang', 'jakarta', 'makassar', 'surabaya', 'bekasi'] as const,
   seoEntityTypes: ['product', 'category', 'article'] as const,
+  auditResources: [
+    'products',
+    'categories',
+    'brands',
+    'articles',
+    'clients',
+    'campaigns',
+    'reviews',
+    'inquiries',
+    'orders',
+    'shipping_zones',
+    'warranties',
+    'vouchers',
+    'users',
+    'media',
+  ] as const,
+  auditActions: [
+    'create',
+    'update',
+    'delete',
+    'bulk_update',
+    'bulk_delete',
+    'replace_spareparts',
+    'moderate',
+    'approve_quote',
+    'update_status',
+    'cancel',
+    'void',
+  ] as const,
 } as const;
 
 export const CRUD_LIMITS = {
@@ -100,6 +149,9 @@ export const CRUD_LIMITS = {
     displayNameMin: 1,
     displayNameMax: 120,
     emailMax: 255,
+    addressMax: 1_000,
+    passwordMin: 12,
+    passwordMax: 128,
   },
   addresses: {
     maxPerUser: 3,
@@ -132,13 +184,23 @@ export const CRUD_LIMITS = {
     sortOrderMax: 10_000,
   },
   products: {
-    nameMin: 1,
-    nameMax: 200,
+    nameMin: 2,
+    nameMax: 255,
     slugMax: 220,
+    skuMin: 1,
     skuMax: 80,
-    descriptionMdMax: 50_000,
+    descriptionMdMax: 100_000,
+    priceIdrMax: 100_000_000_000,
+    stockMax: 1_000_000,
+    dimensionMax: 100_000,
+    brochureUrlMax: 2_048,
     mediaMaxItems: 20,
-    customSpecsMaxItems: 30,
+    mediaAltTextMax: 255,
+    customSpecsMaxItems: 50,
+    sparepartsMaxCount: 50,
+    sparepartNoteMax: 160,
+    multiBrandSlugsMax: 10,
+    specFiltersMax: 10,
     compareMinIds: 2,
     compareMaxIds: 4,
   },
@@ -159,6 +221,13 @@ export const CRUD_LIMITS = {
     urlMax: 2_048,
     sortOrderMax: 10_000,
   },
+  campaigns: {
+    nameMin: 1,
+    nameMax: 160,
+    sortOrderMin: 0,
+    sortOrderMax: 10_000,
+    publicListMax: 100,
+  },
   reviews: {
     ratingMin: 1,
     ratingMax: 5,
@@ -167,11 +236,36 @@ export const CRUD_LIMITS = {
   },
   inquiries: {
     nameMin: 2,
-    nameMax: 160,
-    phoneMin: 6,
-    phoneMax: 32,
+    nameMax: 120,
+    emailMax: 254,
+    phoneMin: 1,
+    phoneMax: 40,
+    salesNameMin: 2,
+    salesNameMax: 64,
+    messageMin: 10,
     messageMax: 5_000,
     itemsMaxCount: 50,
+    itemQuantityMin: 1,
+    itemQuantityMax: 10_000,
+    idempotencyKeyMin: 8,
+    idempotencyKeyMax: 128,
+  },
+  commerce: {
+    cartQuantityMin: 1,
+    cartQuantityMax: 10_000,
+    shippingRecipientMin: 2,
+    shippingRecipientMax: 120,
+    shippingPhoneMin: 3,
+    shippingPhoneMax: 24,
+    shippingAddressMin: 5,
+    shippingAddressMax: 500,
+    pickupNotesMax: 500,
+    taxNpwpMax: 32,
+    customerNotesMax: 2_000,
+    shippingCourierMax: 80,
+    trackingNumberMax: 120,
+    idempotencyKeyMin: 8,
+    idempotencyKeyMax: 128,
   },
   vouchers: {
     codeMin: 2,
@@ -179,11 +273,28 @@ export const CRUD_LIMITS = {
     nameMin: 1,
     nameMax: 160,
     percentageMax: 100,
+    productIdsMaxCount: 200,
+    validateItemsMaxCount: 100,
+    minPurchaseIdrMax: 1_000_000_000_000,
+    maxTotalUsesMax: 10_000_000,
+  },
+  warranties: {
+    warrantyCodeMin: 4,
+    warrantyCodeMax: 40,
+    serialNumberMin: 1,
+    serialNumberMax: 120,
+    durationMonthsMin: 1,
+    durationMonthsMax: 120,
+    coverageNotesMax: 2_000,
+  },
+  media: {
+    maxImageUploadBytes: 5 * 1024 * 1024,
   },
   seo: {
     metaTitleMax: 160,
     metaDescriptionMax: 320,
     focusKeywordMax: 120,
+    canonicalUrlMax: 2_048,
   },
   bulk: {
     maxIds: 100,
@@ -215,6 +326,24 @@ export function isValidSpecKey(value: string): boolean {
 
 export function isValidVoucherCode(value: string): boolean {
   return CRUD_REGEX.voucherCode.test(value.trim().toUpperCase());
+}
+
+export function isValidSalesName(value: string): boolean {
+  const trimmed = value.trim();
+  return (
+    trimmed.length >= CRUD_LIMITS.inquiries.salesNameMin &&
+    trimmed.length <= CRUD_LIMITS.inquiries.salesNameMax &&
+    CRUD_REGEX.salesName.test(trimmed)
+  );
+}
+
+export function isValidIdempotencyKey(value: string): boolean {
+  const trimmed = value.trim();
+  return (
+    trimmed.length >= CRUD_LIMITS.inquiries.idempotencyKeyMin &&
+    trimmed.length <= CRUD_LIMITS.inquiries.idempotencyKeyMax &&
+    CRUD_REGEX.idempotencyKey.test(trimmed)
+  );
 }
 
 export function isValidRegionCode(value: string): boolean {

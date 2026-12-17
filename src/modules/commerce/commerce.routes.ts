@@ -38,12 +38,12 @@ export function createPublicCommerceRoutes(
   writeRateLimiter?: MiddlewareHandler<AppEnv>,
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
-  for (const path of ['/cart', '/cart/*', '/checkout', '/orders', '/orders/*']) {
-    router.use(path, authMiddleware);
-  }
   if (writeRateLimiter !== undefined) {
     router.use('/checkout', writeRateLimiter);
     router.use('/orders/:id/retry-payment', writeRateLimiter);
+  }
+  for (const path of ['/cart', '/cart/*', '/checkout', '/orders', '/orders/*']) {
+    router.use(path, authMiddleware);
   }
 
   const cartRoute = createRoute({

@@ -202,4 +202,48 @@ describe('Rate-limit client identity', () => {
     await lruStore.increment('c', 60_000); // Evicts oldest -> 'b', keeps 'a'
     expect((await lruStore.increment('a', 60_000)).count).toBe(2);
   });
+
+  test('strips brackets on IPv6 X-Real-IP in railway mode and degrades quickly when Redis stalls', async () => {
+    const app = new Hono<AppEnv>();
+    app.use(
+      '*',
+      createRateLimiter({
+        max: 1,
+        windowMs: 60_000,
+        keyPrefix: 'railway-v6',
+        clientIpSource: 'railway',
+      }),
+    );
+    app.get('/', (c) => c.text('ok'));
+    app.onError(errorHandler);
+
+    expect(
+      (
+        await app.request(
+          '/',
+          { headers: { 'X-Real-IP': '[2001:db8:abcd:0012::1]' } },
+          { clientIp: '100.64.0.2' },
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request(
+          '/',
+          { headers: { 'X-Real-IP': '2001:db8:abcd:12::ffff' } },
+          { clientIp: '100.64.0.2' },
+        )
+      ).status,
+    ).toBe(429);
+
+    const stalledStore = createRedisRateLimitStore(
+      { send: () => new Promise(() => {}) },
+      new InMemoryRateLimitStore(100),
+      50,
+    );
+    const first = await stalledStore.increment('ip:203.0.113.1', 60_000);
+    const second = await stalledStore.increment('ip:203.0.113.1', 60_000);
+    expect(first.count).toBe(1);
+    expect(second.count).toBe(2);
+  });
 });
