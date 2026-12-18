@@ -365,6 +365,13 @@
       "when": 1797409517927,
       "tag": "0051_media_references_allow_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797575052697,
+      "tag": "0052_add_portfolios",
+      "breakpoints": true
     }
   ]
 }

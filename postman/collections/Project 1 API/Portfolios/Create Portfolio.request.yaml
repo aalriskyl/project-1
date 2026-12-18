@@ -1,0 +1,39 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/v1/admin/portfolios'
+order: 2200
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Instalasi Genset 100kVA Pabrik Cikarang",
+      "description": "Pengadaan dan instalasi unit genset silent 100kVA lengkap dengan panel ATS-AMF.",
+      "images": [
+        {
+          "url": "{{uploadedPublicUrl}}",
+          "sortOrder": 0,
+          "altText": "Unit Genset Tsuzumi 100kVA"
+        }
+      ],
+      "sortOrder": 10,
+      "projectDate": "2026-10-15",
+      "location": "Cikarang, Bekasi",
+      "isActive": true
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 201 Created', () => {
+        pm.response.to.have.status(201);
+      });
+      if (pm.response.code === 201) {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        if (json.data?.id) {
+          pm.environment.set('portfolioId', json.data.id);
+        }
+      }

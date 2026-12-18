@@ -8,5 +8,6 @@ export type MediaOwner =
   | 'clients'
   | 'brands'
   | 'campaigns'
+  | 'portfolios'
   | 'reviews'
   | 'uploads';

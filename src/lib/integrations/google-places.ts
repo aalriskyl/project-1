@@ -76,9 +76,10 @@ function normalizeReview(
 export function createGooglePlacesClient(
   options: CreateGooglePlacesClientOptions = {},
 ): GooglePlacesClient {
-  const apiKey = options.apiKey !== undefined ? options.apiKey : env.GOOGLE_PLACES_API_KEY;
-  const placeId = options.placeId !== undefined ? options.placeId : env.GOOGLE_PLACES_PLACE_ID;
-  const fallbackMapsUrl = options.fallbackMapsUrl ?? env.GOOGLE_PLACES_MAPS_URL;
+  const apiKey = 'apiKey' in options ? options.apiKey : env.GOOGLE_PLACES_API_KEY;
+  const placeId = 'placeId' in options ? options.placeId : env.GOOGLE_PLACES_PLACE_ID;
+  const fallbackMapsUrl =
+    'fallbackMapsUrl' in options ? options.fallbackMapsUrl : env.GOOGLE_PLACES_MAPS_URL;
   const http = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? GOOGLE_PLACES_TIMEOUT_MS;
 

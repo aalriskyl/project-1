@@ -60,6 +60,11 @@ import {
   type CampaignsService,
   createCampaignsService,
 } from '@/modules/campaigns/campaigns.service.ts';
+import { createPortfoliosRepository } from '@/modules/portfolios/portfolios.repository.ts';
+import {
+  createPortfoliosService,
+  type PortfoliosService,
+} from '@/modules/portfolios/portfolios.service.ts';
 import { createClientsRepository } from '@/modules/clients/clients.repository.ts';
 import { type ClientsService, createClientsService } from '@/modules/clients/clients.service.ts';
 import { createMediaRepository } from '@/modules/media/media.repository.ts';
@@ -163,6 +168,7 @@ export interface AppDependencies {
   readonly articlesService?: ArticlesService;
   readonly clientsService?: ClientsService;
   readonly campaignsService?: CampaignsService;
+  readonly portfoliosService?: PortfoliosService;
   readonly inquiryService?: InquiriesService;
   readonly seoService?: SeoService;
   readonly redirectsRepo?: RedirectRepository;
@@ -337,6 +343,13 @@ export function createApp(deps: AppDependencies = {}) {
       cache: activeCache,
       auditRecorder: auditService,
     });
+  const portfoliosService =
+    deps.portfoliosService ??
+    createPortfoliosService(createPortfoliosRepository(db), {
+      revalidator: activeRevalidator,
+      cache: activeCache,
+      auditRecorder: auditService,
+    });
   const seoService =
     deps.seoService ??
     createSeoService({
@@ -494,6 +507,7 @@ export function createApp(deps: AppDependencies = {}) {
     articlesService,
     clientsService,
     campaignsService,
+    portfoliosService,
     seoService,
     mediaService,
     commerceService,

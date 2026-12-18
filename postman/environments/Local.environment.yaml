@@ -130,3 +130,8 @@ values:
     enabled: true
     type: default
     description: Campaign UUIDv7 auto-populated by Campaigns requests
+  - key: portfolioId
+    value: ''
+    enabled: true
+    type: default
+    description: Portfolio UUIDv7 auto-populated by Portfolios requests

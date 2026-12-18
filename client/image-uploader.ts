@@ -16,7 +16,7 @@ export const ALLOWED_INPUT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'im
 
 export type AllowedInputType = (typeof ALLOWED_INPUT_TYPES)[number];
 export type MediaFolder =
-  'products' | 'categories' | 'articles' | 'clients' | 'brands' | 'campaigns';
+  'products' | 'categories' | 'articles' | 'clients' | 'brands' | 'campaigns' | 'portfolios';
 
 export type ImageUploadErrorCode =
   | 'UNSUPPORTED_TYPE'

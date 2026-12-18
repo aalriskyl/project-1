@@ -1,0 +1,35 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/v1/admin/portfolios?limit=20'
+order: 2000
+queryParams:
+  - key: limit
+    value: '20'
+    description: Page size (1..100)
+  - key: page
+    value: '1'
+    disabled: true
+    description: 1-based page number (mutually exclusive with cursor)
+  - key: status
+    value: active
+    disabled: true
+    description: Filter by active or inactive
+  - key: q
+    value: ''
+    disabled: true
+    description: Search by title or location
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns paginated admin portfolios list', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        if (json.data.length > 0 && json.data[0]?.id) {
+          pm.environment.set('portfolioId', json.data[0].id);
+        }
+      });

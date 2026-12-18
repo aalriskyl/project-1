@@ -5222,6 +5222,180 @@
         ]
       }
     },
+    "/v1/portfolios": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Active portfolios",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioListEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Portfolios"
+        ],
+        "summary": "List Active Portfolios",
+        "description": "List active project showcase portfolios ordered by `sortOrder` ascending (then newest `projectDate` and `createdAt`). Gallery `images` inside each item are sorted by their own `sortOrder` ascending.",
+        "operationId": "portfoliosGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "description": "Maximum active portfolios to return (1..100, default 50)",
+              "example": 50
+            },
+            "required": false,
+            "description": "Maximum active portfolios to return (1..100, default 50)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/v1/portfolios/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Active portfolio detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Portfolio not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Portfolios"
+        ],
+        "summary": "Get Active Portfolio by ID",
+        "description": "Fetch a single active portfolio project by UUID.",
+        "operationId": "portfoliosGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Portfolio UUIDv7"
+            },
+            "required": true,
+            "description": "Portfolio UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/v1/inquiries": {
       "post": {
         "responses": {
@@ -12084,6 +12258,627 @@
         ]
       }
     },
+    "/v1/admin/portfolios": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Paginated admin portfolios list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioCursorPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid pagination or query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Portfolios"
+        ],
+        "summary": "Admin: List Portfolios",
+        "description": "List all portfolios (active and inactive) with cursor or numbered `?page=` pagination, `?status=active|inactive`, and `?q=` title/location search.",
+        "operationId": "adminportfoliosGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "Opaque cursor returned from the previous page"
+            },
+            "required": false,
+            "description": "Opaque cursor returned from the previous page",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Items per page (1..100, default 20)",
+              "example": 20
+            },
+            "required": false,
+            "description": "Items per page (1..100, default 20)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+              "example": 1
+            },
+            "required": false,
+            "description": "Optional 1-based page number for numbered admin tables (mutually exclusive with cursor; returns total & totalPages in meta)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Fuzzy text search query (supports typos and partial substring matches)",
+              "example": "genset perkins"
+            },
+            "required": false,
+            "description": "Fuzzy text search query (supports typos and partial substring matches)",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/RecordStatus"
+                },
+                {
+                  "description": "Filter records by lifecycle status (`active` or `inactive`)"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Filter records by lifecycle status (`active` or `inactive`)",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Filter records created on or after this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Filter records created on or before this ISO 8601 date (YYYY-MM-DD) or datetime",
+            "name": "createdTo",
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Portfolio created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Unverified media image URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Portfolios"
+        ],
+        "summary": "Admin: Create Portfolio",
+        "description": "Create a project portfolio with multiple ordered images uploaded via `POST /v1/admin/media/upload-url` (`folder: \"portfolios\"`).",
+        "operationId": "adminportfoliosPost",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePortfolioBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/portfolios/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Portfolio detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Portfolio not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Portfolios"
+        ],
+        "summary": "Admin: Get Portfolio by ID",
+        "description": "Fetch any portfolio record (active or inactive) by UUID.",
+        "operationId": "adminportfoliosGetId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Portfolio UUIDv7"
+            },
+            "required": true,
+            "description": "Portfolio UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Portfolio updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Portfolio not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Unverified media image URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Portfolios"
+        ],
+        "summary": "Admin: Update Portfolio",
+        "description": "Update portfolio title, description, ordered images, sort order, project date, location, or active status.",
+        "operationId": "adminportfoliosPatchId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Portfolio UUIDv7"
+            },
+            "required": true,
+            "description": "Portfolio UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePortfolioBody"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Portfolio soft-deleted"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin privileges required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Portfolio not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the configured limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID path parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request timed out or a required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "tags": [
+          "Admin - Portfolios"
+        ],
+        "summary": "Admin: Delete Portfolio",
+        "description": "Soft-delete a portfolio (marks inactive and hides from public endpoints).",
+        "operationId": "adminportfoliosDeleteId",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Portfolio UUIDv7"
+            },
+            "required": true,
+            "description": "Portfolio UUIDv7",
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/v1/admin/inquiries": {
       "post": {
         "responses": {
@@ -18450,6 +19245,7 @@
                 "articles",
                 "clients",
                 "campaigns",
+                "portfolios",
                 "reviews",
                 "google_reviews",
                 "inquiries",
@@ -18809,6 +19605,7 @@
               "ARTICLE_NOT_FOUND",
               "CLIENT_NOT_FOUND",
               "CAMPAIGN_NOT_FOUND",
+              "PORTFOLIO_NOT_FOUND",
               "REGION_NOT_FOUND",
               "REVIEW_NOT_FOUND",
               "REVIEW_ALREADY_EXISTS",
@@ -22449,6 +23246,183 @@
           "data"
         ]
       },
+      "PortfolioListEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Portfolio"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "Portfolio": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "01936c8e-7f2a-7000-8000-000000000961"
+          },
+          "title": {
+            "type": "string",
+            "example": "Instalasi Genset 100kVA Pabrik Cikarang"
+          },
+          "description": {
+            "type": "string",
+            "description": "Project description (plain text or sanitized Markdown)",
+            "example": "Pengadaan dan instalasi unit genset silent 100kVA lengkap dengan panel ATS-AMF."
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioImage"
+            },
+            "description": "Ordered gallery images sorted by `sortOrder` ascending"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 10
+          },
+          "projectDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Project completion or delivery date (`YYYY-MM-DD`)",
+            "example": "2026-10-15"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Project city or site location",
+            "example": "Cikarang, Bekasi"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          },
+          "deletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "deprecated": true
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "images",
+          "sortOrder",
+          "projectDate",
+          "location",
+          "isActive",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "PortfolioImage": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "Verified uploaded image URL from `/v1/admin/media/upload-url` (folder: `portfolios`)",
+            "example": "https://your-project.supabase.co/storage/v1/object/public/public-assets/portfolios/project-1.webp"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0,
+            "description": "Display order of the image within the portfolio gallery (ascending)",
+            "example": 0
+          },
+          "altText": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Optional accessible image caption / alt text",
+            "example": "Instalasi Genset Tsuzumi 100kVA di Pabrik Cikarang"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "PortfolioEnvelope": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Portfolio"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
       "InquiryEnvelope": {
         "type": "object",
         "properties": {
@@ -24999,6 +25973,188 @@
         },
         "additionalProperties": false
       },
+      "PortfolioCursorPage": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "message": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Human-readable summary; prefer the HTTP status"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Portfolio"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cursor",
+                  "offset"
+                ],
+                "description": "Pagination mode; offset responses also include page, total and totalPages"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "mode",
+              "nextCursor",
+              "hasMore",
+              "limit"
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "meta"
+        ]
+      },
+      "CreatePortfolioBody": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "example": "Instalasi Genset 100kVA Pabrik Cikarang"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000,
+            "example": "Pengadaan dan instalasi unit genset silent 100kVA lengkap dengan panel ATS-AMF."
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioImage"
+            },
+            "maxItems": 20,
+            "default": [],
+            "description": "Up to 20 verified uploaded images from `/v1/admin/media/upload-url` (`folder: \"portfolios\"`), each with its own `sortOrder`"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0,
+            "example": 10
+          },
+          "projectDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-10-15"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 160,
+            "example": "Cikarang, Bekasi"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "required": [
+          "title",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "UpdatePortfolioBody": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioImage"
+            },
+            "maxItems": 20
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "projectDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecordStatus"
+          }
+        },
+        "additionalProperties": false
+      },
       "InquiryDetailEnvelope": {
         "type": "object",
         "properties": {
@@ -25515,6 +26671,7 @@
               "clients",
               "brands",
               "campaigns",
+              "portfolios",
               "reviews"
             ],
             "example": "products"
@@ -28651,6 +29808,7 @@
               "articles",
               "clients",
               "campaigns",
+              "portfolios",
               "reviews",
               "google_reviews",
               "inquiries",

@@ -1,0 +1,4 @@
+$kind: collection
+name: Portfolios
+description: 'Full Portfolios CRUD — public active project showcase list/detail plus admin CRUD with multiple ordered gallery images (folder "portfolios"), project date, location, and sort order.'
+order: 7700

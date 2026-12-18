@@ -1,0 +1,29 @@
+$kind: http-request
+method: PATCH
+url: '{{baseUrl}}/v1/admin/portfolios/:id'
+order: 2300
+headers:
+  - key: Content-Type
+    value: application/json
+pathVariables:
+  - key: id
+    value: '{{portfolioId}}'
+    description: Portfolio UUIDv7
+body:
+  type: json
+  content: |-
+    {
+      "sortOrder": 5,
+      "location": "Karawang, Jawa Barat"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 OK', () => {
+        pm.response.to.have.status(200);
+      });
+      pm.test('Returns updated portfolio envelope', () => {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+      });

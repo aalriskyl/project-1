@@ -19,6 +19,7 @@ export const MEDIA_FOLDERS = [
   'clients',
   'brands',
   'campaigns',
+  'portfolios',
   'reviews',
 ] as const;
 export type MediaFolder = (typeof MEDIA_FOLDERS)[number];

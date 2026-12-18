@@ -3,6 +3,7 @@ import { env } from '@/config/env.ts';
 import type { ArticleRow } from '@/db/schema/articles.ts';
 import type { BrandRow } from '@/db/schema/brands.ts';
 import type { CampaignRow } from '@/db/schema/campaigns.ts';
+import type { PortfolioRow } from '@/db/schema/portfolios.ts';
 import type { CategoryRow } from '@/db/schema/categories.ts';
 import type { EmailVerificationTokenRow } from '@/db/schema/email-verification-tokens.ts';
 import type { MediaUploadRow } from '@/db/schema/media-uploads.ts';
@@ -32,6 +33,7 @@ import type {
 } from '@/types/auth.types.ts';
 import type { BrandsRepository } from '@/types/brands.types.ts';
 import type { CampaignsRepository } from '@/types/campaigns.types.ts';
+import type { PortfoliosRepository } from '@/types/portfolios.types.ts';
 import type {
   CatalogRepository,
   CategoryWithParentRow,
@@ -107,6 +109,7 @@ export interface InMemoryDatastore {
   readonly catalogRepo: CatalogRepository;
   readonly brandsRepo: BrandsRepository;
   readonly campaignsRepo: CampaignsRepository;
+  readonly portfoliosRepo: PortfoliosRepository;
   readonly productsRepo: ProductsRepository;
   readonly reviewsRepo: ReviewsRepository;
   readonly articlesRepo: ArticlesRepository;
@@ -181,6 +184,7 @@ export function createInMemoryDatastore(): InMemoryDatastore {
   const categoriesById = new Map<string, CategoryRow>();
   const brandsById = new Map<string, BrandRow>();
   const campaignsById = new Map<string, CampaignRow>();
+  const portfoliosById = new Map<string, PortfolioRow>();
   const productsById = new Map<string, ProductRow>();
   const sparepartsByParent = new Map<
     string,
@@ -3242,12 +3246,134 @@ export function createInMemoryDatastore(): InMemoryDatastore {
     },
   };
 
+  const portfoliosRepo: PortfoliosRepository = {
+    listPublic({ limit, query }) {
+      const q = query?.toLowerCase();
+      return Promise.resolve(
+        [...portfoliosById.values()]
+          .filter((row) => {
+            if (!isRecordActive(row)) return false;
+            if (q !== undefined) {
+              const titleMatch = row.title.toLowerCase().includes(q);
+              const locationMatch = row.location?.toLowerCase().includes(q) ?? false;
+              if (!titleMatch && !locationMatch) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+            if (a.projectDate !== b.projectDate) {
+              if (a.projectDate === null) return 1;
+              if (b.projectDate === null) return -1;
+              return b.projectDate.localeCompare(a.projectDate);
+            }
+            return b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id);
+          })
+          .slice(0, limit),
+      );
+    },
+    findActiveById(id) {
+      const row = portfoliosById.get(id);
+      return Promise.resolve(row !== undefined && isRecordActive(row) ? row : null);
+    },
+    listAdminCursor({ limit, cursor, query, status, createdFrom, createdTo }) {
+      const q = query?.toLowerCase();
+      const filtered = [...portfoliosById.values()]
+        .filter((row) => {
+          if (!matchesStatusFilter(row, status)) return false;
+          if (!matchesDateRange(row.createdAt, createdFrom, createdTo)) return false;
+          if (q !== undefined) {
+            const titleMatch = row.title.toLowerCase().includes(q);
+            const locationMatch = row.location?.toLowerCase().includes(q) ?? false;
+            if (!titleMatch && !locationMatch) return false;
+          }
+          return true;
+        })
+        .sort(compareCreatedAtDesc);
+      return Promise.resolve(applyDescCursor(filtered, cursor, (r) => r.createdAt).slice(0, limit));
+    },
+    listAdminOffset({ limit, offset, query, status, createdFrom, createdTo }) {
+      const q = query?.toLowerCase();
+      const filtered = [...portfoliosById.values()]
+        .filter((row) => {
+          if (!matchesStatusFilter(row, status)) return false;
+          if (!matchesDateRange(row.createdAt, createdFrom, createdTo)) return false;
+          if (q !== undefined) {
+            const titleMatch = row.title.toLowerCase().includes(q);
+            const locationMatch = row.location?.toLowerCase().includes(q) ?? false;
+            if (!titleMatch && !locationMatch) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+      return Promise.resolve({
+        items: filtered.slice(offset, offset + limit),
+        total: filtered.length,
+      });
+    },
+    findById(id) {
+      return Promise.resolve(portfoliosById.get(id) ?? null);
+    },
+    create(input) {
+      const now = new Date();
+      const row: PortfolioRow = {
+        id: input.id,
+        title: input.title,
+        description: input.description,
+        images: [...input.images],
+        sortOrder: input.sortOrder,
+        projectDate: input.projectDate,
+        location: input.location,
+        isActive: input.isActive,
+        deletedAt: input.deletedAt ?? null,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.updatedBy ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      portfoliosById.set(row.id, row);
+      return Promise.resolve(row);
+    },
+    updateById(id, patch) {
+      const existing = portfoliosById.get(id);
+      if (existing === undefined) return Promise.resolve(null);
+      const updated: PortfolioRow = {
+        ...existing,
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.description !== undefined ? { description: patch.description } : {}),
+        ...(patch.images !== undefined ? { images: [...patch.images] } : {}),
+        ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
+        ...(patch.projectDate !== undefined ? { projectDate: patch.projectDate } : {}),
+        ...(patch.location !== undefined ? { location: patch.location } : {}),
+        ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+        ...(patch.deletedAt !== undefined ? { deletedAt: patch.deletedAt } : {}),
+        ...(patch.updatedBy !== undefined ? { updatedBy: patch.updatedBy } : {}),
+        updatedAt: new Date(),
+      };
+      portfoliosById.set(id, updated);
+      return Promise.resolve(updated);
+    },
+    softDeleteById(id, deletedAt, updatedBy) {
+      const existing = portfoliosById.get(id);
+      if (existing === undefined) return Promise.resolve(false);
+      portfoliosById.set(id, {
+        ...existing,
+        isActive: false,
+        deletedAt,
+        ...(updatedBy !== undefined ? { updatedBy } : {}),
+        updatedAt: new Date(),
+      });
+      return Promise.resolve(true);
+    },
+  };
+
   return {
     authRepo,
     usersRepo,
     catalogRepo,
     brandsRepo,
     campaignsRepo,
+    portfoliosRepo,
     productsRepo,
     reviewsRepo,
     articlesRepo,

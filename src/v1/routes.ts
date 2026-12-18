@@ -35,6 +35,11 @@ import {
 } from '@/modules/campaigns/campaigns.routes.ts';
 import type { CampaignsService } from '@/modules/campaigns/campaigns.service.ts';
 import {
+  createAdminPortfoliosRoutes,
+  createPublicPortfoliosRoutes,
+} from '@/modules/portfolios/portfolios.routes.ts';
+import type { PortfoliosService } from '@/modules/portfolios/portfolios.service.ts';
+import {
   createAdminClientsRoutes,
   createPublicClientsRoutes,
 } from '@/modules/clients/clients.routes.ts';
@@ -97,6 +102,7 @@ export interface V1RoutesDependencies {
   readonly articlesService: ArticlesService;
   readonly clientsService: ClientsService;
   readonly campaignsService?: CampaignsService;
+  readonly portfoliosService?: PortfoliosService;
   readonly seoService: SeoService;
   readonly mediaService: MediaService;
   readonly commerceService: CommerceService;
@@ -145,6 +151,12 @@ export function createV1Routes(deps: V1RoutesDependencies) {
         ? ([createPublicCampaignsRoutes(deps.campaignsService)] as const)
         : ([new OpenAPIHono<AppEnv>()] as const)),
     )
+    .route(
+      '/portfolios',
+      ...(deps.portfoliosService !== undefined
+        ? ([createPublicPortfoliosRoutes(deps.portfoliosService)] as const)
+        : ([new OpenAPIHono<AppEnv>()] as const)),
+    )
     .route('/inquiries', createPublicInquiriesRoutes(deps.inquiryService, deps.inquiryRateLimiter))
     .route('/seo', createSeoRoutes(deps.catalogService, deps.seoService))
     .route('/regions', createPublicRegionsRoutes(deps.regionsService))
@@ -164,6 +176,12 @@ export function createV1Routes(deps: V1RoutesDependencies) {
       '/admin/campaigns',
       ...(deps.campaignsService !== undefined
         ? ([createAdminCampaignsRoutes(deps.campaignsService, authGuard)] as const)
+        : ([new OpenAPIHono<AppEnv>()] as const)),
+    )
+    .route(
+      '/admin/portfolios',
+      ...(deps.portfoliosService !== undefined
+        ? ([createAdminPortfoliosRoutes(deps.portfoliosService, authGuard)] as const)
         : ([new OpenAPIHono<AppEnv>()] as const)),
     )
     .route('/admin/inquiries', createAdminInquiriesRoutes(deps.inquiryService, authGuard))

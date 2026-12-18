@@ -6,6 +6,7 @@ import { signAccessToken } from '@/lib/auth/jwt.ts';
 import { createArticlesService } from '@/modules/articles/articles.service.ts';
 import { createAuthService } from '@/modules/auth/auth.service.ts';
 import { createCampaignsService } from '@/modules/campaigns/campaigns.service.ts';
+import { createPortfoliosService } from '@/modules/portfolios/portfolios.service.ts';
 import { CategoryEnvelopeSchema } from '@/modules/catalog/catalog.schema.ts';
 import { createCatalogService } from '@/modules/catalog/catalog.service.ts';
 import { createMediaService } from '@/modules/media/media.service.ts';
@@ -38,6 +39,7 @@ async function setupFixture() {
     usersService: createUsersService(store.usersRepo),
     catalogService: createCatalogService(store.catalogRepo),
     campaignsService: createCampaignsService(store.campaignsRepo),
+    portfoliosService: createPortfoliosService(store.portfoliosRepo),
     productsService: createProductsService(store.productsRepo, store.catalogRepo),
     reviewsService: createReviewsService(store.reviewsRepo, store.productsRepo),
     articlesService: createArticlesService(store.articlesRepo),
@@ -73,6 +75,7 @@ describe('API negative paths', () => {
       ['GET', '/v1/admin/reviews', 'ADMIN_REQUIRED'],
       ['GET', '/v1/admin/articles', 'ADMIN_REQUIRED'],
       ['GET', '/v1/admin/campaigns', 'ADMIN_REQUIRED'],
+      ['GET', '/v1/admin/portfolios', 'ADMIN_REQUIRED'],
       ['GET', '/v1/admin/inquiries', 'ADMIN_REQUIRED'],
       ['POST', '/v1/admin/media/cleanup-orphans', 'ADMIN_REQUIRED', { olderThanHours: 24 }],
     ];
@@ -106,6 +109,9 @@ describe('API negative paths', () => {
       ['GET', `/v1/admin/campaigns/${unknown}`, 'CAMPAIGN_NOT_FOUND'],
       ['PATCH', `/v1/admin/campaigns/${unknown}`, 'CAMPAIGN_NOT_FOUND', { name: 'Nobody' }],
       ['DELETE', `/v1/admin/campaigns/${unknown}`, 'CAMPAIGN_NOT_FOUND'],
+      ['GET', `/v1/admin/portfolios/${unknown}`, 'PORTFOLIO_NOT_FOUND'],
+      ['PATCH', `/v1/admin/portfolios/${unknown}`, 'PORTFOLIO_NOT_FOUND', { title: 'Nobody' }],
+      ['DELETE', `/v1/admin/portfolios/${unknown}`, 'PORTFOLIO_NOT_FOUND'],
       ['PATCH', `/v1/admin/reviews/${unknown}`, 'REVIEW_NOT_FOUND', { isPublished: true }],
       ['DELETE', `/v1/admin/reviews/${unknown}`, 'REVIEW_NOT_FOUND'],
     ];
