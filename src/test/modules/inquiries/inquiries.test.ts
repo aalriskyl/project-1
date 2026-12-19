@@ -209,7 +209,7 @@ describe('Inquiries module', () => {
     expect(first.status).toBe(201);
     const firstBody = (await first.json()) as { data: { id: string; inquiryNumber: string } };
     expect(firstBody.data.id).toBeDefined();
-    expect(firstBody.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{4}$/);
+    expect(firstBody.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{8}$/);
 
     const retry = await testApp.request('/v1/inquiries', {
       method: 'POST',
@@ -841,7 +841,7 @@ describe('Inquiries module', () => {
       };
     };
     expect(createdJson.data.status).toBe('new');
-    expect(createdJson.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{4}$/);
+    expect(createdJson.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{8}$/);
     expect(createdJson.data.pic).toEqual({ salesName: 'Rina', location: 'surabaya' });
     expect(createdJson.data.estimatedTotalIdr).toBe(85_000_000);
     expect(createdJson.data.items[0]).toEqual({
@@ -943,7 +943,7 @@ describe('Inquiries module', () => {
         items: { quantity: number }[];
       };
     };
-    expect(firstIdempJson.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{4}$/);
+    expect(firstIdempJson.data.inquiryNumber).toMatch(/^PEN-\d{8}-\d{8}$/);
     expect(firstIdempJson.data.estimatedTotalIdr).toBe(170_000_000);
     expect(firstIdempJson.data.items[0]?.quantity).toBe(2);
 
@@ -1082,7 +1082,7 @@ describe('Inquiries module', () => {
     };
     expect(createdJson.data.pic).toEqual({ salesName: 'Andi', location: 'tangerang' });
     expect(createdJson.data.estimatedTotalIdr).toBe(240_000_000);
-    expect(createdJson.data.inquiryNumber).toMatch(/^PEN-ANDI-\d{8}-\d{4}$/);
+    expect(createdJson.data.inquiryNumber).toMatch(/^PEN-ANDI-\d{8}-\d{8}$/);
 
     // No internal email alert queued for admin-created inquiry
     expect(repo.deliveries).toHaveLength(0);
@@ -1170,7 +1170,7 @@ describe('Inquiries module', () => {
       data: { inquiryNumber: string; pic: { salesName: string | null; location: string | null } };
     };
     expect(fallbackJson.data.pic).toEqual({ salesName: 'Admin', location: 'tangerang' });
-    expect(fallbackJson.data.inquiryNumber).toMatch(/^PEN-ADMIN-\d{8}-\d{4}$/);
+    expect(fallbackJson.data.inquiryNumber).toMatch(/^PEN-ADMIN-\d{8}-\d{8}$/);
 
     // 5. Retries cleanly if inquiry_number collides once on Postgres unique constraint (23505)
     let collideOnce = true;
@@ -1199,7 +1199,7 @@ describe('Inquiries module', () => {
       data: { inquiryNumber: string; pic: { salesName: string | null; location: string | null } };
     };
     expect(retriedJson.data.pic).toEqual({ salesName: 'Budi Wijaya', location: 'jakarta' });
-    expect(retriedJson.data.inquiryNumber).toMatch(/^PEN-BUDIWIJAYA-\d{8}-\d{4}$/);
+    expect(retriedJson.data.inquiryNumber).toMatch(/^PEN-BUDIWIJAYA-\d{8}-\d{8}$/);
     expect(now).toBeInstanceOf(Date);
   });
 

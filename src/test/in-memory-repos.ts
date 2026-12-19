@@ -508,10 +508,20 @@ export function createInMemoryDatastore(): InMemoryDatastore {
       return Promise.resolve(true);
     },
 
-    revokeTokenFamily(familyId: string, revokedAt: Date): Promise<void> {
+    revokeTokenFamily(familyId: string, revokedAt: Date, userId?: string): Promise<void> {
       for (const [id, token] of tokensById.entries()) {
         if (token.familyId === familyId && token.revokedAt === null) {
           tokensById.set(id, { ...token, revokedAt });
+        }
+      }
+      if (userId !== undefined) {
+        const user = usersById.get(userId);
+        if (user !== undefined) {
+          usersById.set(userId, {
+            ...user,
+            tokenVersion: user.tokenVersion + 1,
+            updatedAt: revokedAt,
+          });
         }
       }
       return Promise.resolve();

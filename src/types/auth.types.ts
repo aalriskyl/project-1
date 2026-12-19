@@ -96,7 +96,7 @@ export interface AuthRepository {
     readonly nextToken: NewRefreshTokenInput;
     readonly revokedAt: Date;
   }): Promise<boolean>;
-  revokeTokenFamily(familyId: string, revokedAt: Date): Promise<void>;
+  revokeTokenFamily(familyId: string, revokedAt: Date, userId?: string): Promise<void>;
   revokeTokenByHash(tokenHash: string, revokedAt: Date): Promise<void>;
   createPasswordResetToken(
     input: NewPasswordResetTokenInput,

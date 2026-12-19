@@ -83,21 +83,25 @@ export function createPortfoliosService(
 
   return {
     async listPublicPortfolios(query: ListPublicPortfoliosQuery): Promise<Portfolio[]> {
-      const normalizedQuery = query.q?.toLowerCase() ?? '';
-      const cacheKey = `portfolios:public:limit=${query.limit}:q=${encodeURIComponent(normalizedQuery)}`;
-      const cached = await cache.getJson(cacheKey, CachedPortfolioListSchema);
-      if (cached !== null) {
-        return cached;
+      // Skip caching free-form search queries so arbitrary `?q=` values cannot flood Redis.
+      const cacheKey = query.q === undefined ? `portfolios:public:limit=${query.limit}` : null;
+      if (cacheKey !== null) {
+        const cached = await cache.getJson(cacheKey, CachedPortfolioListSchema);
+        if (cached !== null) {
+          return cached;
+        }
       }
       const cacheTags = ['portfolios'] as const;
-      const tagSnapshot = await cache.snapshotTags(cacheTags);
+      const tagSnapshot = cacheKey !== null ? await cache.snapshotTags(cacheTags) : null;
 
       const rows = await portfoliosRepo.listPublic({
         limit: query.limit,
         ...(query.q !== undefined ? { query: query.q } : {}),
       });
       const result = rows.map((row) => publicView(serializePortfolio(row)));
-      await cache.setJson(cacheKey, result, PORTFOLIOS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      if (cacheKey !== null) {
+        await cache.setJson(cacheKey, result, PORTFOLIOS_CACHE_TTL_SEC, cacheTags, tagSnapshot);
+      }
       return result;
     },
 

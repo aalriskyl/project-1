@@ -734,7 +734,7 @@ export function createAuthService(
       if (found.token.revokedAt !== null) {
         if (found.token.replacedByTokenId !== null) {
           // Replay of an already-rotated token compromises the entire session family.
-          await authRepo.revokeTokenFamily(found.token.familyId, now);
+          await authRepo.revokeTokenFamily(found.token.familyId, now, found.user.id);
           throw new UnauthorizedError(
             'Refresh token reuse detected; session revoked',
             'REFRESH_TOKEN_REUSED',
@@ -768,7 +768,7 @@ export function createAuthService(
         if (latest?.revokedAt !== null && latest?.replacedByTokenId !== null) {
           throw new UnauthorizedError('Refresh token already rotated', 'INVALID_REFRESH_TOKEN');
         }
-        await authRepo.revokeTokenFamily(found.token.familyId, now);
+        await authRepo.revokeTokenFamily(found.token.familyId, now, found.user.id);
         throw new UnauthorizedError(
           'Refresh token reuse detected; session revoked',
           'REFRESH_TOKEN_REUSED',
@@ -780,7 +780,15 @@ export function createAuthService(
 
     async logout(input: LogoutBody): Promise<void> {
       const tokenHash = hashTokenSha256(input.refreshToken);
-      await authRepo.revokeTokenByHash(tokenHash, new Date());
+      const now = new Date();
+      // Revoke the full family (even if the supplied token was already rotated) so
+      // a stolen descendant token in the same session cannot survive logout.
+      const found = await authRepo.findRefreshTokenWithUserByHash(tokenHash);
+      if (found !== null) {
+        await authRepo.revokeTokenFamily(found.token.familyId, now);
+      } else {
+        await authRepo.revokeTokenByHash(tokenHash, now);
+      }
     },
   };
 }

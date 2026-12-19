@@ -17,6 +17,7 @@ import type {
 
 const DEFAULT_FRESH_TTL_SEC = 3_600;
 const DEFAULT_STALE_TTL_SEC = 86_400;
+const FAILURE_COOLDOWN_MS = 30_000;
 
 export interface GoogleReviewsService {
   getReviews(query: GetGoogleReviewsQuery): Promise<GoogleReviewsData>;
@@ -71,6 +72,8 @@ export function createGoogleReviewsService(
 
   // Coalesce concurrent upstream calls per language so cache expiration never stampedes Google API.
   const inFlightFetches = new Map<GoogleReviewsLanguage, Promise<CachedGoogleReviewsEntry>>();
+  // Short negative-cache cooldown on cold upstream errors so outages don't hammer Google Places.
+  const failureCooldownUntil = new Map<GoogleReviewsLanguage, number>();
 
   function requirePlaceId(): string {
     if (!placesClient.isConfigured() || placesClient.placeId === null) {
@@ -117,8 +120,19 @@ export function createGoogleReviewsService(
         return toResponse(cached, { stale: false, minRating: query.minRating });
       }
 
+      if (cached === null) {
+        const cooldownUntil = failureCooldownUntil.get(lang);
+        if (cooldownUntil !== undefined && now() < cooldownUntil) {
+          throw new ServiceUnavailableError(
+            'Google Maps reviews are temporarily unavailable',
+            'GOOGLE_REVIEWS_UNAVAILABLE',
+          );
+        }
+      }
+
       try {
         const fresh = await fetchAndStore(placeId, lang);
+        failureCooldownUntil.delete(lang);
         return toResponse(fresh, { stale: false, minRating: query.minRating });
       } catch (err: unknown) {
         if (cached !== null) {
@@ -128,6 +142,7 @@ export function createGoogleReviewsService(
           );
           return toResponse(cached, { stale: true, minRating: query.minRating });
         }
+        failureCooldownUntil.set(lang, now() + FAILURE_COOLDOWN_MS);
         throw err;
       }
     },

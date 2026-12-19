@@ -65,12 +65,30 @@ function uniqueUrls(urls: readonly (string | null | undefined)[], siteUrl: strin
 
 function plainText(raw: string): string {
   return raw
+    .slice(0, 2_000)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
-    .replace(/[*_`>]/g, '')
+    .replace(/[*_`><]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function stripScriptBreakoutChars<T>(value: T): T {
+  if (typeof value === 'string') {
+    return value.replace(/[<>]/g, '') as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripScriptBreakoutChars(item)) as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = stripScriptBreakoutChars(v);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 function truncate(raw: string, maxLength: number): string {
@@ -361,17 +379,17 @@ export function createSeoService(deps: SeoServiceDependencies): SeoService {
         case 'product': {
           const product = await deps.productsService.getPublicProductBySlug(query.slug, {});
           assertIndexable(product);
-          return buildProductGraph(product, deps);
+          return stripScriptBreakoutChars(buildProductGraph(product, deps));
         }
         case 'category': {
           const category = await deps.catalogService.getPublicCategoryBySlug(query.slug);
           assertIndexable(category);
-          return buildCategoryGraph(category, deps);
+          return stripScriptBreakoutChars(buildCategoryGraph(category, deps));
         }
         case 'article': {
           const article = await deps.articlesService.getPublishedArticleBySlug(query.slug, {});
           assertIndexable(article);
-          return buildArticleGraph(article, deps);
+          return stripScriptBreakoutChars(buildArticleGraph(article, deps));
         }
         default: {
           const exhaustive: never = query.type;

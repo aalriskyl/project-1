@@ -170,6 +170,13 @@ export function createCommerceRepository(db: Database): CommerceRepository {
       previousCustomerUses: usage?.count ?? 0,
     });
 
+    if (order.checkoutMode === 'quote' && benefit.freeShipping) {
+      throw new ConflictError(
+        'Free shipping vouchers cannot be applied to quote orders',
+        'VOUCHER_INELIGIBLE',
+      );
+    }
+
     await tx
       .update(vouchers)
       .set({
@@ -204,29 +211,38 @@ export function createCommerceRepository(db: Database): CommerceRepository {
     }
   }
 
+  const MAX_PAYMENT_RETRIES = 3;
+  const MAX_ORDER_PAYMENT_WINDOW_MS = 48 * 60 * 60 * 1_000;
+  const MAX_QUOTE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1_000;
+
   function buildOverdueOrderCondition(now: Date, orphanOrderTtlMs: number): SQL | undefined {
     const nowIso = now.toISOString();
     const orphanCutoff = new Date(now.getTime() - orphanOrderTtlMs);
-    return and(
-      eq(orders.status, 'pending_payment'),
-      // An invoice is being created right now, so the customer is about to be able to pay.
-      or(isNull(orders.paymentAttemptExpiresAt), lte(orders.paymentAttemptExpiresAt, now)),
-      // Never expire an order that still has an unexpired pending invoice (e.g. after retryPayment).
-      sql`not exists (
-        select 1 from ${paymentTransactions} pt
-        where pt.order_id = ${orders.id}
-          and pt.status = 'pending'
-          and pt.expires_at > ${nowIso}::timestamptz
-      )`,
-      or(
-        sql`exists (
+    const quoteExpiryCutoff = new Date(now.getTime() - MAX_QUOTE_LIFETIME_MS);
+    return or(
+      and(
+        eq(orders.status, 'pending_payment'),
+        // An invoice is being created right now, so the customer is about to be able to pay.
+        or(isNull(orders.paymentAttemptExpiresAt), lte(orders.paymentAttemptExpiresAt, now)),
+        // Never expire an order that still has an unexpired pending invoice (e.g. after retryPayment).
+        sql`not exists (
           select 1 from ${paymentTransactions} pt
           where pt.order_id = ${orders.id}
             and pt.status = 'pending'
-            and pt.expires_at <= ${nowIso}::timestamptz
+            and pt.expires_at > ${nowIso}::timestamptz
         )`,
-        lte(orders.updatedAt, orphanCutoff),
+        or(
+          sql`exists (
+            select 1 from ${paymentTransactions} pt
+            where pt.order_id = ${orders.id}
+              and pt.status = 'pending'
+              and pt.expires_at <= ${nowIso}::timestamptz
+          )`,
+          lte(orders.updatedAt, orphanCutoff),
+        ),
       ),
+      // Expire abandoned quote requests so any attached voucher quota is released.
+      and(eq(orders.status, 'awaiting_quote'), lte(orders.createdAt, quoteExpiryCutoff)),
     );
   }
 
@@ -650,6 +666,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
             id: orders.id,
             status: orders.status,
             paymentAttemptExpiresAt: orders.paymentAttemptExpiresAt,
+            createdAt: orders.createdAt,
           })
           .from(orders)
           .where(eq(orders.id, record.orderId))
@@ -716,6 +733,7 @@ export function createCommerceRepository(db: Database): CommerceRepository {
             id: orders.id,
             status: orders.status,
             paymentAttemptExpiresAt: orders.paymentAttemptExpiresAt,
+            createdAt: orders.createdAt,
           })
           .from(orders)
           .where(eq(orders.id, orderId))
@@ -741,6 +759,18 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           ) ?? null;
         if (activePending !== null) {
           return { activePending, priorCount: existingPayments.length };
+        }
+        if (order.createdAt.getTime() + MAX_ORDER_PAYMENT_WINDOW_MS <= now.getTime()) {
+          throw new ConflictError(
+            'Payment window for this order has expired; please place a new order',
+            'INVALID_ORDER_STATE',
+          );
+        }
+        if (existingPayments.length >= MAX_PAYMENT_RETRIES) {
+          throw new ConflictError(
+            'Maximum payment retry attempts reached for this order',
+            'INVALID_ORDER_STATE',
+          );
         }
         if (
           order.paymentAttemptExpiresAt !== null &&
@@ -926,8 +956,8 @@ export function createCommerceRepository(db: Database): CommerceRepository {
           .where(eq(voucherRedemptions.orderId, order.id))
           .limit(1);
 
-        const effectiveShippingIdr =
-          existingRedemption?.freeShippingApplied === true ? 0 : params.shippingIdr;
+        // Never silently zero an admin's quoted freight charge.
+        const effectiveShippingIdr = params.shippingIdr;
         const effectiveDiscountIdr = (existingRedemption?.discountIdr ?? 0) + params.discountIdr;
         const totalIdr = order.subtotalIdr + effectiveShippingIdr - effectiveDiscountIdr;
         if (totalIdr < 0) {

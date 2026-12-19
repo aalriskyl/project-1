@@ -7,11 +7,11 @@ function resolveMigrationSsl(databaseUrl: string, nodeEnv: string): 'require' | 
   try {
     const parsed = new URL(databaseUrl);
     const sslMode = parsed.searchParams.get('sslmode');
-    if (sslMode === 'disable') {
-      return false;
-    }
     if (parsed.hostname.endsWith('.railway.internal') || parsed.hostname === 'localhost') {
       return false;
+    }
+    if (sslMode === 'disable') {
+      return nodeEnv === 'production' ? 'require' : false;
     }
     if (
       sslMode === 'require' ||

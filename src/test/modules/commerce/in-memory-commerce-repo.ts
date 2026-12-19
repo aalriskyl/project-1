@@ -185,6 +185,12 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       items: items.map((item) => ({ productId: item.productId, lineTotalIdr: item.lineTotalIdr })),
       previousCustomerUses,
     });
+    if (order.checkoutMode === 'quote' && benefit.freeShipping) {
+      throw new ConflictError(
+        'Free shipping vouchers cannot be applied to quote orders',
+        'VOUCHER_INELIGIBLE',
+      );
+    }
     state.vouchers.set(voucher.id, {
       ...voucher,
       usedCount: voucher.usedCount + 1,
@@ -566,6 +572,18 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       if (activePending !== null) {
         return { activePending, priorCount: existingPayments.length };
       }
+      if (order.createdAt.getTime() + 48 * 60 * 60 * 1_000 <= now.getTime()) {
+        throw new ConflictError(
+          'Payment window for this order has expired; please place a new order',
+          'INVALID_ORDER_STATE',
+        );
+      }
+      if (existingPayments.length >= 3) {
+        throw new ConflictError(
+          'Maximum payment retry attempts reached for this order',
+          'INVALID_ORDER_STATE',
+        );
+      }
       if (hasActiveAttempt(order, now)) {
         throw new ConflictError('Payment in progress', 'PAYMENT_ATTEMPT_IN_PROGRESS');
       }
@@ -674,8 +692,7 @@ export function createInMemoryCommerceRepository(state: InMemoryCommerceState): 
       const existingRedemption = [...state.voucherRedemptions.values()].find(
         (r) => r.orderId === existing.id,
       );
-      const effectiveShippingIdr =
-        existingRedemption?.freeShippingApplied === true ? 0 : params.shippingIdr;
+      const effectiveShippingIdr = params.shippingIdr;
       const effectiveDiscountIdr = (existingRedemption?.discountIdr ?? 0) + params.discountIdr;
       const totalIdr = existing.subtotalIdr + effectiveShippingIdr - effectiveDiscountIdr;
       if (totalIdr < 0) {

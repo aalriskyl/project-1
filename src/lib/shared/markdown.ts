@@ -166,8 +166,12 @@ function isDangerousUriTarget(rawTarget: string): boolean {
         i += 8;
         continue;
       }
-      const entity = decodeLeadingNumericEntity(rawTarget.slice(i, i + 64));
+      const entity = decodeLeadingNumericEntity(rawTarget.slice(i));
       if (entity !== null) {
+        if (entity.consumed > 64) {
+          // Fail closed on heavily zero-padded/obfuscated numeric entities inside URI schemes.
+          return true;
+        }
         let emitted = false;
         for (let j = 0; j < entity.ch.length; j += 1) {
           const decodedCode = entity.ch.charCodeAt(j);
@@ -289,18 +293,51 @@ function stripDangerousInlineLinks(input: string): string {
 
 const MAX_COMMONMARK_REF_LABEL_LEN = 999;
 
+function stripContainerBlockPrefix(line: string): string {
+  let rest = line;
+  // Iteratively strip CommonMark blockquote (`>`) and list-item (`-`, `*`, `+`, `1.`, `1)`)
+  // markers so link reference definitions nested inside containers are still inspected.
+  for (let depth = 0; depth < 16; depth += 1) {
+    const trimmed = rest.trimStart();
+    const indent = rest.length - trimmed.length;
+    if (indent > 3) {
+      break;
+    }
+    if (trimmed.startsWith('>')) {
+      rest = trimmed[1] === ' ' || trimmed[1] === '\t' ? trimmed.slice(2) : trimmed.slice(1);
+      continue;
+    }
+    if (
+      (trimmed.startsWith('-') || trimmed.startsWith('*') || trimmed.startsWith('+')) &&
+      (trimmed.length === 1 || trimmed[1] === ' ' || trimmed[1] === '\t')
+    ) {
+      rest = trimmed.slice(1).replace(/^[ \t]{1,4}/, '');
+      continue;
+    }
+    const orderedMatch = /^(\d{1,9})[.)](?:[ \t]{1,4}|$)/.exec(trimmed);
+    if (orderedMatch !== null) {
+      rest = trimmed.slice(orderedMatch[0].length);
+      continue;
+    }
+    break;
+  }
+  return rest;
+}
+
 function stripDangerousReferenceDefinitions(input: string): string {
   const lines = input.split('\n');
   const dropLines = new Set<number>();
 
   // CommonMark §4.7 permits link reference labels up to 999 chars spanning multiple
   // non-blank lines (e.g. `[click\nme]: javascript:alert(1)`). Track any open `[`
-  // at line start (<= 3 spaces indent) across consecutive non-blank lines.
+  // at line start (<= 3 spaces indent, including inside blockquotes/lists) across
+  // consecutive non-blank lines.
   let openStartLine = -1;
   let openLabelLen = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? '';
+    const rawLine = lines[i] ?? '';
+    const line = stripContainerBlockPrefix(rawLine);
     const trimmed = line.trim();
     if (trimmed.length === 0) {
       openStartLine = -1;
@@ -333,7 +370,7 @@ function stripDangerousReferenceDefinitions(input: string): string {
         }
       } else if (i + 1 < lines.length) {
         // CommonMark §4.7 allows placing the reference destination on the following line.
-        const nextLine = lines[i + 1] ?? '';
+        const nextLine = stripContainerBlockPrefix(lines[i + 1] ?? '');
         if (isDangerousUriTarget(nextLine)) {
           for (let j = defStart; j <= i + 1; j += 1) dropLines.add(j);
           i += 1;

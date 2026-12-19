@@ -309,11 +309,11 @@ export const SitemapPageQuerySchema = z
       .number()
       .int()
       .min(1)
-      .max(20_000)
+      .max(5_000)
       .default(5_000)
       .openapi({
         param: { name: 'limit', in: 'query' },
-        description: 'Maximum entries per page (1..20000, default 5000)',
+        description: 'Maximum entries per page (1..5000, default 5000)',
       }),
     cursor: z
       .string()

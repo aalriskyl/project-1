@@ -457,6 +457,11 @@ export function createAuthRoutes(
 ) {
   const router = new OpenAPIHono<AppEnv>({ defaultHook: defaultOpenApiHook });
 
+  router.use('*', async (c, next) => {
+    await next();
+    c.res.headers.set('Cache-Control', 'no-store');
+  });
+
   if (authRateLimiter !== undefined) {
     router.use('*', authRateLimiter);
   }

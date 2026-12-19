@@ -379,11 +379,23 @@ export function createAuthRepository(db: Database): AuthRepository {
       });
     },
 
-    async revokeTokenFamily(familyId: string, revokedAt: Date): Promise<void> {
-      await db
-        .update(refreshTokens)
-        .set({ revokedAt })
-        .where(and(eq(refreshTokens.familyId, familyId), isNull(refreshTokens.revokedAt)));
+    async revokeTokenFamily(familyId: string, revokedAt: Date, userId?: string): Promise<void> {
+      await db.transaction(async (tx) => {
+        await tx
+          .update(refreshTokens)
+          .set({ revokedAt })
+          .where(and(eq(refreshTokens.familyId, familyId), isNull(refreshTokens.revokedAt)));
+        if (userId !== undefined) {
+          // Bump tokenVersion so any live JWT access token minted before reuse detection fails auth immediately.
+          await tx
+            .update(users)
+            .set({
+              tokenVersion: sql`${users.tokenVersion} + 1`,
+              updatedAt: revokedAt,
+            })
+            .where(eq(users.id, userId));
+        }
+      });
     },
 
     async revokeTokenByHash(tokenHash: string, revokedAt: Date): Promise<void> {

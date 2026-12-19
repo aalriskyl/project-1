@@ -442,6 +442,31 @@ const EnvSchema = z
         path: ['PUBLIC_SITE_URL'],
         message: 'PUBLIC_SITE_URL must use HTTPS in production',
       });
+    if (!value.GOOGLE_PLACES_MAPS_URL.startsWith('https://'))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_PLACES_MAPS_URL'],
+        message: 'GOOGLE_PLACES_MAPS_URL must use HTTPS in production',
+      });
+    if (value.REDIS_URL !== undefined && !value.REDIS_URL.startsWith('rediss://')) {
+      try {
+        const redisHost = new URL(value.REDIS_URL).hostname;
+        const isInternal =
+          redisHost.endsWith('.railway.internal') ||
+          redisHost === 'localhost' ||
+          redisHost === '127.0.0.1';
+        if (!isInternal) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['REDIS_URL'],
+            message:
+              'REDIS_URL must use rediss:// (TLS) in production for non-internal Redis hosts',
+          });
+        }
+      } catch {
+        // Already rejected by URL schema
+      }
+    }
   });
 
 export type Env = Omit<z.infer<typeof EnvSchema>, 'LOG_LEVEL'> & {

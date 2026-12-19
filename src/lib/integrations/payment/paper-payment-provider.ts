@@ -103,11 +103,12 @@ const PaymentInWebhookSchema = z.object({
       invoices: z
         .array(
           z.object({
-            uuid: z.string().min(1),
+            uuid: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
             number: z.string().optional(),
           }),
         )
-        .min(1),
+        .min(1)
+        .max(50),
     })
     .optional(),
 });
@@ -336,6 +337,11 @@ export function createPaperPaymentProvider(config: PaperPaymentProviderConfig): 
       logger.warn({ ...details, externalInvoiceId: invoiceId }, 'paper.id invoice lookup failed');
       return new ServiceUnavailableError('Payment status could not be confirmed; please retry');
     };
+
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(invoiceId)) {
+      logger.warn({ externalInvoiceId: invoiceId }, 'paper.id rejected malformed invoice id');
+      return null;
+    }
 
     let response: Response;
     let body: unknown;

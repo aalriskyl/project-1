@@ -81,6 +81,9 @@ export function createAuthMiddleware(optionsOrJwtConfig?: AuthMiddlewareOptions 
     }
 
     await next();
+    if (!c.res.headers.has('Cache-Control')) {
+      c.res.headers.set('Cache-Control', 'no-store');
+    }
   });
 }
 

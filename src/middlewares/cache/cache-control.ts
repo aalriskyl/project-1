@@ -85,6 +85,16 @@ export function publicCache(options: PublicCacheOptions) {
       return;
     }
 
+    const existingCacheControl = c.res.headers.get('Cache-Control')?.toLowerCase() ?? '';
+    if (
+      c.get('user') !== undefined ||
+      c.res.headers.has('set-cookie') ||
+      existingCacheControl.includes('no-store') ||
+      existingCacheControl.includes('private')
+    ) {
+      return;
+    }
+
     c.res.headers.set('Cache-Control', cacheControlValue);
 
     const contentLength = Number(c.res.headers.get('Content-Length') ?? '0');

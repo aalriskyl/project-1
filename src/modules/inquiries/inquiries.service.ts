@@ -92,7 +92,7 @@ export function normalizeSalesNameToken(raw: string): string {
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '')
-    .slice(0, 24);
+    .slice(0, 18);
   return token.length > 0 ? token : 'SALES';
 }
 
@@ -101,7 +101,7 @@ export function generateInquiryNumber(options?: {
   readonly now?: Date | undefined;
 }): string {
   const dateStr = formatDateDdmmyyyy(options?.now);
-  const digits = generateNumericOtp(4);
+  const digits = generateNumericOtp(8);
   if (options?.salesName !== undefined && options.salesName !== null) {
     const trimmed = options.salesName.trim();
     if (trimmed.length > 0) {

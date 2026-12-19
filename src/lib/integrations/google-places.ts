@@ -57,14 +57,39 @@ export interface CreateGooglePlacesClientOptions {
   readonly timeoutMs?: number;
 }
 
+function sanitizeHttpsUrl(raw: string | undefined | null): string | null {
+  if (raw === undefined || raw === null || raw.length === 0 || raw.length > 2_048) {
+    return null;
+  }
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw.charCodeAt(i) <= 31 || raw.charCodeAt(i) === 127) {
+      return null;
+    }
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeReview(
   raw: z.infer<typeof RawGoogleReviewSchema>,
   fallbackMapsUri: string | null,
 ): GooglePlaceReview {
+  const safePhoto = sanitizeHttpsUrl(raw.authorAttribution?.photoUri);
+  const safeLink =
+    sanitizeHttpsUrl(raw.googleMapsUri) ??
+    sanitizeHttpsUrl(raw.authorAttribution?.uri) ??
+    fallbackMapsUri;
   return {
     author: raw.authorAttribution?.displayName?.trim() || 'Google User',
-    photo: raw.authorAttribution?.photoUri ?? null,
-    link: raw.googleMapsUri ?? raw.authorAttribution?.uri ?? fallbackMapsUri,
+    photo: safePhoto,
+    link: safeLink,
     rating: raw.rating,
     text: raw.text?.text ?? raw.originalText?.text ?? '',
     when: raw.relativePublishTimeDescription ?? '',
@@ -143,7 +168,7 @@ export function createGooglePlacesClient(
       }
 
       const data = parsed.data;
-      const mapsUri = data.googleMapsUri ?? fallbackMapsUrl ?? null;
+      const mapsUri = sanitizeHttpsUrl(data.googleMapsUri) ?? sanitizeHttpsUrl(fallbackMapsUrl);
 
       return {
         placeName: data.displayName?.text ?? null,

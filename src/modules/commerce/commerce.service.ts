@@ -71,6 +71,7 @@ const EXPIRY_GATEWAY_CONCURRENCY = 5;
 const PAYMENT_ATTEMPT_LEASE_MS = 60_000;
 const MOCK_PROVIDER_NAME = 'mock';
 const DEFAULT_PICKUP_ADDRESS = 'Ambil di Tempat (Gudang Tsuzumi Japan)';
+const MAX_CART_LINES = 50;
 const DEFAULT_PICKUP_COURIER = 'Ambil di Tempat';
 const CANCELLABLE_STATUSES: ReadonlySet<string> = new Set(['awaiting_quote', 'pending_payment']);
 
@@ -636,6 +637,14 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       if (product.stock < quantity) {
         throw new ConflictError('Insufficient stock', 'INSUFFICIENT_STOCK');
       }
+      const existingCart = await deps.repo.getCart(userId);
+      const alreadyInCart = existingCart.some((line) => line.productId === productId);
+      if (!alreadyInCart && existingCart.length >= MAX_CART_LINES) {
+        throw new ConflictError(
+          `Cart cannot contain more than ${MAX_CART_LINES} distinct items`,
+          'CONFLICT',
+        );
+      }
       return deps.repo.upsertCartItem(userId, productId, quantity);
     },
 
@@ -1106,7 +1115,8 @@ export function createCommerceService(deps: CommerceServiceDependencies): Commer
       if (existing.status !== 'awaiting_quote') {
         throw new ConflictError('Order is not awaiting a quote', 'INVALID_ORDER_STATE');
       }
-      const projectedTotal = existing.subtotalIdr + input.shippingIdr - input.discountIdr;
+      const projectedTotal =
+        existing.subtotalIdr + input.shippingIdr - existing.discountIdr - input.discountIdr;
       if (projectedTotal < 0) {
         throw new ValidationError('Discount cannot exceed subtotal plus shipping', [
           { field: 'discountIdr', message: 'Discount exceeds subtotal plus shipping' },

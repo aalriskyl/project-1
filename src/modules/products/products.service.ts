@@ -69,7 +69,7 @@ import type {
 const COMPARE_MIN_ITEMS = 2;
 const COMPARE_MAX_ITEMS = 4;
 const DEFAULT_RELATED_LIMIT = 6;
-const MAX_PRODUCT_SELECT_ITEMS = 2_000;
+const MAX_PRODUCT_SELECT_ITEMS = 500;
 const PRODUCT_DETAIL_CACHE_TTL_SEC = 60;
 const PRODUCT_LIST_CACHE_TTL_SEC = 30;
 
@@ -100,21 +100,34 @@ function normalizeSpecFilters(filters: ProductSpecFilters) {
     );
 }
 
+const MAX_CACHED_PUBLIC_PRODUCT_PAGE = 5;
+
+function hasDynamicProductFilters(query: ListProductsQuery): boolean {
+  return (
+    query.q !== undefined ||
+    query.specs !== undefined ||
+    query.minPrice !== undefined ||
+    query.maxPrice !== undefined ||
+    query.minRating !== undefined ||
+    query.categorySlug !== undefined ||
+    query.categoryId !== undefined ||
+    query.brandId !== undefined ||
+    query.brandSlug !== undefined
+  );
+}
+
 function buildPublicProductsCacheKey(query: ListProductsQuery): string | null {
   // Cursor pages depend on the decoded cursor and would fragment the key space.
   if (query.cursor !== undefined) {
     return null;
   }
-  // Dynamic filters are only cached in bounded `page` mode. Their SQL is the
-  // expensive path (fuzzy predicate, relevance score, repeated count), and page
-  // numbers give a small, predictable key space.
-  const hasDynamicFilters =
-    query.q !== undefined ||
-    query.specs !== undefined ||
-    query.minPrice !== undefined ||
-    query.maxPrice !== undefined ||
-    query.minRating !== undefined;
-  if (hasDynamicFilters && query.page === undefined) {
+  // Deep pagination pages are rarely revisited and would expand Redis key cardinality.
+  if (query.page !== undefined && query.page > MAX_CACHED_PUBLIC_PRODUCT_PAGE) {
+    return null;
+  }
+  // Dynamic filters are only cached in bounded `page` mode (and only when non-empty
+  // so arbitrary nonexistent slugs/UUIDs/terms cannot exhaust Redis memory).
+  if (hasDynamicProductFilters(query) && query.page === undefined) {
     return null;
   }
 
@@ -618,7 +631,7 @@ export function createProductsService(
               );
             })();
 
-      if (cacheKey !== null) {
+      if (cacheKey !== null && (!hasDynamicProductFilters(query) || page.data.length > 0)) {
         await cache.setJson(cacheKey, page, PRODUCT_LIST_CACHE_TTL_SEC, cacheTags, tagSnapshot);
       }
       return page;

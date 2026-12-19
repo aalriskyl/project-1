@@ -1176,7 +1176,7 @@ describe('CommerceService', () => {
       discountType: 'percentage',
       discountValue: 10,
       maxDiscountIdr: null,
-      freeShipping: true,
+      freeShipping: false,
       isActive: true,
       createdAt: fixedNow,
       updatedAt: fixedNow,
@@ -1204,10 +1204,10 @@ describe('CommerceService', () => {
       shippingIdr: 250_000,
       discountIdr: 50_000,
     });
-    // Free shipping voucher zeroes shippingIdr, and 100k voucher stacks with 50k admin discount
-    expect(approved.order.shippingIdr).toBe(0);
+    // Free shipping voucher no longer zeroes admin-quoted freight; 100k voucher stacks with 50k admin discount
+    expect(approved.order.shippingIdr).toBe(250_000);
     expect(approved.order.discountIdr).toBe(150_000);
-    expect(approved.order.totalIdr).toBe(850_000);
+    expect(approved.order.totalIdr).toBe(1_100_000);
   });
 
   test('listOrders supports numbered page pagination and rejects cursor+page together', async () => {

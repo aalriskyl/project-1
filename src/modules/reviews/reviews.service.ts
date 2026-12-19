@@ -240,7 +240,7 @@ export function createReviewsService(
         imageUrls: body.imageUrls ?? [],
       });
 
-      await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
+      await revalidator.notify(['products', `product:${product.slug}`]);
       return publicView(serializeReview(created));
     },
 
@@ -266,7 +266,7 @@ export function createReviewsService(
         throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');
       }
 
-      await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
+      await revalidator.notify(['products', `product:${product.slug}`]);
       return publicView(serializeReview(updated));
     },
 
@@ -281,7 +281,7 @@ export function createReviewsService(
         throw new NotFoundError('Review not found', 'REVIEW_NOT_FOUND');
       }
 
-      await revalidator.notify(['products', `product:${product.slug}`, 'sitemap']);
+      await revalidator.notify(['products', `product:${product.slug}`]);
     },
 
     async moderateReview(

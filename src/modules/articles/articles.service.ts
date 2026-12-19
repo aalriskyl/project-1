@@ -63,16 +63,17 @@ function buildPublicArticlesCacheKey(query: ListArticlesQuery): string | null {
   if (
     query.cursor !== undefined ||
     query.q !== undefined ||
+    query.tag !== undefined ||
     query.productId !== undefined ||
     query.productIds !== undefined ||
     query.publishedFrom !== undefined ||
-    query.publishedTo !== undefined
+    query.publishedTo !== undefined ||
+    (query.page !== undefined && query.page > 5)
   ) {
     return null;
   }
   const pagePart = query.page !== undefined ? String(query.page) : 'first';
-  const tagPart = query.tag !== undefined ? encodeURIComponent(query.tag) : '';
-  return `articles:public:list:tag=${tagPart}:page=${pagePart}:limit=${query.limit}`;
+  return `articles:public:list:page=${pagePart}:limit=${query.limit}`;
 }
 
 export type RelatedProductsResolver = (
