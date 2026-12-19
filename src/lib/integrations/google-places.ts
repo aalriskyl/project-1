@@ -57,7 +57,7 @@ export interface CreateGooglePlacesClientOptions {
   readonly timeoutMs?: number;
 }
 
-function sanitizeHttpsUrl(raw: string | undefined | null): string | null {
+export function sanitizeHttpsUrl(raw: string | undefined | null): string | null {
   if (raw === undefined || raw === null || raw.length === 0 || raw.length > 2_048) {
     return null;
   }

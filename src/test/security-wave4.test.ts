@@ -451,4 +451,75 @@ describe('Wave 1 security audit fixes (H1–H5)', () => {
       }),
     ).toThrow(/REDIS_URL must use rediss:\/\//);
   });
+
+  test('M10 & cache URL hardening: review imageUrls reject legacy S3 & non-reviews paths; Redis cache sanitizes tampered URLs', async () => {
+    const { isAllowedReviewImageUrl } = await import('@/lib/shared/asset-url.ts');
+    const prodPolicy = {
+      nodeEnv: 'production' as const,
+      supabaseUrl: 'https://proj.supabase.co',
+      bucket: 'public-assets',
+    };
+
+    // Legacy S3 host must be rejected for customer reviews
+    expect(
+      isAllowedReviewImageUrl(
+        'https://tsuzumi-bucket.s3.ap-southeast-1.amazonaws.com/products/foo.webp',
+        prodPolicy,
+      ),
+    ).toBe(false);
+    // Non-reviews folder on Supabase must be rejected for customer reviews
+    expect(
+      isAllowedReviewImageUrl(
+        'https://proj.supabase.co/storage/v1/object/public/public-assets/products/foo.webp',
+        prodPolicy,
+      ),
+    ).toBe(false);
+    // Path traversal out of reviews/ must be rejected
+    expect(
+      isAllowedReviewImageUrl(
+        'https://proj.supabase.co/storage/v1/object/public/public-assets/reviews/../products/foo.webp',
+        prodPolicy,
+      ),
+    ).toBe(false);
+    // Valid verified reviews/ upload is allowed
+    expect(
+      isAllowedReviewImageUrl(
+        'https://proj.supabase.co/storage/v1/object/public/public-assets/reviews/2026/12/photo.webp',
+        prodPolicy,
+      ),
+    ).toBe(true);
+
+    // Tampered Redis entry in google-reviews cache must drop non-HTTPS/JS URLs on read
+    const { createRedisGoogleReviewsCache } =
+      await import('@/modules/google-reviews/google-reviews.cache.ts');
+    const tampered = JSON.stringify({
+      fetchedAtMs: 1_700_000_000_000,
+      snapshot: {
+        placeName: 'Store',
+        rating: 5,
+        total: 1,
+        mapsUri: 'javascript:alert(1)',
+        languageCode: 'id',
+        reviews: [
+          {
+            author: 'Mallory',
+            photo: 'http://insecure.example/x.png',
+            link: 'data:text/html,<script>',
+            rating: 5,
+            text: 'hi',
+            when: 'today',
+            publishTime: null,
+            originalLanguageCode: 'id',
+          },
+        ],
+      },
+    });
+    const cache = createRedisGoogleReviewsCache({
+      send: (cmd) => Promise.resolve(cmd === 'GET' ? tampered : 'OK'),
+    });
+    const loaded = await cache.get('ChIJTestPlaceId1234567890', 'id');
+    expect(loaded?.snapshot.mapsUri).toBeNull();
+    expect(loaded?.snapshot.reviews[0]?.photo).toBeNull();
+    expect(loaded?.snapshot.reviews[0]?.link).toBeNull();
+  });
 });

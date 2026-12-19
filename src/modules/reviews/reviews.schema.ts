@@ -8,7 +8,7 @@ import {
   PublicPaginationQuerySchema,
   QueryBooleanSchema,
 } from '@/lib/api/pagination.ts';
-import { AssetImageUrlSchema } from '@/lib/shared/asset-url.ts';
+import { ReviewImageUrlSchema } from '@/lib/shared/asset-url.ts';
 import { AuthorSummaryRefSchema, ProductSummaryRefSchema } from '@/lib/shared/relations.ts';
 import { AdminActorResponseFields, createSuccessEnvelopeSchema } from '@/lib/api/response.ts';
 import { SearchQueryParamSchema } from '@/lib/api/search.ts';
@@ -108,7 +108,7 @@ export type ListAdminReviewsQuery = z.infer<typeof ListAdminReviewsQuerySchema>;
 const MAX_REVIEW_IMAGES = 5;
 
 const ReviewImageUrlsInputSchema = z
-  .array(AssetImageUrlSchema)
+  .array(ReviewImageUrlSchema)
   .max(MAX_REVIEW_IMAGES, `A review may attach at most ${MAX_REVIEW_IMAGES} images`)
   .refine((urls) => new Set(urls).size === urls.length, {
     message: 'Duplicate image URLs are not allowed',

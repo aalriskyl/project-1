@@ -132,6 +132,72 @@ export function isAllowedAssetImageUrl(
 }
 
 /**
+ * Strict allowlist for customer-submitted review photo URLs.
+ * Unlike general catalog `AssetImageUrlSchema`, this excludes legacy S3 hosts so
+ * customers can only attach verified, EXIF-stripped uploads under `reviews/`.
+ */
+export function isAllowedReviewImageUrl(
+  rawUrl: string,
+  policy: AssetOriginPolicy = defaultPolicy(),
+): boolean {
+  if (hasAsciiControlChars(rawUrl)) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    return false;
+  }
+
+  const bucketReviewsPrefix = `/storage/v1/object/public/${encodeURIComponent(policy.bucket)}/reviews/`;
+
+  if (parsed.protocol !== 'https:') {
+    if (
+      policy.nodeEnv !== 'production' &&
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return (
+        parsed.pathname.includes('/reviews/') &&
+        !hasPathTraversal(parsed.pathname) &&
+        !hasPathTraversal(rawUrl)
+      );
+    }
+    return false;
+  }
+
+  if (policy.supabaseUrl !== undefined) {
+    const supabaseOrigin = new URL(policy.supabaseUrl).origin;
+    if (
+      parsed.origin === supabaseOrigin &&
+      parsed.pathname.startsWith(bucketReviewsPrefix) &&
+      parsed.pathname.length > bucketReviewsPrefix.length
+    ) {
+      const objectPath = parsed.pathname.slice(bucketReviewsPrefix.length);
+      return objectPath.length > 0 && !hasPathTraversal(objectPath);
+    }
+  }
+
+  if (policy.nodeEnv !== 'production') {
+    if (DEV_TEST_ALLOWED_IMAGE_HOSTS.has(parsed.hostname) || parsed.hostname.endsWith('.test')) {
+      return (
+        (parsed.pathname.startsWith(bucketReviewsPrefix) ||
+          parsed.pathname.startsWith('/reviews/')) &&
+        !hasPathTraversal(rawUrl) &&
+        !hasPathTraversal(parsed.pathname)
+      );
+    }
+  }
+
+  return false;
+}
+
+/**
  * Validates that a product video URL is either a YouTube link or hosted in our Storage bucket.
  */
 export function isAllowedAssetVideoUrl(
@@ -222,6 +288,10 @@ const SafeRawUrlSchema = z
 
 export const AssetImageUrlSchema = SafeRawUrlSchema.refine((val) => isAllowedAssetImageUrl(val), {
   message: 'Image URL must belong to the configured public Supabase Storage bucket',
+});
+
+export const ReviewImageUrlSchema = SafeRawUrlSchema.refine((val) => isAllowedReviewImageUrl(val), {
+  message: 'Review image URL must be a verified upload in the reviews/ storage prefix',
 });
 
 export const AssetVideoUrlSchema = SafeRawUrlSchema.refine((val) => isAllowedAssetVideoUrl(val), {

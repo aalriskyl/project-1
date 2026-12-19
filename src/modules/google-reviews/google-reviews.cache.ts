@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { logger } from '@/lib/logging/logger.ts';
+import { sanitizeHttpsUrl } from '@/lib/integrations/google-places.ts';
 import type { RedisCommandClient } from '@/lib/integrations/redis.ts';
 import { createWarnThrottler } from '@/lib/shared/warn-throttle.ts';
 import {
@@ -12,10 +13,15 @@ import {
 const CACHE_KEY_PREFIX = 'google-reviews:v1:';
 const warnOnce = createWarnThrottler();
 
+const SafeCachedHttpsUrlSchema = z
+  .string()
+  .nullable()
+  .transform((val) => sanitizeHttpsUrl(val));
+
 const CachedReviewSchema = z.object({
   author: z.string(),
-  photo: z.string().nullable(),
-  link: z.string().nullable(),
+  photo: SafeCachedHttpsUrlSchema,
+  link: SafeCachedHttpsUrlSchema,
   rating: z.number().int().min(1).max(5),
   text: z.string(),
   when: z.string(),
@@ -29,7 +35,7 @@ const CachedEntrySchema = z.object({
     placeName: z.string().nullable(),
     rating: z.number().min(0).max(5).nullable(),
     total: z.number().int().min(0),
-    mapsUri: z.string().nullable(),
+    mapsUri: SafeCachedHttpsUrlSchema,
     languageCode: z.enum(GOOGLE_REVIEWS_LANGUAGES),
     reviews: z.array(CachedReviewSchema),
   }),

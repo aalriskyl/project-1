@@ -14,6 +14,7 @@ import {
   or,
   type SQL,
 } from 'drizzle-orm';
+import { escapeLikePattern } from '@/lib/api/search.ts';
 import type { Database } from '@/db/client.ts';
 import { mediaReferences, mediaUploads } from '@/db/schema/media-uploads.ts';
 import { warranties } from '@/db/schema/warranties.ts';
@@ -59,7 +60,7 @@ export function createMediaRepository(db: Database): MediaRepository {
         .where(
           and(
             eq(mediaUploads.uploadedBy, userId),
-            like(mediaUploads.objectPath, `${objectPathPrefix}%`),
+            like(mediaUploads.objectPath, `${escapeLikePattern(objectPathPrefix)}%`),
             gte(mediaUploads.createdAt, since),
           ),
         );
@@ -88,7 +89,7 @@ export function createMediaRepository(db: Database): MediaRepository {
         .from(mediaUploads)
         .where(
           and(
-            like(mediaUploads.objectPath, `${objectPathPrefix}%`),
+            like(mediaUploads.objectPath, `${escapeLikePattern(objectPathPrefix)}%`),
             isNotNull(mediaUploads.verifiedAt),
             isNull(mediaUploads.deletedAt),
             isNull(mediaUploads.deletingAt),
